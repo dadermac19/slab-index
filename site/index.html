@@ -90,11 +90,14 @@ label { display: grid; gap: 4px; font-weight: 600; font-size: 13px; }
 label input, label select, textarea { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); font-weight: 400; }
 textarea { width: 100%; min-height: 180px; font-family: var(--font-data); font-size: 12px; }
 .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.add-coll { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding-top: 4px; }
+.add-coll label { flex: 1 1 120px; }
 .empty { padding: 28px; text-align: center; color: var(--muted); display: grid; gap: 10px; justify-items: center; }
 .note { font-size: 12px; color: var(--muted); }
 ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .prose { max-width: 70ch; display: grid; gap: 8px; }
 .prose p { margin: 0; }
+@media (max-width: 640px) { header.top { position: static; } body::before { display: none; } }
 @media (prefers-reduced-motion: no-preference) { .results button, .chips button, nav.tabs a { transition: background .12s; } }
 </style>
 
@@ -106,6 +109,7 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
   </div>
   <nav class="tabs" aria-label="Sections">
     <a href="#overview" data-route="overview">Market</a>
+    <a href="#collection" data-route="collection">My collection</a>
     <a href="#indexes" data-route="indexes">Indexes</a>
     <a href="#import" data-route="import">Import sales</a>
     <a href="#sources" data-route="sources">Data sources</a>
@@ -130,7 +134,7 @@ const pct = (v) => (v >= 0 ? '+' : '') + (v * 100).toFixed(0) + '%';
 const fmtDate = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const cardName = (c) => `${c.year || ''} ${c.set} ${c.parallel === 'Base' ? 'Base' : c.parallel}`.trim();
 
-const state = { mode: 'sample', sample: null, imports: [], model: { sample: null, real: null }, card: null, gk: null, showAllComps: false, setSel: null, preview: null, db: null, dbNote: '' };
+const state = { mode: 'sample', sample: null, imports: [], model: { sample: null, real: null }, card: null, gk: null, showAllComps: false, setSel: null, preview: null, db: null, dbNote: '', collection: [], collRef: null };
 
 // ---------- data layer: sample file + imported batches (db capability, browser fallback)
 const ROW_KEYS = ['date', 'price', 'title', 'player', 'year', 'set', 'parallel', 'run', 'grader', 'grade', 'url', 'source'];
@@ -151,8 +155,9 @@ async function connectDb() {
   const timer = setTimeout(() => { if (!state.db) { state.dbNote = 'Saved imports could not be reached yet; new imports stay in this browser.'; render(); } }, 10000);
   let db = null;
   try { db = await window.claude?.use?.('db'); } catch { db = null; }
-  if (!db) { clearTimeout(timer); state.dbNote = 'Imports are saved in this browser only.'; render(); return; }
+  if (!db) { clearTimeout(timer); state.dbNote = 'Imports are saved in this browser only.'; state.collection = collLocal(); render(); return; }
   state.db = db;
+  connectCollection(db);
   db.collection('imports').onSnapshot(snap => {
     clearTimeout(timer);
     state.imports = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -175,6 +180,23 @@ async function loadPulled() {
     render();
   } catch {}
 }
+// ---------- collection: one private document per viewer (browser fallback)
+function collLocal() { try { return JSON.parse(localStorage.getItem('slab-collection') || '[]'); } catch { return []; } }
+async function connectCollection(db) {
+  state.collection = collLocal();
+  if (!db) return;
+  try {
+    const user = await window.claude.use('user');
+    const id = user && await user.id();
+    if (!id) return;
+    state.collRef = db.collection('data/users/' + id).doc('collection');
+    state.collRef.onSnapshot(s => { if (s.exists) { state.collection = (s.data().items || []); render(); } }, () => { state.collRef = null; });
+  } catch { state.collRef = null; }
+}
+async function saveCollection() {
+  try { localStorage.setItem('slab-collection', JSON.stringify(state.collection)); } catch {}
+  if (state.collRef) { try { await state.collRef.set({ items: state.collection }); } catch { state.collNote = 'Could not save to your account; kept in this browser.'; } }
+}
 function realSales() {
   const out = (state.pulled || []).slice();
   for (const b of state.imports) for (const a of (b.rows || [])) out.push(unpackRow(a));
@@ -190,7 +212,7 @@ function model() {
 }
 
 // ---------- routing
-const ROUTES = ['overview', 'indexes', 'import', 'sources', 'card'];
+const ROUTES = ['overview', 'collection', 'indexes', 'import', 'sources', 'card'];
 const route = () => { const h = location.hash.slice(1); return ROUTES.includes(h) ? h : 'overview'; };
 window.addEventListener('hashchange', render);
 
@@ -363,6 +385,7 @@ function viewCard(M) {
         <div><b>${mult(grM)}</b><small>${esc(gk)} vs PSA 9</small></div><span class="op">=</span>
         <div><b>${money(r.value)}</b><small>estimate</small></div>
       </div>
+      <form class="add-coll" id="add-coll"><label>Paid<input id="add-cost" inputmode="decimal" placeholder="$0.00"></label><label>Bought<input id="add-date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label><button class="btn ghost" type="submit">Add ${esc(gk)} to my collection</button></form>
       <p class="note">Parallel multiple: ${parInfo ? (parInfo.src === 'estimated' ? `estimated from ${parInfo.n} sales in ${esc(setKey)}, blended with the print-run curve` : esc(parInfo.src)) : 'from the print-run curve'}. Grade multiple: ${esc(M.grade[gk] ? M.grade[gk].src : 'assumed')}.</p>
     </section>
     <section class="panel">
@@ -404,6 +427,44 @@ function bindCard(M) {
   document.querySelectorAll('[data-gk]').forEach(b => b.addEventListener('click', () => { state.gk = b.dataset.gk; render(); }));
   document.querySelectorAll('[data-par]').forEach(tr => tr.addEventListener('click', () => { const c = M.cards.find(x => x.player === state.card.player && x.setKey === `${state.card.year} ${state.card.set}` && x.parallel === tr.dataset.par); if (c) openCard(c, state.gk); }));
   const m = $('#more-comps'); if (m) m.addEventListener('click', () => { state.showAllComps = !state.showAllComps; render(); });
+  const f = $('#add-coll');
+  if (f) f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cost = parseFloat($('#add-cost').value.replace(/[^0-9.]/g, '')) || 0;
+    state.collection.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...state.card, gk: state.gk, cost, date: $('#add-date').value });
+    await saveCollection();
+    f.querySelector('button').textContent = 'Added. View collection';
+    f.querySelector('button').onclick = (ev) => { ev.preventDefault(); location.hash = 'collection'; };
+  });
+}
+
+function viewCollection(M) {
+  const items = state.collection.map(it => {
+    const r = M.byPlayer.has(it.player) ? M.value(it) : null;
+    return { it, r, value: r ? r.value : null };
+  });
+  const priced = items.filter(x => x.value != null);
+  const totV = priced.reduce((a, x) => a + x.value, 0), totC = priced.reduce((a, x) => a + (x.it.cost || 0), 0);
+  const kpi = (label, v, sub) => `<div class="kpi"><span class="eyebrow">${label}</span><span class="v">${v}</span><span class="s">${sub}</span></div>`;
+  return `${banner(M)}
+  ${items.length ? `<div class="kpis">
+    ${kpi('Collection value', money(totV), `${priced.length} of ${items.length} cards priced from ${state.mode === 'sample' ? 'the sample market' : 'your sales'}`)}
+    ${kpi('Paid', money(totC), 'Cost of the priced cards')}
+    ${kpi('Profit / loss', (totV - totC >= 0 ? '+' : '−') + money(Math.abs(totV - totC)).slice(0), totC ? pct(totV / totC - 1) + ' on cost' : 'Add what you paid to see return')}
+  </div>
+  <section class="panel"><h2>My cards</h2>
+    <div class="table-wrap"><table><thead><tr><th>Card</th><th>Grade</th><th>Bought</th><th class="r">Paid</th><th class="r">Value now</th><th class="r">80% range</th><th class="r">P/L</th><th></th></tr></thead><tbody>
+    ${items.map((x, i) => `<tr><td class="click-cell" data-open="${i}" style="cursor:pointer"><b>${esc(x.it.player)}</b> <span class="muted">${esc(cardName(x.it))}</span></td><td>${esc(x.it.gk)}</td><td class="num">${x.it.date ? esc(fmtDate(x.it.date)) : ''}</td><td class="r num">${x.it.cost ? money(x.it.cost) : '–'}</td><td class="r num"><b>${x.value != null ? money(x.value) : '<span class="pill warn">no sales for this player</span>'}</b></td><td class="r num muted">${x.r ? money(x.r.lo) + '–' + money(x.r.hi) : ''}</td><td class="r">${x.value != null && x.it.cost ? `<span class="pill ${x.value >= x.it.cost ? 'good' : 'bad'}">${pct(x.value / x.it.cost - 1)}</span>` : ''}</td><td><button class="btn ghost" data-rm="${esc(x.it.id)}">Remove</button></td></tr>`).join('')}
+    </tbody></table></div>
+    <p class="note">${state.collRef ? 'Saved to your account; only you can see it.' : 'Saved in this browser.'} ${esc(state.collNote || '')}</p>
+  </section>` : `<section class="panel"><div class="empty"><h2>Your collection is empty</h2><p>Search a card above, pick its grade, and use <b>Add to my collection</b> with what you paid. Values update as new sales come in.</p></div></section>`}`;
+}
+function bindCollection(M) {
+  document.querySelectorAll('[data-open]').forEach(td => td.addEventListener('click', () => { const x = state.collection[+td.dataset.open]; openCard(x, x.gk); }));
+  document.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', async () => {
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Click again'; return; }
+    state.collection = state.collection.filter(x => x.id !== b.dataset.rm); await saveCollection(); render();
+  }));
 }
 
 function viewIndexes(M) {
@@ -447,8 +508,8 @@ function viewImport() {
       <label>Set if titles lack it<input id="imp-set" placeholder="Prizm"></label>
       <label>Where it's from<select id="imp-source"><option>130point</option><option>eBay sold</option><option>Goldin</option><option>Fanatics Collect</option><option>Heritage</option><option>PSA auction prices</option><option>Other</option></select></label>
     </div>
-    <textarea id="imp-text" spellcheck="false" placeholder="Nov 25, 2026    $412.00    2018 Panini Prizm Luka Doncic #280 Silver Prizm RC PSA 10&#10;11/24/2026, $199.99, 2018 Prizm Luka Doncic Silver PSA 9&#10;2026-11-20 $35 2018 Prizm Luka Doncic Base RC"></textarea>
-    <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="imp-preview">Read sales</button>${pv && pv.rows.length ? `<button class="btn" id="imp-save">Save ${pv.rows.length} sales</button>` : ''}</div>
+    <textarea id="imp-text" spellcheck="false" aria-label="Sold listings to import (paste, or drop a file here)" placeholder="Nov 25, 2026    $412.00    2018 Panini Prizm Luka Doncic #280 Silver Prizm RC PSA 10&#10;11/24/2026, $199.99, 2018 Prizm Luka Doncic Silver PSA 9&#10;2026-11-20 $35 2018 Prizm Luka Doncic Base RC"></textarea>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button class="btn" id="imp-preview">Read sales</button><label class="btn ghost" style="display:inline-block;font-weight:700">Upload CSV or text file<input id="imp-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label>${pv && pv.rows.length ? `<button class="btn" id="imp-save">Save ${pv.rows.length} sales</button>` : ''}</div>
     <p class="note" id="imp-msg">${esc(state.dbNote || (state.db ? 'Saved imports are shared with anyone you share this page with.' : ''))}</p>
   </section>
   ${pv ? `<section class="panel"><h2>Preview · ${pv.rows.length} sales read${pv.skipped.length ? `, ${pv.skipped.length} skipped` : ''}</h2>
@@ -466,6 +527,10 @@ function viewImport() {
 function bindImport() {
   const val = (id) => $(id).value.trim();
   try { const d = JSON.parse(sessionStorage.getItem('slab-draft') || '{}'); if (d.text && !$('#imp-text').value) { $('#imp-text').value = d.text; $('#imp-player').value = d.player || ''; } } catch {}
+  const loadFile = (file) => { if (!file) return; const rd = new FileReader(); rd.onload = () => { $('#imp-text').value = String(rd.result || ''); $('#imp-preview').click(); }; rd.readAsText(file); };
+  $('#imp-file').addEventListener('change', (e) => loadFile(e.target.files[0]));
+  $('#imp-text').addEventListener('dragover', (e) => e.preventDefault());
+  $('#imp-text').addEventListener('drop', (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
   $('#imp-text').addEventListener('input', () => { try { sessionStorage.setItem('slab-draft', JSON.stringify({ text: $('#imp-text').value, player: $('#imp-player').value })); } catch {} });
   $('#imp-preview').addEventListener('click', () => {
     const keep = { player: val('#imp-player'), year: val('#imp-year'), set: val('#imp-set'), source: $('#imp-source').value, text: $('#imp-text').value };
@@ -539,6 +604,7 @@ function render() {
   if (!M) { app.innerHTML = noData(); return; }
   if (r === 'card') { app.innerHTML = viewCard(M); bindCard(M); return; }
   if (r === 'indexes') { app.innerHTML = viewIndexes(M); bindIndexes(); return; }
+  if (r === 'collection') { app.innerHTML = viewCollection(M); bindCollection(M); return; }
   app.innerHTML = viewOverview(M); bindOverview(M);
 }
 
