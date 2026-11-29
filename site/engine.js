@@ -124,7 +124,7 @@
       else grade[c] = { logm: Math.log((PRIOR_GRADE[c] || 0.5) / (PRIOR_GRADE[base] || 1)), se: 0.3, src: 'assumed', n };
     }
     // rolling 8-week series for the main grades (for the index chart and time-correct comp translation)
-    const seriesCats = cats.filter(c => grade[c].src !== 'assumed' && gradeCounts.get(c) >= 30);
+    const seriesCats = cats.filter(c => grade[c].src !== 'assumed' && gradeCounts.get(c) >= 25);
     const series = {}; seriesCats.forEach(c => series[c] = []);
     const byWeek = groupBy(sales, s => s.week);
     const step = T > 120 ? 2 : 1;
@@ -232,7 +232,31 @@
       grades: [...count(ss, s => s.gk).keys()],
     })).sort((a, b) => b.n - a.n);
 
-    const model = { sales, T, t0, weekDate, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer };
+    // daily sales totals (every calendar day from first to last sale)
+    const dayMap = new Map();
+    for (const x of sales) { const k = x.date.slice(0, 10), v = dayMap.get(k) || { total: 0, count: 0, top: null }; v.total += x.price; v.count++; if (!v.top || x.price > v.top.price) v.top = x; dayMap.set(k, v); }
+    const daily = [];
+    const lastT = Math.max(...sales.map(x => x.t));
+    for (let t = t0; t <= lastT; t += DAY) { const k = new Date(t).toISOString().slice(0, 10), v = dayMap.get(k) || { total: 0, count: 0, top: null }; daily.push({ date: k, t, ...v }); }
+    // ratio of grade a to grade b over time, from the rolling series (base grade = 0)
+    const seriesOf = (g) => g === base ? null : series[g];
+    const ratioSeries = (a, b) => {
+      const sa = seriesOf(a), sb = seriesOf(b);
+      const weeks = new Map();
+      if (sa) for (const p of sa) weeks.set(p.week, { week: p.week, date: p.date, la: p.logm, sa: p.se });
+      else if (sb) for (const p of sb) weeks.set(p.week, { week: p.week, date: p.date, la: 0, sa: 0 });
+      const out = [];
+      for (const [w, o] of weeks) {
+        let lb = 0, sbe = 0;
+        if (sb) { const q = sb.find(p => p.week === w); if (!q) continue; lb = q.logm; sbe = q.se; }
+        const se = Math.sqrt(o.sa ** 2 + sbe ** 2), r = o.la - lb;
+        out.push({ week: w, date: o.date, ratio: Math.exp(r), lo: Math.exp(r - 1.28 * se), hi: Math.exp(r + 1.28 * se) });
+      }
+      return out.sort((x, y) => x.week - y.week);
+    };
+    const ratioNow = (a, b) => { const A = grade[a], B = grade[b]; if (!A || !B) return null; return { ratio: Math.exp(A.logm - B.logm), se: Math.sqrt((A.se || 0) ** 2 + (B.se || 0) ** 2), assumed: A.src === 'assumed' || B.src === 'assumed' }; };
+
+    const model = { sales, T, t0, weekDate, daily, ratioSeries, ratioNow, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer };
     model.value = (target) => valueCard(model, target);
     return model;
   }

@@ -1,125 +1,142 @@
 <title>Slab Index</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<meta name="theme-color" content="#0f1420">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Slab Index">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>
-/* Layout: sticky top bar with search + tabs; single content column (max 1180px); card page = value panel beside method breakdown, then chart, ladders, comps ledger. */
+/* Layout: phone-first app shell. Column max 560px centered; sticky app bar on top; fixed tab bar at the bottom with safe-area padding.
+   Cards stack vertically; numbers in a mono face; one cobalt accent; green/red only for gains/losses. */
 :root {
-  --bg: #f3f4f7; --surface: #ffffff; --ink: #121826; --muted: #5b6475; --line: #dde1e8; --line-strong: #c3c9d4;
-  --accent: #2448d8; --accent-soft: #e6ebfd; --good: #13804b; --bad: #c2362b; --warn: #a86a00; --chip: #eceff4;
+  --bg: #eef0f4; --surface: #ffffff; --raised: #f6f7fa; --ink: #101624; --muted: #5d6678; --line: #e0e4eb;
+  --accent: #2448d8; --accent-ink: #ffffff; --accent-soft: #e5eafd; --good: #11804a; --bad: #c4372c; --warn: #9a6400;
   --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
-  --font-body: "Archivo", "Helvetica Neue", Arial, sans-serif;
   --font-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --tabbar: 64px;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #0e121a; --surface: #161b26; --ink: #e8ebf2; --muted: #98a1b3; --line: #262d3b; --line-strong: #36405280;
-  --accent: #7d97ff; --accent-soft: #1e2847; --good: #43c486; --bad: #ff7a6e; --warn: #e0a83a; --chip: #202736; color-scheme: dark } }
+  --bg: #0b0f17; --surface: #141a25; --raised: #1a2130; --ink: #e9ecf3; --muted: #97a0b2; --line: #242c3b;
+  --accent: #7f98ff; --accent-ink: #0b0f17; --accent-soft: #1d2645; --good: #46c788; --bad: #ff7b6f; --warn: #e2a93c; color-scheme: dark } }
 :root[data-theme="dark"] {
-  --bg: #0e121a; --surface: #161b26; --ink: #e8ebf2; --muted: #98a1b3; --line: #262d3b; --line-strong: #36405280;
-  --accent: #7d97ff; --accent-soft: #1e2847; --good: #43c486; --bad: #ff7a6e; --warn: #e0a83a; --chip: #202736; color-scheme: dark }
-* { box-sizing: border-box; }
-body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 14px; line-height: 1.45; }
-body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
-.num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+  --bg: #0b0f17; --surface: #141a25; --raised: #1a2130; --ink: #e9ecf3; --muted: #97a0b2; --line: #242c3b;
+  --accent: #7f98ff; --accent-ink: #0b0f17; --accent-soft: #1d2645; --good: #46c788; --bad: #ff7b6f; --warn: #e2a93c; color-scheme: dark }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { background: var(--bg); }
+body { color: var(--ink); font-family: var(--font-display); font-size: 15px; line-height: 1.4; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 20; background: var(--surface); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 a { color: var(--accent); }
-
-header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); }
-.top-inner { max-width: 1180px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
-.brand { font-family: var(--font-display); font-weight: 800; font-size: 18px; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.brand .slab { width: 14px; height: 20px; border: 2px solid var(--ink); border-radius: 2px; position: relative; }
-.brand .slab::after { content: ""; position: absolute; left: 1px; right: 1px; top: 1px; height: 4px; background: var(--accent); }
-.search { position: relative; flex: 1 1 260px; min-width: 0; }
-.search input { width: 100%; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); }
-.results { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; max-height: 360px; overflow: auto; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
-.results button { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 8px 12px; border: 0; background: none; border-bottom: 1px solid var(--line); }
-.results button:hover, .results button.active { background: var(--accent-soft); }
-.results small { color: var(--muted); }
-nav.tabs { display: flex; gap: 2px; flex-wrap: wrap; }
-nav.tabs a { text-decoration: none; color: var(--muted); padding: 6px 10px; border-radius: 6px; font-weight: 600; }
-nav.tabs a[aria-current="page"] { color: var(--ink); background: var(--chip); }
-.mode { display: flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
-.mode button { border: 0; background: none; padding: 6px 10px; font-weight: 600; color: var(--muted); }
-.mode button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
-
-main { max-width: 1180px; margin: 0 auto; padding-block: 20px 60px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 20px; }
-.banner { padding: 10px 14px; border-radius: 6px; background: var(--accent-soft); display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
-h1, h2, h3 { font-family: var(--font-display); margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
-h1 { font-size: 26px; font-weight: 800; }
-h2 { font-size: 17px; font-weight: 700; }
-h3 { font-size: 14px; font-weight: 700; }
-.eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+.num { font-family: var(--font-data); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .muted { color: var(--muted); }
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; display: grid; gap: 12px; align-content: start; }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
-.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: grid; gap: 2px; }
-.kpi .v { font-family: var(--font-data); font-size: 24px; font-weight: 600; }
-.kpi .s { font-size: 12px; color: var(--muted); }
-.table-wrap { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; }
-th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
-th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
-td.r, th.r { text-align: right; }
-tr.click { cursor: pointer; } tr.click:hover td { background: var(--accent-soft); }
-.pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--chip); color: var(--muted); }
-.pill.good { color: var(--good); } .pill.bad { color: var(--bad); } .pill.warn { color: var(--warn); } .pill.acc { color: var(--accent); background: var(--accent-soft); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips button { border: 1px solid var(--line-strong); background: var(--surface); border-radius: 999px; padding: 4px 10px; font-weight: 600; font-size: 13px; }
+.up { color: var(--good); } .down { color: var(--bad); }
+
+.shell { max-width: 560px; margin: 0 auto; min-height: 100vh; background: var(--bg); }
+.appbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 10px; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.appbar h1 { font-size: 19px; font-weight: 800; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+.appbar .back { border: 0; background: none; padding: 4px 6px 4px 0; display: flex; }
+.mark { width: 15px; height: 21px; border: 2px solid var(--ink); border-radius: 3px; position: relative; flex: none; }
+.mark::after { content: ""; position: absolute; left: 1px; right: 1px; top: 1px; height: 5px; background: var(--accent); border-radius: 1px; }
+.mode { border: 1px solid var(--line); background: var(--raised); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.mode i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--warn); vertical-align: 1px; }
+.mode.real i { background: var(--good); }
+
+main { padding-block: 14px calc(var(--tabbar) + 24px + env(safe-area-inset-bottom, 0px)); padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); display: grid; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
+.card.tap { cursor: pointer; }
+.card-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+h2 { font-size: 15px; font-weight: 700; margin: 0; }
+h3 { font-size: 13px; font-weight: 700; margin: 0; }
+.label { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.big { font-family: var(--font-data); font-size: 34px; font-weight: 600; line-height: 1.05; letter-spacing: -0.03em; }
+.mid { font-family: var(--font-data); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+.chg { font-family: var(--font-data); font-size: 13px; font-weight: 600; }
+.note { font-size: 12px; color: var(--muted); margin: 0; }
+.banner { background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; font-size: 13px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.banner a, .banner button { white-space: nowrap; font-weight: 700; }
+
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tile { background: var(--raised); border-radius: 10px; padding: 10px; display: grid; gap: 2px; min-width: 0; border: 0; text-align: left; }
+.tile .k { font-size: 11px; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .v { font-family: var(--font-data); font-size: 18px; font-weight: 600; }
+
+.list { display: grid; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: center; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; width: 100%; }
+.row:first-child { border-top: 0; }
+.row > :first-child { min-width: 0; }
+.row .t, .row .s { display: block; }
+.row .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .r { text-align: right; font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+.row .r small { display: block; font-size: 12px; }
+.pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--raised); color: var(--muted); font-family: var(--font-display); }
+.pill.up { color: var(--good); } .pill.down { color: var(--bad); } .pill.warn { color: var(--warn); }
+
+.seg { display: flex; gap: 4px; background: var(--raised); border-radius: 10px; padding: 3px; }
+.seg button { flex: 1; border: 0; background: none; padding: 6px 0; border-radius: 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.chips button { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-weight: 700; font-size: 13px; }
 .chips button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .chips button.dim { color: var(--muted); }
-.value-big { font-family: var(--font-data); font-size: 44px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; }
-.band { font-family: var(--font-data); color: var(--muted); }
-.formula { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-family: var(--font-data); padding: 10px 12px; background: var(--bg); border-radius: 6px; }
-.formula span.op { color: var(--muted); }
-.formula b { font-weight: 600; }
-.formula small { display: block; font-family: var(--font-body); color: var(--muted); font-size: 11px; }
-.methods { display: grid; gap: 10px; }
-.method { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
-.method .bar { grid-column: 1 / -1; height: 6px; background: var(--chip); border-radius: 3px; overflow: hidden; }
-.method .bar i { display: block; height: 100%; background: var(--accent); }
-.alt { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 12px; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
-svg text { font-family: var(--font-body); }
-.btn { border: 1px solid var(--ink); background: var(--ink); color: var(--surface); padding: 8px 14px; border-radius: 6px; font-weight: 700; }
-.btn.ghost { background: none; color: var(--ink); border-color: var(--line-strong); }
-.btn:disabled { opacity: .5; cursor: default; }
-label { display: grid; gap: 4px; font-weight: 600; font-size: 13px; }
-label input, label select, textarea { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--bg); font-weight: 400; }
-textarea { width: 100%; min-height: 180px; font-family: var(--font-data); font-size: 12px; }
-.form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-.add-coll { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding-top: 4px; }
-.add-coll label { flex: 1 1 120px; }
-.empty { padding: 28px; text-align: center; color: var(--muted); display: grid; gap: 10px; justify-items: center; }
-.note { font-size: 12px; color: var(--muted); }
-ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
-.prose { max-width: 70ch; display: grid; gap: 8px; }
-.prose p { margin: 0; }
-@media (max-width: 640px) { header.top { position: static; } body::before { display: none; } }
-@media (prefers-reduced-motion: no-preference) { .results button, .chips button, nav.tabs a { transition: background .12s; } }
+select.pick { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--raised); font-weight: 700; font-size: 15px; }
+.searchbox { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 16px; }
+.btn { border: 0; background: var(--accent); color: var(--accent-ink); padding: 11px 16px; border-radius: 10px; font-weight: 800; text-align: center; text-decoration: none; display: inline-block; }
+.btn.ghost { background: var(--raised); color: var(--ink); }
+.btn:disabled { opacity: .5; }
+.btn.block { width: 100%; }
+label.f { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+label.f input, label.f select { min-width: 0; width: 100%; }
+label.f input, label.f select, textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); font-size: 16px; color: var(--ink); font-weight: 400; }
+textarea { width: 100%; min-height: 160px; font-family: var(--font-data); font-size: 13px; }
+.form2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.formula { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-family: var(--font-data); background: var(--raised); border-radius: 10px; padding: 10px; font-size: 14px; }
+.formula small { display: block; font-family: var(--font-display); color: var(--muted); font-size: 10px; }
+.formula .op { color: var(--muted); }
+.meth { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; font-size: 13px; }
+.meth .bar { grid-column: 1 / -1; height: 5px; background: var(--raised); border-radius: 3px; overflow: hidden; }
+.meth .bar i { display: block; height: 100%; background: var(--accent); }
+details summary { cursor: pointer; font-weight: 700; font-size: 13px; list-style: none; }
+details summary::-webkit-details-marker { display: none; }
+details summary::after { content: " +"; color: var(--muted); }
+details[open] summary::after { content: " –"; }
+.adj { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; font-family: var(--font-data); font-size: 12px; color: var(--muted); grid-column: 1 / -1; }
+.empty { padding: 20px 8px; text-align: center; color: var(--muted); display: grid; gap: 10px; justify-items: center; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+th { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+td.r, th.r { text-align: right; }
+svg text { font-family: var(--font-display); }
+.scanzone { border: 2px dashed var(--line); border-radius: 14px; padding: 24px 12px; text-align: center; display: grid; gap: 10px; justify-items: center; }
+.scanzone img { max-height: 220px; border-radius: 8px; }
+
+nav.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--surface); border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+nav.tabbar .in { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, 1fr); height: var(--tabbar); }
+nav.tabbar a { display: grid; justify-items: center; align-content: center; gap: 3px; text-decoration: none; color: var(--muted); font-size: 10px; font-weight: 700; }
+nav.tabbar a svg { width: 22px; height: 22px; }
+nav.tabbar a[aria-current="page"] { color: var(--accent); }
+nav.tabbar a.scan .ring { width: 44px; height: 44px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; margin-top: -14px; box-shadow: 0 4px 12px rgba(36,72,216,.35); }
+@media (prefers-reduced-motion: no-preference) { .seg button, .chips button { transition: background .12s; } }
 </style>
 
-<header class="top"><div class="top-inner">
-  <div class="brand"><span class="slab" aria-hidden="true"></span>Slab Index</div>
-  <div class="search">
-    <input id="q" type="search" placeholder="Search a player, set or parallel (e.g. Prizm /49)" autocomplete="off" aria-label="Search cards">
-    <div class="results" id="results" hidden></div>
-  </div>
-  <nav class="tabs" aria-label="Sections">
-    <a href="#overview" data-route="overview">Market</a>
-    <a href="#collection" data-route="collection">My collection</a>
-    <a href="#indexes" data-route="indexes">Indexes</a>
-    <a href="#import" data-route="import">Import sales</a>
-    <a href="#sources" data-route="sources">Data sources</a>
-  </nav>
-  <div class="mode" role="group" aria-label="Which sales to use">
-    <button id="mode-real" aria-pressed="false">My sales</button>
-    <button id="mode-sample" aria-pressed="true">Sample market</button>
-  </div>
-</div></header>
-<main id="app"><div class="empty">Loading sales…</div></main>
+<div class="shell">
+  <header class="appbar" id="appbar"></header>
+  <main id="view"><div class="empty">Loading sales…</div></main>
+</div>
+<nav class="tabbar" aria-label="Main"><div class="in">
+  <a href="#home" data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+  <a href="#search" data-tab="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search</a>
+  <a href="#scan" data-tab="scan" class="scan"><span class="ring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="8" y="7" width="8" height="10" rx="1"/></svg></span>Scan</a>
+  <a href="#collection" data-tab="collection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="3" width="11" height="15" rx="1.5"/><path d="M9 21h9.5A1.5 1.5 0 0 0 20 19.5V7"/></svg>Collection</a>
+  <a href="#markets" data-tab="markets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18M5 16l4-5 4 3 6-8"/></svg>Indexes</a>
+</div></nav>
 
 <script src="engine.js"></script>
 <script>
@@ -127,490 +144,500 @@ ol.steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 'use strict';
 const E = window.CardEngine;
 const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = (v) => v == null || !isFinite(v) ? '–' : '$' + (v >= 1000 ? Math.round(v).toLocaleString('en-US') : v >= 100 ? v.toFixed(0) : v.toFixed(2));
+const money = (v) => v == null || !isFinite(v) ? '–' : '$' + (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('en-US') : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
+const moneyShort = (v) => !isFinite(v) ? '–' : v >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : v >= 1e4 ? '$' + (v / 1e3).toFixed(1) + 'K' : money(v);
 const mult = (v, d = 2) => isFinite(v) ? v.toFixed(d) + '×' : '–';
-const pct = (v) => (v >= 0 ? '+' : '') + (v * 100).toFixed(0) + '%';
-const fmtDate = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-const cardName = (c) => `${c.year || ''} ${c.set} ${c.parallel === 'Base' ? 'Base' : c.parallel}`.trim();
+const pct = (v, d = 1) => !isFinite(v) ? '–' : (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(d) + '%';
+const cls = (v) => v > 0 ? 'up' : v < 0 ? 'down' : '';
+const fmtDate = (iso) => new Date(iso.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const fmtDay = (iso) => new Date(iso.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const cardName = (c) => `${c.year || ''} ${c.set} ${c.parallel}`.trim();
 
-const state = { mode: 'sample', sample: null, imports: [], model: { sample: null, real: null }, card: null, gk: null, showAllComps: false, setSel: null, preview: null, db: null, dbNote: '', collection: [], collRef: null };
+const state = {
+  mode: 'sample', userPickedMode: false, sample: null, imports: [], pulled: [], pulledAt: '', model: { sample: null, real: null },
+  card: null, gk: null, showAllComps: false, setSel: null, preview: null, previewForm: null, db: null, dbNote: '',
+  collection: [], collRef: null, collNote: '', salesRange: '1M', cmp: 'PSA 10|PSA 9', cmpRange: '1Y', recent: [], scan: null,
+};
+try { const r = JSON.parse(localStorage.getItem('slab-recent') || '[]'); if (Array.isArray(r)) state.recent = r.slice(0, 8); } catch {}
 
-// ---------- data layer: sample file + imported batches (db capability, browser fallback)
+// ---------- data layer
 const ROW_KEYS = ['date', 'price', 'title', 'player', 'year', 'set', 'parallel', 'run', 'grader', 'grade', 'url', 'source'];
 const packRow = (r) => ROW_KEYS.map(k => r[k] ?? null);
 const unpackRow = (a) => Object.fromEntries(ROW_KEYS.map((k, i) => [k, a[i]]));
-
 async function loadSample() {
   const res = await fetch('sample-sales.json');
   const raw = await res.json();
   state.sample = raw.map(r => ({ date: r[0], price: r[1], player: r[2], year: r[3], set: r[4], parallel: r[5], run: r[6], grader: r[7], grade: r[8], title: '', source: 'Simulated' }));
 }
-function localLoad() { try { return JSON.parse(localStorage.getItem('slab-imports') || '[]'); } catch { return []; } }
-function localSave() { try { localStorage.setItem('slab-imports', JSON.stringify(state.imports)); } catch {} }
-
-async function connectDb() {
-  const local = localLoad();
-  state.imports = local; state.dbNote = local.length ? 'Showing sales saved in this browser.' : '';
-  const timer = setTimeout(() => { if (!state.db) { state.dbNote = 'Saved imports could not be reached yet; new imports stay in this browser.'; render(); } }, 10000);
-  let db = null;
-  try { db = await window.claude?.use?.('db'); } catch { db = null; }
-  if (!db) { clearTimeout(timer); state.dbNote = 'Imports are saved in this browser only.'; state.collection = collLocal(); render(); return; }
-  state.db = db;
-  connectCollection(db);
-  db.collection('imports').onSnapshot(snap => {
-    clearTimeout(timer);
-    state.imports = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    state.dbNote = '';
-    state.model.real = null;
-    if (state.imports.length && state.mode === 'sample' && !state.userPickedMode) state.mode = 'real';
-    render();
-  }, err => { clearTimeout(timer); state.dbNote = 'Saved imports are unavailable (' + (err && err.code || 'error') + ').'; render(); });
-}
-
 async function loadPulled() {
   try {
     const res = await fetch('data/pulled-sales.json', { cache: 'no-store' });
     if (!res.ok) return;
     const j = await res.json();
-    state.pulled = E.rowsFromPulled(j.sales || []);
-    state.pulledAt = j.updatedAt || '';
+    state.pulled = E.rowsFromPulled(j.sales || []); state.pulledAt = j.updatedAt || '';
     state.model.real = null;
     if (state.pulled.length && !state.userPickedMode) state.mode = 'real';
     render();
   } catch {}
 }
-// ---------- collection: one private document per viewer (browser fallback)
-function collLocal() { try { return JSON.parse(localStorage.getItem('slab-collection') || '[]'); } catch { return []; } }
-async function connectCollection(db) {
-  state.collection = collLocal();
-  if (!db) return;
+const localGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
+const localSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+async function connectDb() {
+  state.imports = localGet('slab-imports', []); state.collection = localGet('slab-collection', []);
+  const timer = setTimeout(() => { if (!state.db) { state.dbNote = 'Saved data could not be reached yet.'; render(); } }, 10000);
+  let db = null;
+  try { db = window.claude && window.claude.use ? await window.claude.use('db') : null; } catch { db = null; }
+  clearTimeout(timer);
+  if (!db) { state.dbNote = 'Saved on this device.'; render(); return; }
+  state.db = db; state.dbNote = '';
+  db.collection('imports').onSnapshot(snap => {
+    state.imports = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    state.model.real = null;
+    if (state.imports.length && !state.userPickedMode) state.mode = 'real';
+    render();
+  }, err => { state.dbNote = 'Saved imports are unavailable right now.'; render(); });
   try {
-    const user = await window.claude.use('user');
-    const id = user && await user.id();
-    if (!id) return;
-    state.collRef = db.collection('data/users/' + id).doc('collection');
-    state.collRef.onSnapshot(s => { if (s.exists) { state.collection = (s.data().items || []); render(); } }, () => { state.collRef = null; });
+    const user = await window.claude.use('user'); const id = user && await user.id();
+    if (id) {
+      state.collRef = db.collection('data/users/' + id).doc('collection');
+      state.collRef.onSnapshot(s => { if (s.exists) { state.collection = s.data().items || []; render(); } }, () => { state.collRef = null; });
+    }
   } catch { state.collRef = null; }
 }
 async function saveCollection() {
-  try { localStorage.setItem('slab-collection', JSON.stringify(state.collection)); } catch {}
-  if (state.collRef) { try { await state.collRef.set({ items: state.collection }); } catch { state.collNote = 'Could not save to your account; kept in this browser.'; } }
+  localSet('slab-collection', state.collection);
+  if (state.collRef) { try { await state.collRef.set({ items: state.collection }); state.collNote = ''; } catch { state.collNote = 'Could not save to your account; kept on this device.'; } }
 }
-function realSales() {
-  const out = (state.pulled || []).slice();
-  for (const b of state.imports) for (const a of (b.rows || [])) out.push(unpackRow(a));
-  return out;
-}
+const realSales = () => { const out = state.pulled.slice(); for (const b of state.imports) for (const a of (b.rows || [])) out.push(unpackRow(a)); return out; };
 function model() {
   const k = state.mode;
-  if (!state.model[k]) {
-    const sales = k === 'sample' ? state.sample : realSales();
-    state.model[k] = sales && sales.length ? E.buildModel(sales) : null;
-  }
+  if (!state.model[k]) { const s = k === 'sample' ? state.sample : realSales(); state.model[k] = s && s.length ? E.buildModel(s) : null; }
   return state.model[k];
 }
 
 // ---------- routing
-const ROUTES = ['overview', 'collection', 'indexes', 'import', 'sources', 'card'];
-const route = () => { const h = location.hash.slice(1); return ROUTES.includes(h) ? h : 'overview'; };
-window.addEventListener('hashchange', render);
-
-function openCard(card, gk) {
-  state.card = { player: card.player, year: card.year, set: card.set, parallel: card.parallel, run: card.run };
+const ROUTES = ['home', 'search', 'scan', 'collection', 'markets', 'card', 'import', 'sources'];
+const TAB_OF = { card: 'search', import: 'home', sources: 'home' };
+const route = () => { const h = location.hash.slice(1); return ROUTES.includes(h) ? h : 'home'; };
+let lastRoute = route();
+window.addEventListener('hashchange', () => { const r = route(); if (r !== lastRoute) window.scrollTo(0, 0); lastRoute = r; render(); });
+function openCard(c, gk) {
+  state.card = { player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null };
   state.gk = gk || null; state.showAllComps = false;
-  if (location.hash !== '#card') location.hash = 'card'; else render();
-  window.scrollTo(0, 0);
+  const key = JSON.stringify(state.card);
+  state.recent = [state.card, ...state.recent.filter(x => JSON.stringify(x) !== key)].slice(0, 8); localSet('slab-recent', state.recent);
+  if (location.hash !== '#card') location.hash = 'card'; else { render(); window.scrollTo(0, 0); }
 }
 
-// ---------- search
-const q = $('#q'), results = $('#results');
-let hits = [], hitIdx = 0;
-q.addEventListener('input', () => {
-  const M = model(); const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!M || !terms.length) { results.hidden = true; return; }
-  hits = M.cards.filter(c => { const s = `${c.player} ${c.year} ${c.set} ${c.parallel}`.toLowerCase(); return terms.every(t => s.includes(t)); }).slice(0, 12);
-  hitIdx = 0;
-  results.innerHTML = hits.length ? hits.map((c, i) => `<button data-i="${i}" class="${i === 0 ? 'active' : ''}"><span><b>${esc(c.player)}</b> ${esc(cardName(c))}</span><small class="num">${c.n} sales</small></button>`).join('') : '<div class="empty">No cards match. Try a player name or a set.</div>';
-  results.hidden = false;
-});
-q.addEventListener('keydown', (e) => {
-  if (results.hidden || !hits.length) return;
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hitIdx = (hitIdx + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; [...results.children].forEach((b, i) => b.classList.toggle('active', i === hitIdx)); }
-  if (e.key === 'Enter') { e.preventDefault(); pick(hitIdx); }
-  if (e.key === 'Escape') results.hidden = true;
-});
-results.addEventListener('mousedown', (e) => { const b = e.target.closest('button[data-i]'); if (b) { e.preventDefault(); pick(+b.dataset.i); } });
-q.addEventListener('blur', () => setTimeout(() => results.hidden = true, 150));
-function pick(i) { const c = hits[i]; if (!c) return; results.hidden = true; q.value = ''; openCard(c); }
-
-// ---------- mode toggle
-function setMode(m) { state.mode = m; state.userPickedMode = true; state.card = null; render(); }
-$('#mode-real').addEventListener('click', () => setMode('real'));
-$('#mode-sample').addEventListener('click', () => setMode('sample'));
-
-// ---------- charts (hand-drawn SVG)
-function lineChart({ series, height = 240, yFmt = (v) => v.toFixed(2), refLine, points = [], xLabel }) {
-  const W = 720, H = height, L = 52, R = 110, T = 14, B = 28;
-  const all = series.flatMap(s => s.data).concat(points);
-  if (!all.length) return '<div class="empty">Not enough sales to chart yet.</div>';
-  const xs = all.map(p => p.x), ys = all.map(p => p.y).concat(refLine != null ? [refLine] : []);
-  let x0 = Math.min(...xs), x1 = Math.max(...xs); if (x0 === x1) { x0 -= 1; x1 += 1; }
-  let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = (y1 - y0) * 0.12 || Math.abs(y1) * 0.1 || 1; y0 -= pad; y1 += pad;
-  const sx = (x) => L + (x - x0) / (x1 - x0) * (W - L - R), sy = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
-  const ticks = niceTicks(y0, y1, 4);
-  let out = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(series.map(s => s.name).join(', '))}" style="max-width:100%;display:block">`;
-  out += ticks.map(t => `<line x1="${L}" x2="${W - R}" y1="${sy(t)}" y2="${sy(t)}" stroke="var(--line)"/><text x="${L - 8}" y="${sy(t) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${esc(yFmt(t))}</text>`).join('');
-  if (refLine != null) out += `<line x1="${L}" x2="${W - R}" y1="${sy(refLine)}" y2="${sy(refLine)}" stroke="var(--muted)" stroke-dasharray="4 4"/>`;
-  const xt = xLabel ? xLabel(x0, x1) : [];
-  out += xt.map(t => `<text x="${sx(t.x)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc(t.label)}</text>`).join('');
-  for (const p of points) out += `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="${p.r || 3.5}" fill="${p.hollow ? 'none' : (p.color || 'var(--accent)')}" stroke="${p.color || 'var(--accent)'}" stroke-width="1.3" opacity="${p.opacity || 1}"><title>${esc(p.tip || '')}</title></circle>`;
-  const ends = [];
-  for (const s of series) {
-    if (!s.data.length) continue;
-    if (s.band) {
-      const up = s.data.map(p => `${sx(p.x)},${sy(p.hi)}`).join(' '), dn = [...s.data].reverse().map(p => `${sx(p.x)},${sy(p.lo)}`).join(' ');
-      out += `<polygon points="${up} ${dn}" fill="${s.color}" opacity="0.12"/>`;
-    }
-    out += `<path d="${s.data.map((p, i) => (i ? 'L' : 'M') + sx(p.x).toFixed(1) + ',' + sy(p.y).toFixed(1)).join('')}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" ${s.dash ? 'stroke-dasharray="5 4"' : ''}/>`;
-    const last = s.data[s.data.length - 1];
-    ends.push({ y: sy(last.y), x: sx(last.x), text: `${s.name} ${yFmt(last.y)}`, color: s.color });
-  }
-  ends.sort((a, b) => a.y - b.y);
-  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
-  out += ends.map(e => `<text x="${W - R + 8}" y="${e.y + 4}" font-size="12" font-weight="600" fill="${e.color}">${esc(e.text)}</text>`).join('');
-  return out + '</svg>';
-}
+// ---------- charts
 function niceTicks(a, b, n) {
-  const span = b - a, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0))), f = step0 / mag;
+  const span = b - a || 1, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0))), f = step0 / mag;
   const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag, out = [];
   for (let v = Math.ceil(a / step) * step; v <= b + 1e-9; v += step) out.push(+v.toFixed(10));
   return out;
 }
-const dateTicks = (M) => (x0, x1) => { const n = 4, out = []; for (let i = 0; i <= n; i++) { const w = x0 + (x1 - x0) * i / n; out.push({ x: w, label: new Date(M.t0 + w * 7 * 864e5).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }) }); } return out; };
-
-// ---------- views
-function banner(M) {
-  if (state.mode === 'sample') return `<div class="banner"><span><b>Sample market.</b> These are simulated sales for fictional players, used to show how the model works. Switch to <b>My sales</b> after importing real sold listings.</span><a class="btn" href="#import" style="text-decoration:none">Import real sales</a></div>`;
-  const n = M ? M.sales.length : 0;
-  return `<div class="banner"><span><b>My sales.</b> ${n.toLocaleString('en-US')} real sold listings across ${M ? M.players.length : 0} players${state.pulled && state.pulled.length ? `, ${state.pulled.length.toLocaleString('en-US')} of them from the nightly pull${state.pulledAt ? ' (updated ' + esc(fmtDate(state.pulledAt.slice(0, 10))) + ')' : ''}` : ''}. ${esc(state.dbNote)}</span><a href="#import">Add more</a></div>`;
+function lineChart({ data, yFmt, band, ref, points = [], xFmt, height = 190, color = 'var(--accent)', label = 'chart' }) {
+  const W = 360, H = height, L = 8, R = 46, T = 10, B = 22;
+  if (!data.length && !points.length) return '<div class="empty">Not enough sales to chart yet.</div>';
+  const all = data.concat(points);
+  const xs = all.map(p => p.x); let x0 = Math.min(...xs), x1 = Math.max(...xs); if (x0 === x1) { x0 -= 1; x1 += 1; }
+  const ys = data.flatMap(p => band ? [p.lo, p.hi, p.y] : [p.y]).concat(points.map(p => p.y)).concat(ref != null ? [ref] : []);
+  let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = (y1 - y0) * 0.1 || Math.abs(y1) * 0.1 || 1; y0 -= pad; y1 += pad;
+  const sx = (x) => L + (x - x0) / (x1 - x0) * (W - L - R), sy = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  let o = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(label)}" style="display:block;overflow:visible">`;
+  for (const t of niceTicks(y0, y1, 3)) o += `<line x1="${L}" x2="${W - R}" y1="${sy(t)}" y2="${sy(t)}" stroke="var(--line)"/><text x="${W - R + 6}" y="${sy(t) + 4}" font-size="10" fill="var(--muted)">${esc(yFmt(t))}</text>`;
+  if (ref != null) o += `<line x1="${L}" x2="${W - R}" y1="${sy(ref)}" y2="${sy(ref)}" stroke="var(--muted)" stroke-dasharray="3 3"/>`;
+  if (xFmt) for (let i = 0; i <= 3; i++) { const x = x0 + (x1 - x0) * i / 3; o += `<text x="${sx(x)}" y="${H - 6}" font-size="10" fill="var(--muted)" text-anchor="${i === 0 ? 'start' : i === 3 ? 'end' : 'middle'}">${esc(xFmt(x))}</text>`; }
+  if (band && data.length) o += `<polygon points="${data.map(p => sx(p.x) + ',' + sy(p.hi)).join(' ')} ${[...data].reverse().map(p => sx(p.x) + ',' + sy(p.lo)).join(' ')}" fill="${color}" opacity="0.13"/>`;
+  if (data.length) {
+    o += `<path d="${data.map((p, i) => (i ? 'L' : 'M') + sx(p.x).toFixed(1) + ',' + sy(p.y).toFixed(1)).join('')}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`;
+    const e = data[data.length - 1]; o += `<circle cx="${sx(e.x)}" cy="${sy(e.y)}" r="3.5" fill="${color}"/>`;
+  }
+  for (const p of points) o += `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="${p.r || 3.2}" fill="${p.hollow ? 'none' : color}" stroke="${p.hollow ? 'var(--muted)' : color}" stroke-width="1.3"><title>${esc(p.tip || '')}</title></circle>`;
+  return o + '</svg>';
 }
-function noData() {
-  return `${banner(null)}<div class="panel"><div class="empty"><h2>No real sales yet</h2><p>Paste sold listings from 130point, eBay's sold search or an auction house, and every page here will run on them.</p><a class="btn" href="#import" style="text-decoration:none">Import sales</a></div></div>`;
+function barChart({ data, yFmt, xFmt, height = 170, label = 'chart', highlightLast = true }) {
+  const W = 360, H = height, L = 4, R = 46, T = 8, B = 22;
+  if (!data.length) return '<div class="empty">No sales in this range.</div>';
+  const max = Math.max(...data.map(d => d.y), 1), bw = (W - L - R) / data.length;
+  const sy = (y) => T + (1 - y / max) * (H - T - B);
+  let o = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(label)}" style="display:block">`;
+  for (const t of niceTicks(0, max, 3)) o += `<line x1="${L}" x2="${W - R}" y1="${sy(t)}" y2="${sy(t)}" stroke="var(--line)"/><text x="${W - R + 6}" y="${sy(t) + 4}" font-size="10" fill="var(--muted)">${esc(yFmt(t))}</text>`;
+  data.forEach((d, i) => { const last = highlightLast && i === data.length - 1; o += `<rect x="${L + i * bw + bw * 0.12}" y="${sy(d.y)}" width="${Math.max(bw * 0.76, 1)}" height="${H - B - sy(d.y)}" rx="${bw > 6 ? 2 : 0}" fill="${last ? 'var(--accent)' : 'var(--muted)'}" opacity="${last ? 1 : 0.45}"><title>${esc(d.tip || '')}</title></rect>`; });
+  if (xFmt) [0, data.length - 1].forEach((i, k) => { o += `<text x="${L + i * bw + bw / 2}" y="${H - 6}" font-size="10" fill="var(--muted)" text-anchor="${k ? 'end' : 'start'}">${esc(xFmt(data[i]))}</text>`; });
+  return o + '</svg>';
 }
-
-function viewOverview(M) {
-  const g = (k) => M.grade[k] ? Math.exp(M.grade[k].logm) : NaN;
-  const raw = g('Raw'), p10 = g('PSA 10'), p8 = g('PSA 8');
-  const first = M.sales.reduce((a, s) => s.t < a ? s.t : a, Infinity), last = M.sales.reduce((a, s) => s.t > a ? s.t : a, 0);
-  const kpi = (label, v, sub) => `<div class="kpi"><span class="eyebrow">${label}</span><span class="v">${v}</span><span class="s">${sub}</span></div>`;
-  const src = (k) => M.grade[k] ? (M.grade[k].src === 'assumed' ? '<span class="pill warn">assumed, not enough data</span>' : esc(M.grade[k].src)) : 'no data';
-  // movers: player index change over 4 weeks
-  const movers = M.players.map(p => { const d = M.d.get(p); const w0 = Math.max(0, M.T - 4); return { p, ch: Math.exp(d[M.T] - d[w0]) - 1, n: M.byPlayer.get(p).length }; }).filter(m => m.n >= 10).sort((a, b) => b.ch - a.ch);
-  const mv = movers.length > 10 ? movers.slice(0, 5).concat(movers.slice(-5)) : movers;
-  // recent sales vs model
-  const recent = [...M.sales].sort((a, b) => b.t - a.t).slice(0, 14).map(s => ({ s, v: M.value({ player: s.player, year: s.year, set: s.set, parallel: s.parallel, run: s.run, gk: s.gk }) }));
-  const top = M.cards.slice(0, 10);
-  return `${banner(M)}
-  <div class="kpis">
-    ${kpi('Raw → PSA 9', isFinite(raw) ? mult(1 / raw) : '–', 'A PSA 9 sells for this multiple of the raw card · ' + src('Raw'))}
-    ${kpi('Raw → PSA 10', isFinite(raw) && isFinite(p10) ? mult(p10 / raw, 1) : '–', 'A PSA 10 sells for this multiple of raw')}
-    ${kpi('PSA 10 ÷ PSA 9', mult(p10), src('PSA 10'))}
-    ${kpi('PSA 8 ÷ PSA 9', mult(p8), src('PSA 8'))}
-    ${kpi('Sales loaded', M.sales.length.toLocaleString('en-US'), `${fmtDate(new Date(first).toISOString().slice(0, 10))} to ${fmtDate(new Date(last).toISOString().slice(0, 10))}`)}
-  </div>
-  <div class="grid2">
-    <section class="panel"><div><h2>Latest sales vs model value</h2><p class="note">Each sale compared with what the model values that card at today. Below model can mean a good buy, or a card in worse shape than its grade.</p></div>
-      <div class="table-wrap"><table><thead><tr><th>Date</th><th>Card</th><th>Grade</th><th class="r">Sold</th><th class="r">Model</th><th class="r">Gap</th></tr></thead><tbody>
-      ${recent.map(({ s, v }, i) => { const gap = v ? s.price / v.value - 1 : NaN; return `<tr class="click" data-recent="${i}"><td class="num">${esc(fmtDate(s.date))}</td><td><b>${esc(s.player)}</b> <span class="muted">${esc(cardName(s))}</span></td><td>${esc(s.gk)}</td><td class="r num">${money(s.price)}</td><td class="r num">${money(v && v.value)}</td><td class="r"><span class="pill ${gap > 0.15 ? 'bad' : gap < -0.15 ? 'good' : ''}">${isFinite(gap) ? pct(gap) : '–'}</span></td></tr>`; }).join('')}
-      </tbody></table></div></section>
-    <section class="panel"><div><h2>Player movers, last 4 weeks</h2><p class="note">Change in each player's price index, which blends every card and grade of theirs that sold.</p></div>
-      <div class="table-wrap"><table><thead><tr><th>Player</th><th class="r">Sales</th><th class="r">4-week change</th></tr></thead><tbody>
-      ${mv.map(m => `<tr class="click" data-player="${esc(m.p)}"><td><b>${esc(m.p)}</b></td><td class="r num">${m.n}</td><td class="r"><span class="pill ${m.ch >= 0 ? 'good' : 'bad'}">${pct(m.ch)}</span></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Needs 10+ sales per player.</td></tr>'}
-      </tbody></table></div>
-      <h2>Most traded cards</h2>
-      <div class="table-wrap"><table><thead><tr><th>Card</th><th class="r">Sales</th><th class="r">Last sale</th></tr></thead><tbody>
-      ${top.map((c, i) => `<tr class="click" data-top="${i}"><td><b>${esc(c.player)}</b> <span class="muted">${esc(cardName(c))}</span></td><td class="r num">${c.n}</td><td class="r num">${money(c.last.price)} <span class="muted">${esc(c.last.gk)}</span></td></tr>`).join('')}
-      </tbody></table></div></section>
-  </div>`;
-  function _() {}
-}
-function bindOverview(M) {
-  const recent = [...M.sales].sort((a, b) => b.t - a.t).slice(0, 14);
-  document.querySelectorAll('[data-recent]').forEach(tr => tr.addEventListener('click', () => { const s = recent[+tr.dataset.recent]; openCard(s, s.gk); }));
-  document.querySelectorAll('[data-top]').forEach(tr => tr.addEventListener('click', () => openCard(M.cards[+tr.dataset.top])));
-  document.querySelectorAll('[data-player]').forEach(tr => tr.addEventListener('click', () => { const c = M.cards.find(c => c.player === tr.dataset.player); if (c) openCard(c); }));
+function spark(vals, color = 'var(--accent)') {
+  if (vals.length < 2) return '';
+  const W = 120, H = 34, mn = Math.min(...vals), mx = Math.max(...vals) || 1;
+  const p = vals.map((v, i) => `${(i / (vals.length - 1) * W).toFixed(1)},${(H - 2 - (v - mn) / ((mx - mn) || 1) * (H - 4)).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" width="120" height="34" aria-hidden="true"><polyline points="${p}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 }
 
+// ---------- shared pieces
+const back = () => `<button class="back" aria-label="Back" onclick="history.length > 1 ? history.back() : (location.hash = 'home')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>`;
+function appbar(title, opts = {}) {
+  const realN = state.imports.reduce((a, b) => a + (b.rows || []).length, 0) + state.pulled.length;
+  $('#appbar').innerHTML = `${opts.back ? back() : '<span class="mark" aria-hidden="true"></span>'}<h1>${esc(title)}</h1>
+    <button class="mode ${state.mode === 'real' ? 'real' : ''}" id="mode-btn" title="Switch between your real sales and the sample market"><i></i>${state.mode === 'real' ? `Real sales${realN ? ' · ' + realN.toLocaleString('en-US') : ''}` : 'Sample market'}</button>`;
+  $('#mode-btn').onclick = () => { state.mode = state.mode === 'real' ? 'sample' : 'real'; state.userPickedMode = true; render(); };
+}
+function sampleBanner() {
+  return state.mode === 'sample' ? `<div class="banner"><span>Sample market: simulated sales for made-up players, to show how it works.</span><a href="#import">Add real sales</a></div>` : '';
+}
+function noRealData() {
+  return `<div class="card"><div class="empty"><h2>No real sales yet</h2><p class="note">Paste sold listings from 130point or eBay and every screen runs on them. The nightly eBay pull fills this in automatically once its API keys are connected.</p><a class="btn" href="#import">Import sales</a><button class="btn ghost" id="to-sample">View the sample market</button></div></div>`;
+}
+const saleRow = (s, extra = '') => `<button class="row" data-card='${esc(JSON.stringify({ player: s.player, year: s.year, set: s.set, parallel: s.parallel, run: s.run, gk: s.gk }))}'><span><span class="t">${esc(s.player)}</span><span class="s">${esc(cardName(s))} · ${esc(s.gk)}</span></span><span class="r">${money(s.price)}<small class="muted">${extra || esc(fmtDate(s.date))}</small></span></button>`;
+function bindCardLinks(root = document) { $$('[data-card]', root).forEach(b => b.addEventListener('click', () => { const c = JSON.parse(b.dataset.card); openCard(c, c.gk); })); }
+function collectionTotals(M) {
+  let v = 0, c = 0, n = 0, v7 = 0;
+  for (const it of state.collection) {
+    if (!M.byPlayer.has(it.player)) continue;
+    const r = M.value(it); if (!r) continue;
+    n++; v += r.value; c += it.cost || 0;
+    const d = M.d.get(it.player); v7 += r.value * Math.exp(d[Math.max(0, M.T - 1)] - d[M.T]);
+  }
+  return { value: v, cost: c, n, weekAgo: v7 };
+}
+function daySlice(M, days) { return M.daily.slice(-days); }
+
+// ---------- HOME
+function viewHome(M) {
+  appbar('Slab Index');
+  const tot = collectionTotals(M);
+  const last = M.daily[M.daily.length - 1], prev30 = M.daily.slice(-31, -1);
+  const avg30 = prev30.reduce((a, d) => a + d.total, 0) / Math.max(prev30.length, 1);
+  const daySales = M.sales.filter(s => s.date.slice(0, 10) === last.date).sort((a, b) => b.price - a.price);
+  const sp = (a, b) => { const n = M.ratioNow(a, b); if (!n) return null; const s = M.ratioSeries(a, b); const then = s.find(p => p.week >= M.T - 13); return { a, b, r: n.ratio, ch: then ? n.ratio / then.ratio - 1 : NaN }; };
+  const spreads = [sp('PSA 10', 'PSA 9'), sp('PSA 10', 'Raw'), sp('PSA 9', 'BGS 9') || sp('PSA 9', 'PSA 8')].filter(Boolean);
+  const movers = M.players.map(p => { const d = M.d.get(p); return { p, ch: Math.exp(d[M.T] - d[Math.max(0, M.T - 4)]) - 1, n: M.byPlayer.get(p).length }; }).filter(m => m.n >= 10).sort((a, b) => b.ch - a.ch);
+  const deals = [...M.sales].sort((a, b) => b.t - a.t).slice(0, 60).map(s => ({ s, v: M.value({ ...s }) })).filter(x => x.v && x.s.price < x.v.value * 0.85).slice(0, 4);
+  return `${sampleBanner()}
+  <a class="card tap" href="#collection" style="text-decoration:none;color:inherit">
+    <div class="card-h"><span class="label">My collection</span><span class="note">${tot.n} card${tot.n === 1 ? '' : 's'}</span></div>
+    ${tot.n ? `<div style="display:flex;justify-content:space-between;align-items:end;gap:10px"><div><div class="big">${money(tot.value)}</div>
+      <div class="chg ${cls(tot.value - tot.weekAgo)}">${pct(tot.value / tot.weekAgo - 1)} this week${tot.cost ? ` · <span class="${cls(tot.value - tot.cost)}">${pct(tot.value / tot.cost - 1)} vs cost</span>` : ''}</div></div></div>`
+      : `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="note">Scan or search a card and add it to track its value every day.</span><span class="btn">Add a card</span></div>`}
+  </a>
+  <section class="card">
+    <div class="card-h"><span class="label">Daily sales · ${esc(fmtDay(last.date))}</span><a href="#markets" class="note">All sales</a></div>
+    <div style="display:flex;justify-content:space-between;align-items:end;gap:10px">
+      <div><div class="big">${moneyShort(last.total)}</div><div class="chg ${cls(last.total - avg30)}">${pct(last.total / avg30 - 1, 0)} vs 30-day average · ${last.count} sales</div></div>
+      ${spark(daySlice(M, 30).map(d => d.total))}
+    </div>
+    <div class="list">${daySales.slice(0, 3).map(s => saleRow(s, 'Top sale')).join('')}</div>
+  </section>
+  <section class="card">
+    <div class="card-h"><span class="label">Grade spreads</span><a href="#markets" class="note">Compare any grades</a></div>
+    <div class="tiles">${spreads.map(x => `<button class="tile" data-cmp="${esc(x.a + '|' + x.b)}"><span class="k">${esc(x.a)} ÷ ${esc(x.b)}</span><span class="v">${mult(x.r)}</span><span class="chg ${cls(x.ch)}">${pct(x.ch)} 3M</span></button>`).join('')}</div>
+  </section>
+  ${deals.length ? `<section class="card"><div class="card-h"><span class="label">Sold under model value</span><span class="note">recent</span></div>
+    <div class="list">${deals.map(x => saleRow(x.s, `<span class="up">${pct(x.s.price / x.v.value - 1, 0)} vs ${money(x.v.value)}</span>`)).join('')}</div>
+    <p class="note">Sales well below what the model says the card is worth. Worth a look; condition can explain some.</p></section>` : ''}
+  <section class="card"><div class="card-h"><span class="label">Player movers · 4 weeks</span></div>
+    <div class="list">${movers.slice(0, 3).concat(movers.length > 6 ? movers.slice(-3) : []).map(m => `<button class="row" data-player="${esc(m.p)}"><span class="t">${esc(m.p)}</span><span class="r ${cls(m.ch)}">${pct(m.ch)}<small class="muted">${m.n} sales</small></span></button>`).join('') || '<p class="note">Needs 10+ sales per player.</p>'}</div>
+  </section>
+  <div style="display:flex;gap:8px"><a class="btn ghost block" href="#import">Import sales</a><a class="btn ghost block" href="#sources">Data sources</a></div>`;
+}
+function bindHome(M) {
+  bindCardLinks();
+  $$('[data-cmp]').forEach(b => b.addEventListener('click', () => { state.cmp = b.dataset.cmp; location.hash = 'markets'; }));
+  $$('[data-player]').forEach(b => b.addEventListener('click', () => { const c = M.cards.find(c => c.player === b.dataset.player); if (c) openCard(c); }));
+}
+
+// ---------- SEARCH
+function viewSearch(M) {
+  appbar('Search');
+  const recent = state.recent.filter(c => M.byPlayer.has(c.player));
+  return `<input class="searchbox" id="q" type="search" placeholder="Player, set or parallel (e.g. Prizm /49)" autocomplete="off" aria-label="Search cards">
+  <section class="card" id="res-card"><div class="list" id="res"></div></section>
+  ${recent.length ? `<section class="card" id="recent"><span class="label">Recently viewed</span><div class="list">${recent.map(c => `<button class="row" data-card='${esc(JSON.stringify(c))}'><span><span class="t">${esc(c.player)}</span><span class="s">${esc(cardName(c))}</span></span><span class="r muted">›</span></button>`).join('')}</div></section>` : ''}`;
+}
+function bindSearch(M) {
+  const q = $('#q'), res = $('#res');
+  const show = () => {
+    const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = (terms.length ? M.cards.filter(c => { const s = `${c.player} ${c.year} ${c.set} ${c.parallel}`.toLowerCase(); return terms.every(t => s.includes(t)); }) : M.cards).slice(0, 25);
+    res.innerHTML = `<span class="label">${terms.length ? hits.length + ' cards' : 'Most traded'}</span>` + (hits.length ? hits.map(c => `<button class="row" data-card='${esc(JSON.stringify({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run }))}'><span><span class="t">${esc(c.player)}</span><span class="s">${esc(cardName(c))}</span></span><span class="r">${money(c.last.price)}<small class="muted">${c.n} sales</small></span></button>`).join('') : '<div class="empty">No cards match. Try a player or a set name.</div>');
+    bindCardLinks(res);
+  };
+  q.addEventListener('input', show); show(); bindCardLinks($('#recent') || document.createElement('div'));
+  setTimeout(() => q.focus(), 50);
+}
+
+// ---------- CARD
 function viewCard(M) {
-  if (!state.card) return `<div class="panel"><div class="empty">Search for a card above to see its value.</div></div>`;
+  if (!state.card) { location.hash = 'search'; return ''; }
   const c = state.card, setKey = `${c.year} ${c.set}`;
+  appbar(c.player, { back: true });
   const cardRow = M.cards.find(x => x.player === c.player && x.setKey === setKey && x.parallel === c.parallel);
-  const gradesHere = cardRow ? cardRow.grades : [];
-  const gradeList = Object.keys(M.grade).sort((a, b) => E.gradePos(b) - E.gradePos(a));
-  if (!state.gk) state.gk = gradesHere.includes('PSA 10') ? 'PSA 10' : (gradesHere[0] || 'PSA 10');
-  const gk = state.gk;
-  const r = M.value({ ...c, gk });
-  if (!r) return `<div class="panel"><div class="empty">No sales for ${esc(c.player)} in this data.</div></div>`;
-  const eqBase = r.value / Math.exp(r.parts.vT + r.parts.gT);
-  const parM = Math.exp(r.parts.vT), grM = Math.exp(r.parts.gT);
-  const exactN = M.sales.filter(s => s.player === c.player && s.setKey === setKey && s.parallel === c.parallel && s.gk === gk).length;
-  const parInfo = M.parallel[setKey] && M.parallel[setKey][c.parallel];
-  // chart: model value path for this grade + sales of this card (this grade solid, other grades translated, hollow)
+  const here = cardRow ? cardRow.grades : [];
+  const grades = Object.keys(M.grade).sort((a, b) => (here.includes(b) - here.includes(a)) || (E.gradePos(b) - E.gradePos(a)) || a.localeCompare(b));
+  if (!state.gk) state.gk = ['PSA 10', 'PSA 9', 'Raw'].find(g => here.includes(g)) || here[0] || 'PSA 10';
+  const gk = state.gk, r = M.value({ ...c, gk });
+  if (!r) return `<div class="card"><div class="empty">No sales for ${esc(c.player)} in this data.</div></div>`;
+  const parM = Math.exp(r.parts.vT), grM = Math.exp(r.parts.gT), eqBase = r.value / (parM * grM);
+  const d = M.d.get(c.player), ch4 = Math.exp(d[M.T] - d[Math.max(0, M.T - 4)]) - 1;
   const residMean = Math.log(r.value) - (r.parts.dT + r.parts.cT + r.parts.vT + r.parts.gT);
-  const dArr = M.d.get(c.player);
-  const path = []; for (let w = Math.max(0, M.T - 52); w <= M.T; w++) { const lv = residMean + dArr[w] + r.parts.cT + r.parts.vT + M.gradeAt(gk, w); path.push({ x: w, y: Math.exp(lv), lo: Math.exp(lv - 1.28 * Math.sqrt(r.seFair ** 2 + 0.04)), hi: Math.exp(lv + 1.28 * Math.sqrt(r.seFair ** 2 + 0.04)) }); }
-  const sameCard = M.sales.filter(s => s.player === c.player && s.setKey === setKey && s.parallel === c.parallel && s.week > M.T - 52);
-  const pts = sameCard.map(s => s.gk === gk
-    ? { x: s.week, y: s.price, tip: `${fmtDate(s.date)} · ${s.gk} sold ${money(s.price)}` }
-    : { x: s.week, y: s.price * Math.exp(M.gradeAt(gk, s.week) - s.g), hollow: true, color: 'var(--muted)', opacity: 0.7, r: 3, tip: `${fmtDate(s.date)} · ${s.gk} sold ${money(s.price)}, worth ${money(s.price * Math.exp(M.gradeAt(gk, s.week) - s.g))} as ${gk}` });
-  const ladder = gradeList.map(g => { const v = M.value({ ...c, gk: g }); const n = M.sales.filter(s => s.player === c.player && s.setKey === setKey && s.parallel === c.parallel && s.gk === g && s.week > M.T - 26).length; return { g, v: v.value, m: Math.exp(M.gradeNow(g)), n, src: M.grade[g].src }; });
-  const otherPar = M.cards.filter(x => x.player === c.player && x.setKey === setKey).map(x => ({ x, v: M.value({ ...x, gk }).value, m: Math.exp(M.parVal(setKey, x.parallel, x.run)) })).sort((a, b) => a.v - b.v);
-  const comps = state.showAllComps ? r.rows : r.rows.slice(0, 20);
-  const fx = (v) => { const m = Math.exp(v); return `<span class="${Math.abs(v) < 0.005 ? 'muted' : ''}">×${m >= 10 ? m.toFixed(0) : m.toFixed(2)}</span>`; };
-  return `${banner(M)}
-  <section class="panel" style="gap:14px">
-    <div><span class="eyebrow">${esc(c.player)}</span><h1>${esc(cardName(c))}</h1></div>
-    <div class="chips" role="group" aria-label="Grade">${gradeList.map(g => `<button data-gk="${esc(g)}" aria-pressed="${g === gk}" class="${gradesHere.includes(g) ? '' : 'dim'}" title="${gradesHere.includes(g) ? 'Has sales' : 'No sales of this grade; priced from the grade index'}">${esc(g)}</button>`).join('')}</div>
+  const path = []; for (let w = Math.max(0, M.T - 52); w <= M.T; w++) { const lv = residMean + d[w] + r.parts.cT + r.parts.vT + M.gradeAt(gk, w); path.push({ x: w, y: Math.exp(lv), lo: Math.exp(lv - 1.28 * Math.hypot(r.seFair, 0.2)), hi: Math.exp(lv + 1.28 * Math.hypot(r.seFair, 0.2)) }); }
+  const same = M.sales.filter(s => s.player === c.player && s.setKey === setKey && s.parallel === c.parallel && s.week > M.T - 52);
+  const pts = same.map(s => s.gk === gk ? { x: s.week, y: s.price, tip: `${fmtDate(s.date)} ${s.gk} ${money(s.price)}` } : { x: s.week, y: s.price * Math.exp(M.gradeAt(gk, s.week) - s.g), hollow: true, r: 2.6, tip: `${fmtDate(s.date)} ${s.gk} ${money(s.price)}` });
+  const comps = state.showAllComps ? r.rows : r.rows.slice(0, 12);
+  const fx = (v) => { const m = Math.exp(v); return Math.abs(v) < 0.005 ? '·' : '×' + (m >= 10 ? m.toFixed(0) : m.toFixed(2)); };
+  const parInfo = M.parallel[setKey] && M.parallel[setKey][c.parallel];
+  const ladder = grades.filter(g => M.grade[g].src !== 'assumed' || here.includes(g)).map(g => ({ g, v: M.value({ ...c, gk: g }).value, n: same.filter(s => s.gk === g).length })).sort((a, b) => b.v - a.v);
+  const pars = M.cards.filter(x => x.player === c.player && x.setKey === setKey).map(x => ({ x, v: M.value({ ...x, gk }).value })).sort((a, b) => a.v - b.v);
+  return `${sampleBanner()}
+  <section class="card">
+    <div><span class="label">${esc(cardName(c))}</span></div>
+    <div class="chips" role="group" aria-label="Grade">${grades.map(g => `<button data-gk="${esc(g)}" aria-pressed="${g === gk}" class="${here.includes(g) ? '' : 'dim'}">${esc(g)}</button>`).join('')}</div>
+    <div><div class="big">${money(r.value)}</div><div class="chg"><span class="${cls(ch4)}">${pct(ch4)}</span> <span class="muted">4 weeks · 80% of sales ${money(r.lo)}–${money(r.hi)}</span></div></div>
+    ${lineChart({ data: path, band: true, points: pts, yFmt: moneyShort, xFmt: (w) => new Date(M.t0 + w * 7 * 864e5).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }), label: gk + ' value over the last year' })}
+    <p class="note">Line: model value for ${esc(gk)}. Dots: sales of this card (hollow = other grades, converted).</p>
+    <form id="add-coll" class="form2"><label class="f">Paid<input id="add-cost" inputmode="decimal" placeholder="$0.00"></label><label class="f">Bought<input id="add-date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label><button class="btn block" type="submit" style="grid-column:1/-1">Add ${esc(gk)} to collection</button></form>
   </section>
-  <div class="grid2">
-    <section class="panel">
-      <span class="eyebrow">Estimated value · ${esc(gk)}</span>
-      <div class="value-big">${money(r.value)}</div>
-      <div class="band">80% of next sales should land between ${money(r.lo)} and ${money(r.hi)}</div>
-      <p class="note">Built from ${r.n} sales of ${esc(c.player)}${exactN ? `, ${exactN} of them this exact card and grade` : '. This exact card and grade has never sold here, so every comp is translated from a related card'}.</p>
-      <div class="formula" aria-label="How the value is built">
-        <div><b>${money(eqBase)}</b><small>PSA 9 Base equivalent</small></div><span class="op">×</span>
-        <div><b>${mult(parM, parM >= 10 ? 0 : 2)}</b><small>${esc(c.parallel)} vs Base</small></div><span class="op">×</span>
-        <div><b>${mult(grM)}</b><small>${esc(gk)} vs PSA 9</small></div><span class="op">=</span>
-        <div><b>${money(r.value)}</b><small>estimate</small></div>
-      </div>
-      <form class="add-coll" id="add-coll"><label>Paid<input id="add-cost" inputmode="decimal" placeholder="$0.00"></label><label>Bought<input id="add-date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label><button class="btn ghost" type="submit">Add ${esc(gk)} to my collection</button></form>
-      <p class="note">Parallel multiple: ${parInfo ? (parInfo.src === 'estimated' ? `estimated from ${parInfo.n} sales in ${esc(setKey)}, blended with the print-run curve` : esc(parInfo.src)) : 'from the print-run curve'}. Grade multiple: ${esc(M.grade[gk] ? M.grade[gk].src : 'assumed')}.</p>
-    </section>
-    <section class="panel">
-      <div><h2>Where the value comes from</h2><p class="note">Each group of comps is translated into this card and grade, then weighted by how close and how recent it is.</p></div>
-      <div class="methods">
-        ${r.groups.map(g => `<div class="method"><span><b>${esc(g.label)}</b> <span class="muted">· ${g.n} sales</span></span><span class="num">${g.est ? money(g.est) : '–'} <span class="muted">${(g.share * 100).toFixed(0)}%</span></span><div class="bar"><i style="width:${(g.share * 100).toFixed(1)}%"></i></div></div>`).join('')}
-      </div>
-      <div class="alt">
-        <span><b>Blended estimate</b></span><span class="num"><b>${money(r.value)}</b></span>
-        <span>Median of this exact card's sales, last 13 weeks <span class="muted">(${r.exactCount})</span></span><span class="num">${money(r.exactMedian)}</span>
-        <span>Last sale × market index <span class="muted">(how most apps price)</span></span><span class="num">${r.baseline ? money(r.baseline.value) : '–'}</span>
-      </div>
-      ${r.baseline ? `<p class="note">The last sale was ${money(r.baseline.last.price)} on ${esc(fmtDate(r.baseline.last.date))}.</p>` : '<p class="note">This card and grade has no past sale, so a last-sale method cannot price it.</p>'}
-    </section>
-  </div>
-  <section class="panel">
-    <div><h2>${esc(gk)} value over the last year</h2><p class="note">Blue line: model value with its band. Solid dots: ${esc(gk)} sales of this card. Hollow dots: other grades of this card, converted to ${esc(gk)} with the grade index.</p></div>
-    ${lineChart({ series: [{ name: 'Model', color: 'var(--accent)', data: path, band: true }], points: pts, yFmt: (v) => money(v), xLabel: dateTicks(M) })}
+  <section class="card">
+    <h2>Why it's worth ${money(r.value)}</h2>
+    <div class="formula"><div><b>${money(eqBase)}</b><small>PSA 9 Base</small></div><span class="op">×</span><div><b>${mult(parM, parM >= 10 ? 0 : 2)}</b><small>${esc(c.parallel)}</small></div><span class="op">×</span><div><b>${mult(grM)}</b><small>${esc(gk)} vs PSA 9</small></div></div>
+    <div class="meth">${r.groups.map(g => `<span>${esc(g.label)} <span class="muted">· ${g.n}</span></span><span class="num">${g.est ? money(g.est) : '–'} <span class="muted">${(g.share * 100).toFixed(0)}%</span></span><div class="bar"><i style="width:${(g.share * 100).toFixed(1)}%"></i></div>`).join('')}</div>
+    <div class="list">
+      <div class="row"><span>Median of this card's sales, 13 wk <span class="muted">(${r.exactCount})</span></span><span class="r">${money(r.exactMedian)}</span></div>
+      <div class="row"><span>Last sale × market index</span><span class="r">${r.baseline ? money(r.baseline.value) : '–'}</span></div>
+    </div>
+    <p class="note">Parallel multiple ${parInfo && parInfo.src === 'estimated' ? `from ${parInfo.n} sales in ${esc(setKey)}, blended with the print-run curve` : 'from the print-run curve'}. Grade multiple: ${esc(M.grade[gk] ? M.grade[gk].src : 'assumed')}.</p>
   </section>
-  <div class="grid2">
-    <section class="panel"><h2>Grade ladder</h2>
-      <div class="table-wrap"><table><thead><tr><th>Grade</th><th class="r">Value</th><th class="r">vs PSA 9</th><th class="r">Sales, 26 wk</th></tr></thead><tbody>
-      ${ladder.map(l => `<tr class="click" data-gk="${esc(l.g)}"><td>${l.g === gk ? '<b>' + esc(l.g) + '</b>' : esc(l.g)} ${l.src === 'assumed' ? '<span class="pill warn">assumed</span>' : ''}</td><td class="r num">${money(l.v)}</td><td class="r num">${mult(l.m)}</td><td class="r num">${l.n}</td></tr>`).join('')}
-      </tbody></table></div></section>
-    <section class="panel"><h2>Parallel ladder · ${esc(setKey)} · ${esc(gk)}</h2>
-      <div class="table-wrap"><table><thead><tr><th>Parallel</th><th class="r">Value</th><th class="r">vs Base</th><th class="r">Sales</th></tr></thead><tbody>
-      ${otherPar.map(o => `<tr class="click" data-par="${esc(o.x.parallel)}"><td>${o.x.parallel === c.parallel ? '<b>' + esc(o.x.parallel) + '</b>' : esc(o.x.parallel)}</td><td class="r num">${money(o.v)}</td><td class="r num">${mult(o.m, o.m >= 10 ? 0 : 2)}</td><td class="r num">${o.x.n}</td></tr>`).join('')}
-      </tbody></table></div></section>
-  </div>
-  <section class="panel">
-    <div><h2>Comps used</h2><p class="note">Every sale is converted into this card's terms: grade multiple, parallel multiple, set level for this player, and the player's price move since the sale. Weight falls with age and distance.</p></div>
-    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Card sold</th><th>Grade</th><th class="r">Sold</th><th class="r">Grade</th><th class="r">Parallel</th><th class="r">Set</th><th class="r">Time</th><th class="r">= As this card</th><th class="r">Weight</th><th>Source</th></tr></thead><tbody>
-    ${comps.map(x => `<tr><td class="num">${esc(fmtDate(x.s.date))}</td><td title="${esc(x.s.title || '')}">${esc(cardName(x.s))}</td><td>${esc(x.s.gk)}</td><td class="r num">${money(x.s.price)}</td><td class="r num">${fx(x.adj.grade)}</td><td class="r num">${fx(x.adj.parallel)}</td><td class="r num">${fx(x.adj.set)}</td><td class="r num">${fx(x.adj.time)}</td><td class="r num"><b>${money(x.implied)}</b></td><td class="r num">${(x.share * 100).toFixed(1)}%</td><td>${x.s.url ? `<a href="${esc(x.s.url)}" target="_blank" rel="noopener">${esc(x.s.source)}</a>` : esc(x.s.source || '')}</td></tr>`).join('')}
-    </tbody></table></div>
-    ${r.rows.length > 20 ? `<button class="btn ghost" id="more-comps">${state.showAllComps ? 'Show top 20' : `Show all ${r.rows.length} comps`}</button>` : ''}
-  </section>`;
+  <section class="card">
+    <div class="card-h"><h2>Comps</h2><span class="note">${r.n} sales used</span></div>
+    <div class="list">${comps.map(x => `<div class="row"><span><span class="t">${esc(cardName(x.s))} · ${esc(x.s.gk)}</span><span class="s">${esc(fmtDate(x.s.date))} · sold ${money(x.s.price)} · ${x.s.url ? `<a href="${esc(x.s.url)}" target="_blank" rel="noopener">${esc(x.s.source)}</a>` : esc(x.s.source || '')}</span></span><span class="r"><b>${money(x.implied)}</b><small class="muted">${(x.share * 100).toFixed(1)}% weight</small></span><div class="adj"><span>grade ${fx(x.adj.grade)}</span><span>parallel ${fx(x.adj.parallel)}</span><span>set ${fx(x.adj.set)}</span><span>time ${fx(x.adj.time)}</span></div></div>`).join('')}</div>
+    ${r.rows.length > 12 ? `<button class="btn ghost block" id="more-comps">${state.showAllComps ? 'Show fewer' : `Show all ${r.rows.length}`}</button>` : ''}
+  </section>
+  <section class="card"><h2>Every grade</h2><div class="list">${ladder.map(l => `<button class="row" data-gk="${esc(l.g)}"><span class="t">${l.g === gk ? '● ' : ''}${esc(l.g)}</span><span class="r">${money(l.v)}<small class="muted">${l.n} sold · ${mult(Math.exp(M.gradeNow(l.g)))} PSA 9</small></span></button>`).join('')}</div></section>
+  <section class="card"><h2>Every parallel · ${esc(setKey)}</h2><div class="list">${pars.map(o => `<button class="row" data-par="${esc(o.x.parallel)}"><span class="t">${o.x.parallel === c.parallel ? '● ' : ''}${esc(o.x.parallel)}</span><span class="r">${money(o.v)}<small class="muted">${o.x.n} sold</small></span></button>`).join('')}</div></section>`;
 }
 function bindCard(M) {
-  document.querySelectorAll('[data-gk]').forEach(b => b.addEventListener('click', () => { state.gk = b.dataset.gk; render(); }));
-  document.querySelectorAll('[data-par]').forEach(tr => tr.addEventListener('click', () => { const c = M.cards.find(x => x.player === state.card.player && x.setKey === `${state.card.year} ${state.card.set}` && x.parallel === tr.dataset.par); if (c) openCard(c, state.gk); }));
-  const m = $('#more-comps'); if (m) m.addEventListener('click', () => { state.showAllComps = !state.showAllComps; render(); });
-  const f = $('#add-coll');
-  if (f) f.addEventListener('submit', async (e) => {
+  $$('[data-gk]').forEach(b => b.addEventListener('click', () => { state.gk = b.dataset.gk; render(); }));
+  $$('[data-par]').forEach(b => b.addEventListener('click', () => { const c = M.cards.find(x => x.player === state.card.player && x.setKey === `${state.card.year} ${state.card.set}` && x.parallel === b.dataset.par); if (c) openCard(c, state.gk); }));
+  const m = $('#more-comps'); if (m) m.onclick = () => { state.showAllComps = !state.showAllComps; render(); };
+  const f = $('#add-coll'); if (f) f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const cost = parseFloat($('#add-cost').value.replace(/[^0-9.]/g, '')) || 0;
     state.collection.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...state.card, gk: state.gk, cost, date: $('#add-date').value });
     await saveCollection();
-    f.querySelector('button').textContent = 'Added. View collection';
-    f.querySelector('button').onclick = (ev) => { ev.preventDefault(); location.hash = 'collection'; };
+    const b = f.querySelector('button'); b.textContent = 'Added · view collection'; b.type = 'button'; b.onclick = () => location.hash = 'collection';
   });
 }
 
+// ---------- COLLECTION
 function viewCollection(M) {
-  const items = state.collection.map(it => {
-    const r = M.byPlayer.has(it.player) ? M.value(it) : null;
-    return { it, r, value: r ? r.value : null };
-  });
-  const priced = items.filter(x => x.value != null);
-  const totV = priced.reduce((a, x) => a + x.value, 0), totC = priced.reduce((a, x) => a + (x.it.cost || 0), 0);
-  const kpi = (label, v, sub) => `<div class="kpi"><span class="eyebrow">${label}</span><span class="v">${v}</span><span class="s">${sub}</span></div>`;
-  return `${banner(M)}
-  ${items.length ? `<div class="kpis">
-    ${kpi('Collection value', money(totV), `${priced.length} of ${items.length} cards priced from ${state.mode === 'sample' ? 'the sample market' : 'your sales'}`)}
-    ${kpi('Paid', money(totC), 'Cost of the priced cards')}
-    ${kpi('Profit / loss', (totV - totC >= 0 ? '+' : '−') + money(Math.abs(totV - totC)).slice(0), totC ? pct(totV / totC - 1) + ' on cost' : 'Add what you paid to see return')}
-  </div>
-  <section class="panel"><h2>My cards</h2>
-    <div class="table-wrap"><table><thead><tr><th>Card</th><th>Grade</th><th>Bought</th><th class="r">Paid</th><th class="r">Value now</th><th class="r">80% range</th><th class="r">P/L</th><th></th></tr></thead><tbody>
-    ${items.map((x, i) => `<tr><td class="click-cell" data-open="${i}" style="cursor:pointer"><b>${esc(x.it.player)}</b> <span class="muted">${esc(cardName(x.it))}</span></td><td>${esc(x.it.gk)}</td><td class="num">${x.it.date ? esc(fmtDate(x.it.date)) : ''}</td><td class="r num">${x.it.cost ? money(x.it.cost) : '–'}</td><td class="r num"><b>${x.value != null ? money(x.value) : '<span class="pill warn">no sales for this player</span>'}</b></td><td class="r num muted">${x.r ? money(x.r.lo) + '–' + money(x.r.hi) : ''}</td><td class="r">${x.value != null && x.it.cost ? `<span class="pill ${x.value >= x.it.cost ? 'good' : 'bad'}">${pct(x.value / x.it.cost - 1)}</span>` : ''}</td><td><button class="btn ghost" data-rm="${esc(x.it.id)}">Remove</button></td></tr>`).join('')}
-    </tbody></table></div>
-    <p class="note">${state.collRef ? 'Saved to your account; only you can see it.' : 'Saved in this browser.'} ${esc(state.collNote || '')}</p>
-  </section>` : `<section class="panel"><div class="empty"><h2>Your collection is empty</h2><p>Search a card above, pick its grade, and use <b>Add to my collection</b> with what you paid. Values update as new sales come in.</p></div></section>`}`;
+  appbar('Collection');
+  const items = state.collection.map(it => { const r = M.byPlayer.has(it.player) ? M.value(it) : null; return { it, r }; });
+  const tot = collectionTotals(M);
+  if (!items.length) return `${sampleBanner()}<div class="card"><div class="empty"><h2>No cards yet</h2><p class="note">Scan a slab or search a card, pick its grade and add it with what you paid. Its value updates as new sales come in.</p><a class="btn" href="#scan">Scan a slab</a><a class="btn ghost" href="#search">Search</a></div></div>`;
+  return `${sampleBanner()}
+  <section class="card"><span class="label">Total value</span><div class="big">${money(tot.value)}</div>
+    <div class="chg"><span class="${cls(tot.value - tot.weekAgo)}">${pct(tot.value / tot.weekAgo - 1)} this week</span>${tot.cost ? ` · <span class="${cls(tot.value - tot.cost)}">${tot.value >= tot.cost ? '+' : '−'}${money(Math.abs(tot.value - tot.cost))} vs ${money(tot.cost)} paid</span>` : ''}</div>
+    <p class="note">${tot.n} of ${items.length} cards priced from ${state.mode === 'sample' ? 'the sample market' : 'real sales'}. ${state.collRef ? 'Saved to your account.' : 'Saved on this device.'} ${esc(state.collNote)}</p></section>
+  <section class="card"><div class="list">${items.map(x => `<div class="row"><button style="border:0;background:none;padding:0;text-align:left;min-width:0" data-open="${esc(x.it.id)}"><span class="t" style="display:block">${esc(x.it.player)}</span><span class="s" style="display:block">${esc(cardName(x.it))} · ${esc(x.it.gk)}${x.it.cost ? ' · paid ' + money(x.it.cost) : ''}</span></button>
+    <span class="r">${x.r ? money(x.r.value) : '<span class="pill warn">no sales</span>'}${x.r && x.it.cost ? `<small class="${cls(x.r.value - x.it.cost)}">${pct(x.r.value / x.it.cost - 1, 0)}</small>` : ''}</span>
+    <div style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center"><span class="note">${x.r ? `range ${money(x.r.lo)}–${money(x.r.hi)}` : 'No sales for this player in the loaded data'}</span><button class="pill" data-rm="${esc(x.it.id)}" style="border:0">Remove</button></div></div>`).join('')}</div></section>`;
 }
-function bindCollection(M) {
-  document.querySelectorAll('[data-open]').forEach(td => td.addEventListener('click', () => { const x = state.collection[+td.dataset.open]; openCard(x, x.gk); }));
-  document.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', async () => {
-    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Click again'; return; }
+function bindCollection() {
+  $$('[data-open]').forEach(b => b.addEventListener('click', () => { const x = state.collection.find(i => i.id === b.dataset.open); if (x) openCard(x, x.gk); }));
+  $$('[data-rm]').forEach(b => b.addEventListener('click', async () => {
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to remove'; return; }
     state.collection = state.collection.filter(x => x.id !== b.dataset.rm); await saveCollection(); render();
   }));
 }
 
-function viewIndexes(M) {
-  const gradeList = Object.keys(M.grade).sort((a, b) => E.gradePos(b) - E.gradePos(a));
-  const raw = M.grade.Raw ? M.grade.Raw.logm : null;
-  const palette = { 'PSA 10': 'var(--accent)', 'Raw': 'var(--warn)', 'PSA 8': 'var(--muted)', 'PSA 7': 'var(--muted)', 'PSA 6': 'var(--muted)' };
-  const ser = Object.entries(M.series).filter(([, d]) => d.length > 1).map(([k, d]) => ({ name: k, color: palette[k] || 'var(--muted)', width: k === 'PSA 10' || k === 'Raw' ? 2.2 : 1.2, data: d.map(p => ({ x: p.week, y: Math.exp(p.logm) })) }));
-  const sets = Object.keys(M.parallel).sort();
-  if (!state.setSel || !M.parallel[state.setSel]) state.setSel = sets[0];
-  const P = M.parallel[state.setSel] || {};
-  const prow = Object.entries(P).sort((a, b) => a[1].logp - b[1].logp);
-  return `${banner(M)}
-  <section class="panel">
-    <div><h2>Grade index</h2><p class="note">What each grade sells for relative to a PSA 9 of the same card in the same week. Measured only from weeks where one card sold in several grades, so the ratio is like for like.</p></div>
-    <div class="table-wrap"><table><thead><tr><th>Grade</th><th class="r">× PSA 9</th><th class="r">× Raw</th><th class="r">± (1 s.e.)</th><th class="r">Sales</th><th>Based on</th></tr></thead><tbody>
-    ${gradeList.map(g => { const v = M.grade[g]; return `<tr><td><b>${esc(g)}</b></td><td class="r num">${mult(Math.exp(v.logm), 3)}</td><td class="r num">${raw != null ? mult(Math.exp(v.logm - raw)) : '–'}</td><td class="r num">${v.se ? '±' + (v.se * 100).toFixed(1) + '%' : '–'}</td><td class="r num">${(v.n || 0).toLocaleString('en-US')}</td><td>${v.src === 'assumed' ? '<span class="pill warn">assumed, not enough data</span>' : esc(v.src)}</td></tr>`; }).join('')}
-    </tbody></table></div>
-    <h3>Multiple of PSA 9 over time <span class="muted" style="font-weight:400">· 8-week rolling window</span></h3>
-    ${lineChart({ series: ser, refLine: 1, yFmt: (v) => v.toFixed(2) + '×', xLabel: dateTicks(M) })}
+// ---------- MARKETS (indexes)
+const RANGES = { '1D': 1, '1W': 7, '1M': 30, '1Y': 365, 'All': 1e9 };
+const CMP_PRESETS = [['PSA 10', 'PSA 9'], ['PSA 9', 'PSA 8'], ['PSA 8', 'PSA 7'], ['PSA 9', 'Raw'], ['PSA 10', 'Raw'], ['PSA 10', 'BGS 9.5'], ['PSA 9', 'BGS 9'], ['PSA 10', 'SGC 10'], ['PSA 9', 'SGC 9'], ['PSA 10', 'CGC 10'], ['PSA 9', 'CGC 9'], ['BGS 10', 'PSA 10'], ['BGS 9.5', 'BGS 9'], ['SGC 10', 'SGC 9']];
+function viewMarkets(M) {
+  appbar('Indexes');
+  // sales volume
+  const rk = state.salesRange, days = Math.min(RANGES[rk], M.daily.length);
+  const cur = M.daily.slice(-days), prev = M.daily.slice(-2 * days, -days);
+  const sum = (a) => a.reduce((s, d) => s + d.total, 0), cnt = (a) => a.reduce((s, d) => s + d.count, 0);
+  const total = sum(cur), prevT = sum(prev);
+  let bars;
+  if (rk === '1D') bars = null;
+  else if (days <= 31) bars = cur.map(d => ({ y: d.total, date: d.date, tip: `${fmtDay(d.date)}: ${money(d.total)}, ${d.count} sales` }));
+  else { bars = []; for (let i = 0; i < cur.length; i += 7) { const wk = cur.slice(i, i + 7); bars.push({ y: sum(wk), date: wk[0].date, tip: `Week of ${fmtDate(wk[0].date)}: ${money(sum(wk))}, ${cnt(wk)} sales` }); } }
+  const lastDay = M.daily[M.daily.length - 1];
+  const daySales = M.sales.filter(s => s.date.slice(0, 10) === lastDay.date).sort((a, b) => b.price - a.price);
+  // comparison
+  const avail = CMP_PRESETS.filter(([a, b]) => M.grade[a] && M.grade[b] && M.grade[a].src !== 'assumed' && M.grade[b].src !== 'assumed');
+  if (!avail.some(p => p.join('|') === state.cmp) && avail.length) state.cmp = avail[0].join('|');
+  const [ga, gb] = state.cmp.split('|');
+  const now = M.ratioNow(ga, gb), ser = M.ratioSeries(ga, gb);
+  const cw = { '1M': 4, '3M': 13, '1Y': 52, 'All': 1e9 }[state.cmpRange];
+  const cs = ser.filter(p => p.week >= M.T - cw), first = cs[0];
+  const sets = Object.keys(M.parallel).sort(); if (!state.setSel || !M.parallel[state.setSel]) state.setSel = sets[0];
+  const P = Object.entries(M.parallel[state.setSel] || {}).sort((a, b) => a[1].logp - b[1].logp);
+  return `${sampleBanner()}
+  <section class="card">
+    <div class="card-h"><span class="label">Total sales · ${rk === '1D' ? esc(fmtDay(lastDay.date)) : rk === 'All' ? 'all time' : 'last ' + rk}</span><span class="note">${cnt(cur).toLocaleString('en-US')} sales</span></div>
+    <div><div class="big">${moneyShort(total)}</div>${prev.length === cur.length && prevT ? `<div class="chg ${cls(total - prevT)}">${pct(total / prevT - 1)} vs previous ${rk === '1D' ? 'day' : 'period'}</div>` : ''}</div>
+    ${bars ? barChart({ data: bars, yFmt: moneyShort, xFmt: (d) => new Date(d.date + 'T12:00:00').toLocaleDateString('en-US', days > 365 ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' }), label: 'Sales volume' }) : `<div class="list">${daySales.slice(0, 8).map(s => saleRow(s, '')).join('')}</div>`}
+    <div class="seg" role="group" aria-label="Sales range">${Object.keys(RANGES).map(k => `<button data-sr="${k}" aria-pressed="${k === rk}">${k}</button>`).join('')}</div>
   </section>
-  <section class="panel">
-    <div><h2>Parallel index</h2><p class="note">What each parallel sells for relative to the Base card of the same player and set, after removing grade. Parallels with few sales are blended toward the print-run curve: halving the print run multiplies price by about ${mult(Math.pow(2, M.pooled.slope))}${M.pooled.fitted ? '' : ' (assumed until there is enough data)'}.</p></div>
-    <label style="max-width:280px">Set<select id="set-sel">${sets.map(s => `<option ${s === state.setSel ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
-    <div class="table-wrap"><table><thead><tr><th>Parallel</th><th class="r">Print run</th><th class="r">Sales</th><th class="r">From sales alone</th><th class="r">Print-run curve</th><th class="r">Used</th><th>Based on</th></tr></thead><tbody>
-    ${prow.map(([p, v]) => `<tr><td><b>${esc(p)}</b></td><td class="r num">${v.run ? '/' + v.run : '–'}</td><td class="r num">${v.n}</td><td class="r num">${isFinite(v.raw) ? mult(Math.exp(v.raw), 2) : '–'}</td><td class="r num">${mult(Math.exp(v.prior), 2)}</td><td class="r num"><b>${mult(Math.exp(v.logp), 2)}</b></td><td>${v.src === 'estimated' ? 'sales + curve' : esc(v.src)}</td></tr>`).join('')}
-    </tbody></table></div>
+  <section class="card">
+    <span class="label">Grade comparison</span>
+    <select class="pick" id="cmp" aria-label="Choose grades to compare">${avail.map(([a, b]) => `<option value="${esc(a + '|' + b)}" ${a + '|' + b === state.cmp ? 'selected' : ''}>${esc(a)} vs ${esc(b)}</option>`).join('')}</select>
+    ${now ? `<div><div class="big">${mult(now.ratio)}</div><div class="chg">${first ? `<span class="${cls(now.ratio - first.ratio)}">${pct(now.ratio / first.ratio - 1)}</span> <span class="muted">over ${state.cmpRange === 'All' ? 'all time' : state.cmpRange} · ` : '<span class="muted">'}±${(now.se * 100).toFixed(1)}%</span></div>
+      <p class="note">A ${esc(ga)} sells for ${mult(now.ratio)} the price of a ${esc(gb)} of the same card, measured on cards that sold in both grades the same week.</p></div>` : ''}
+    ${lineChart({ data: cs.map(p => ({ x: p.week, y: p.ratio, lo: p.lo, hi: p.hi })), band: true, ref: 1, yFmt: (v) => v.toFixed(2) + '×', xFmt: (w) => new Date(M.t0 + w * 7 * 864e5).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }), label: `${ga} vs ${gb} over time` })}
+    <div class="seg" role="group" aria-label="Comparison range">${['1M', '3M', '1Y', 'All'].map(k => `<button data-cr="${k}" aria-pressed="${k === state.cmpRange}">${k}</button>`).join('')}</div>
+    <details><summary>Every grade vs PSA 9</summary><div class="table-wrap"><table><thead><tr><th>Grade</th><th class="r">× PSA 9</th><th class="r">± </th><th class="r">Sales</th></tr></thead><tbody>
+      ${Object.entries(M.grade).sort((a, b) => b[1].logm - a[1].logm).map(([g, v]) => `<tr><td><b>${esc(g)}</b></td><td class="r num">${mult(Math.exp(v.logm), 3)}</td><td class="r num">${v.src === 'assumed' ? '<span class="pill warn">assumed</span>' : v.se ? (v.se * 100).toFixed(1) + '%' : '–'}</td><td class="r num">${(v.n || 0).toLocaleString('en-US')}</td></tr>`).join('')}
+    </tbody></table></div></details>
+  </section>
+  <section class="card">
+    <span class="label">Parallel multiples</span>
+    <select class="pick" id="set-sel" aria-label="Set">${sets.map(s => `<option ${s === state.setSel ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+    <div class="list">${P.map(([p, v]) => `<div class="row"><span><span class="t">${esc(p)}</span><span class="s">${v.n} sales · ${v.src === 'estimated' ? 'sales + print-run curve' : esc(v.src)}</span></span><span class="r">${mult(Math.exp(v.logp), Math.exp(v.logp) >= 10 ? 0 : 2)}<small class="muted">vs Base</small></span></div>`).join('')}</div>
+    <p class="note">Halving the print run multiplies price by about ${mult(Math.pow(2, M.pooled.slope))}${M.pooled.fitted ? '' : ' (assumed until there is more data)'}.</p>
   </section>`;
 }
-function bindIndexes() { const s = $('#set-sel'); if (s) s.addEventListener('change', () => { state.setSel = s.value; render(); }); }
+function bindMarkets() {
+  bindCardLinks();
+  $$('[data-sr]').forEach(b => b.addEventListener('click', () => { state.salesRange = b.dataset.sr; render(); }));
+  $$('[data-cr]').forEach(b => b.addEventListener('click', () => { state.cmpRange = b.dataset.cr; render(); }));
+  $('#cmp').addEventListener('change', (e) => { state.cmp = e.target.value; render(); });
+  $('#set-sel').addEventListener('change', (e) => { state.setSel = e.target.value; render(); });
+}
 
-function viewImport() {
-  const pv = state.preview;
-  const batches = state.imports.map(b => ({ id: b.id, label: b.label, n: (b.rows || []).length, createdAt: b.createdAt, source: b.source }));
-  return `<section class="panel">
-    <div class="prose"><h2>Import real sales</h2>
-    <p>Paste sold listings and the app reads the grade, serial number, parallel, year and set from each title. Every page then runs on your sales.</p>
-    <ol class="steps"><li>On 130point, eBay's sold search or an auction archive, search one card or player.</li><li>Select the result rows, copy, and paste below. Lines need a date, a $ price and the listing title, in any order. A CSV with a header row (date, price, title, player, set, parallel, print_run, grader, grade, url) also works.</li><li>Fill in the player. Check the preview, then save.</li></ol></div>
-    <div class="form-row">
-      <label>Player<input id="imp-player" placeholder="Luka Doncic"></label>
-      <label>Year if titles lack it<input id="imp-year" placeholder="2018" inputmode="numeric"></label>
-      <label>Set if titles lack it<input id="imp-set" placeholder="Prizm"></label>
-      <label>Where it's from<select id="imp-source"><option>130point</option><option>eBay sold</option><option>Goldin</option><option>Fanatics Collect</option><option>Heritage</option><option>PSA auction prices</option><option>Other</option></select></label>
+// ---------- SCAN
+function viewScan(M) {
+  appbar('Scan a slab');
+  const s = state.scan;
+  return `<section class="card">
+    <div class="scanzone">
+      ${s && s.img ? `<img src="${s.img}" alt="Your photo of the slab">` : `<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="1.5"/><path d="M6 8h12"/></svg>`}
+      <label class="btn">Take or choose a photo<input id="shot" type="file" accept="image/*" capture="environment" hidden></label>
+      <p class="note" id="scan-msg">${s && s.msg ? esc(s.msg) : 'Photograph the label on the front of the slab. Claude reads the player, year, set, parallel and grade.'}</p>
     </div>
-    <textarea id="imp-text" spellcheck="false" aria-label="Sold listings to import (paste, or drop a file here)" placeholder="Nov 25, 2026    $412.00    2018 Panini Prizm Luka Doncic #280 Silver Prizm RC PSA 10&#10;11/24/2026, $199.99, 2018 Prizm Luka Doncic Silver PSA 9&#10;2026-11-20 $35 2018 Prizm Luka Doncic Base RC"></textarea>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button class="btn" id="imp-preview">Read sales</button><label class="btn ghost" style="display:inline-block;font-weight:700">Upload CSV or text file<input id="imp-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label>${pv && pv.rows.length ? `<button class="btn" id="imp-save">Save ${pv.rows.length} sales</button>` : ''}</div>
-    <p class="note" id="imp-msg">${esc(state.dbNote || (state.db ? 'Saved imports are shared with anyone you share this page with.' : ''))}</p>
+    ${s && s.fields ? `<div class="list"><div class="row"><span><span class="t">${esc(s.fields.player || 'Unknown player')}</span><span class="s">${esc([s.fields.year, s.fields.set, s.fields.parallel].filter(Boolean).join(' '))} · ${esc(s.fields.grader || '')} ${esc(s.fields.grade || '')}${s.fields.cert ? ' · cert ' + esc(s.fields.cert) : ''}</span></span><span class="r muted">read</span></div></div>
+      <span class="label">Matching cards</span><div class="list">${s.matches.length ? s.matches.map(c => `<button class="row" data-card='${esc(JSON.stringify({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run, gk: s.gk }))}'><span><span class="t">${esc(c.player)}</span><span class="s">${esc(cardName(c))}</span></span><span class="r">${c.n} sales</span></button>`).join('') : '<p class="note">No sales of this card in the loaded data yet. Import some, or search by name.</p>'}</div>` : ''}
   </section>
-  ${pv ? `<section class="panel"><h2>Preview · ${pv.rows.length} sales read${pv.skipped.length ? `, ${pv.skipped.length} skipped` : ''}</h2>
-    <div class="table-wrap"><table><thead><tr><th>Date</th><th class="r">Price</th><th>Player</th><th>Year</th><th>Set</th><th>Parallel</th><th>Grade</th><th>Title</th></tr></thead><tbody>
-    ${pv.rows.slice(0, 200).map(r => `<tr><td class="num">${esc(r.date)}</td><td class="r num">${money(r.price)}</td><td>${esc(r.player)}</td><td>${esc(r.year || '')}</td><td>${esc(r.set)}${r.set === 'Unknown set' ? ' <span class="pill warn">check</span>' : ''}</td><td>${esc(r.parallel)}</td><td>${esc(E.gradeKey(r.grader, r.grade))}</td><td class="muted" style="white-space:normal;min-width:240px">${esc(r.title)}</td></tr>`).join('')}
-    </tbody></table></div>
-    ${pv.skipped.length ? `<h3>Skipped</h3><div class="table-wrap"><table><tbody>${pv.skipped.slice(0, 50).map(s => `<tr><td class="num">Line ${s.line}</td><td>${esc(s.reason)}</td><td class="muted">${esc(s.text)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-  </section>` : ''}
-  <section class="panel"><h2>Saved imports</h2>
-    ${batches.length ? `<div class="table-wrap"><table><thead><tr><th>Batch</th><th>Source</th><th class="r">Sales</th><th>Added</th><th></th></tr></thead><tbody>
-    ${batches.map(b => `<tr><td><b>${esc(b.label)}</b></td><td>${esc(b.source || '')}</td><td class="r num">${b.n}</td><td class="num">${esc(b.createdAt ? fmtDate(b.createdAt.slice(0, 10)) : '')}</td><td><button class="btn ghost" data-del="${esc(b.id)}">Remove</button></td></tr>`).join('')}
-    </tbody></table></div>` : '<p class="muted">Nothing imported yet.</p>'}
+  <section class="card"><span class="label">Cert number</span>
+    <div class="form2"><label class="f" style="grid-column:1/-1">PSA cert<input id="cert" inputmode="numeric" placeholder="e.g. 12345678"></label></div>
+    <p class="note">Looking up a cert number needs the PSA API, which turns on once its key is connected to the app's server.</p>
   </section>`;
+}
+async function bindScan(M) {
+  bindCardLinks();
+  const inp = $('#shot');
+  let sample = null; try { sample = window.claude && window.claude.use ? await window.claude.use('sample') : null; } catch {}
+  if (!sample) { $('#scan-msg').textContent = 'Reading labels from photos works inside the Claude app. Search by name instead for now.'; inp.disabled = true; inp.parentElement.classList.add('ghost'); return; }
+  inp.addEventListener('change', async () => {
+    const file = inp.files[0]; if (!file) return;
+    const img = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
+    state.scan = { img, msg: 'Reading the label…' }; render();
+    try {
+      const f = await sample.json('Read the grading label on this trading card slab photo. Return JSON only: {"player": string, "year": number|null, "set": string|null (product name only, e.g. "Prizm", "Mega Cracks"), "parallel": string|null (e.g. "Silver", "Gold /10", "Base"), "print_run": number|null, "grader": "PSA"|"BGS"|"SGC"|"CGC"|null, "grade": number|null, "cert": string|null}. Use null for anything you cannot read.', { images: [file], modelTier: 'quick' });
+      const gk = E.gradeKey(f.grader, f.grade);
+      const words = (f.player || '').toLowerCase().split(/\s+/).filter(Boolean);
+      const score = (c) => (words.every(w => c.player.toLowerCase().includes(w)) ? 4 : 0) + (f.year && c.year === f.year ? 2 : 0) + (f.set && c.set.toLowerCase() === String(f.set).toLowerCase() ? 2 : 0) + (f.print_run && c.run === f.print_run ? 2 : 0) + (f.parallel && c.parallel.toLowerCase() === String(f.parallel).toLowerCase() ? 1 : 0);
+      const matches = M.cards.map(c => ({ c, s: score(c) })).filter(x => x.s >= 4).sort((a, b) => b.s - a.s).slice(0, 5).map(x => x.c);
+      state.scan = { img, fields: f, gk, matches, msg: 'Here is what the label says.' };
+    } catch (e) {
+      state.scan = { img, msg: e && e.code === 'not_granted' ? 'Photo reading needs your OK to use Claude. Search by name instead.' : 'Could not read that label. Try a sharper photo, straight on, or search by name.' };
+    }
+    render();
+  });
+}
+
+// ---------- IMPORT
+function viewImport() {
+  appbar('Import sales', { back: true });
+  const pv = state.preview;
+  return `<section class="card"><h2>Add real sold listings</h2>
+    <p class="note">Search a card on 130point or eBay's sold listings, copy the results and paste them here. Each line needs a date, a $ price and the listing title. CSV files work too.</p>
+    <div class="form2"><label class="f">Player<input id="imp-player" placeholder="Luka Doncic"></label><label class="f">Source<select id="imp-source"><option>130point</option><option>eBay sold</option><option>Goldin</option><option>Fanatics Collect</option><option>Heritage</option><option>PSA auction prices</option><option>Other</option></select></label>
+    <label class="f">Year if missing<input id="imp-year" inputmode="numeric" placeholder="2018"></label><label class="f">Set if missing<input id="imp-set" placeholder="Prizm"></label></div>
+    <textarea id="imp-text" spellcheck="false" aria-label="Sold listings to import" placeholder="Nov 25, 2026  $412.00  2018 Panini Prizm Luka Doncic #280 Silver PSA 10"></textarea>
+    <div class="form2"><button class="btn" id="imp-preview">Read sales</button><label class="btn ghost">Upload file<input id="imp-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label></div>
+    ${pv && pv.rows.length ? `<button class="btn block" id="imp-save">Save ${pv.rows.length} sales</button>` : ''}
+    <p class="note" id="imp-msg">${esc(state.importMsg || state.dbNote || '')}</p></section>
+  ${pv ? `<section class="card"><h2>${pv.rows.length} read${pv.skipped.length ? ` · ${pv.skipped.length} skipped` : ''}</h2>
+    <div class="list">${pv.rows.slice(0, 100).map(r => `<div class="row"><span><span class="t">${esc(r.player)} · ${esc([r.year, r.set, r.parallel].filter(Boolean).join(' '))}</span><span class="s">${esc(fmtDate(r.date))} · ${esc(E.gradeKey(r.grader, r.grade))}${r.set === 'Unknown set' ? ' · set not found' : ''}</span></span><span class="r">${money(r.price)}</span></div>`).join('')}</div>
+    ${pv.skipped.length ? `<details><summary>Skipped lines</summary><div class="list">${pv.skipped.slice(0, 50).map(s => `<div class="row"><span><span class="t">${esc(s.reason)}</span><span class="s">${esc(s.text)}</span></span><span class="r muted">#${s.line}</span></div>`).join('')}</div></details>` : ''}</section>` : ''}
+  <section class="card"><h2>Saved imports</h2>${state.imports.length ? `<div class="list">${state.imports.map(b => `<div class="row"><span><span class="t">${esc(b.label)}</span><span class="s">${esc(b.source || '')} · ${esc(b.createdAt ? fmtDate(b.createdAt) : '')}</span></span><button class="pill" style="border:0" data-del="${esc(b.id)}">Remove</button></div>`).join('')}</div>` : '<p class="note">Nothing imported yet.</p>'}
+  ${state.pulled.length ? `<p class="note">Plus ${state.pulled.length.toLocaleString('en-US')} sales from the nightly eBay pull${state.pulledAt ? ', updated ' + esc(fmtDate(state.pulledAt)) : ''}.</p>` : ''}</section>`;
 }
 function bindImport() {
-  const val = (id) => $(id).value.trim();
-  try { const d = JSON.parse(sessionStorage.getItem('slab-draft') || '{}'); if (d.text && !$('#imp-text').value) { $('#imp-text').value = d.text; $('#imp-player').value = d.player || ''; } } catch {}
+  const v = (id) => $(id).value.trim();
+  const fill = (k) => { if (!k) return; $('#imp-player').value = k.player || ''; $('#imp-year').value = k.year || ''; $('#imp-set').value = k.set || ''; $('#imp-source').value = k.source || '130point'; $('#imp-text').value = k.text || ''; };
+  fill(state.previewForm || (() => { try { return JSON.parse(sessionStorage.getItem('slab-draft') || 'null'); } catch { return null; } })());
+  const keep = () => ({ player: v('#imp-player'), year: v('#imp-year'), set: v('#imp-set'), source: $('#imp-source').value, text: $('#imp-text').value });
+  $('#imp-text').addEventListener('input', () => { try { sessionStorage.setItem('slab-draft', JSON.stringify(keep())); } catch {} });
+  $('#imp-preview').addEventListener('click', () => { const k = keep(); state.previewForm = k; state.preview = E.parseSalesText(k.text, k); state.importMsg = ''; render(); });
   const loadFile = (file) => { if (!file) return; const rd = new FileReader(); rd.onload = () => { $('#imp-text').value = String(rd.result || ''); $('#imp-preview').click(); }; rd.readAsText(file); };
   $('#imp-file').addEventListener('change', (e) => loadFile(e.target.files[0]));
   $('#imp-text').addEventListener('dragover', (e) => e.preventDefault());
   $('#imp-text').addEventListener('drop', (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
-  $('#imp-text').addEventListener('input', () => { try { sessionStorage.setItem('slab-draft', JSON.stringify({ text: $('#imp-text').value, player: $('#imp-player').value })); } catch {} });
-  $('#imp-preview').addEventListener('click', () => {
-    const keep = { player: val('#imp-player'), year: val('#imp-year'), set: val('#imp-set'), source: $('#imp-source').value, text: $('#imp-text').value };
-    state.preview = E.parseSalesText(keep.text, keep); state.previewForm = keep; render();
-    $('#imp-player').value = keep.player; $('#imp-year').value = keep.year; $('#imp-set').value = keep.set; $('#imp-source').value = keep.source; $('#imp-text').value = keep.text;
-  });
-  if (state.previewForm) { const k = state.previewForm; $('#imp-player').value = k.player; $('#imp-year').value = k.year; $('#imp-set').value = k.set; $('#imp-source').value = k.source; $('#imp-text').value = k.text; }
   const save = $('#imp-save');
   if (save) save.addEventListener('click', async () => {
-    save.disabled = true; const msg = $('#imp-msg');
-    const rows = state.preview.rows, k = state.previewForm;
-    const label = `${k.player || 'Mixed players'} · ${rows.length} sales`;
-    const chunks = []; for (let i = 0; i < rows.length; i += 1500) chunks.push(rows.slice(i, i + 1500));
+    save.disabled = true;
+    const rows = state.preview.rows, k = state.previewForm, label = `${k.player || 'Mixed players'} · ${rows.length} sales`;
     try {
-      for (const ch of chunks) {
-        const doc = { label, source: k.source, player: k.player, createdAt: new Date().toISOString(), rows: ch.map(packRow) };
+      for (let i = 0; i < rows.length; i += 1500) {
+        const doc = { label, source: k.source, player: k.player, createdAt: new Date().toISOString(), rows: rows.slice(i, i + 1500).map(packRow) };
         if (state.db) await state.db.collection('imports').add(doc);
-        else { state.imports.push({ id: 'local-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), ...doc }); localSave(); }
+        else { state.imports.push({ id: 'local-' + Date.now() + i, ...doc }); localSet('slab-imports', state.imports); }
       }
       state.preview = null; state.previewForm = null; state.model.real = null; state.mode = 'real'; state.userPickedMode = true;
       try { sessionStorage.removeItem('slab-draft'); } catch {}
-      msg.textContent = `Saved ${rows.length} sales.`;
-      render();
+      state.importMsg = `Saved ${rows.length} sales. Every screen now uses your real sales.`; render();
     } catch (e) {
       save.disabled = false;
-      msg.textContent = e && e.code === 'quota_exceeded' ? 'The import store is full. Remove an old batch and try again.' : e && (e.code === 'permission_denied' || e.code === 'not_granted') ? 'You can view this page but not save to it. Ask the owner for edit access.' : 'Could not save the sales. Check your connection and try again.';
+      $('#imp-msg').textContent = e && e.code === 'quota_exceeded' ? 'Storage is full. Remove an old import and try again.' : e && (e.code === 'permission_denied' || e.code === 'not_granted') ? 'You can view this app but not save to it. Ask the owner for edit access.' : 'Could not save. Check your connection and try again.';
     }
   });
-  document.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
+  $$('[data-del]').forEach(b => b.addEventListener('click', async () => {
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again'; return; }
     const id = b.dataset.del;
-    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Click again to remove'; return; }
-    b.disabled = true;
-    try {
-      if (state.db && !id.startsWith('local-')) await state.db.collection('imports').doc(id).delete();
-      else { state.imports = state.imports.filter(x => x.id !== id); localSave(); state.model.real = null; render(); }
-    } catch { b.disabled = false; b.textContent = 'Could not remove'; }
+    try { if (state.db && !id.startsWith('local-')) await state.db.collection('imports').doc(id).delete(); else { state.imports = state.imports.filter(x => x.id !== id); localSet('slab-imports', state.imports); state.model.real = null; render(); } } catch { b.textContent = 'Could not remove'; }
   }));
 }
 
+// ---------- SOURCES
 function viewSources() {
+  appbar('Data sources', { back: true });
   const rows = [
-    ['eBay sold listings', 'Most card sales happen here, and almost every price tool is built on them.', 'eBay\'s User Agreement bars robots, spiders and scrapers without eBay\'s permission, and limits commercial use of its data. The sold-items API (Marketplace Insights) is limited release and needs eBay\'s approval.', 'Apply for API access. Until then, copy and paste by hand.', 'https://developer.ebay.com/api-docs/buy/marketplace-insights/overview.html'],
-    ['130point', 'Free search over eBay sold prices, including the real price of accepted Best Offers.', 'Terms not reviewed yet. No public API found.', 'Copy and paste by hand. Ask them about a data license.', ''],
-    ['Goldin', 'High-end auction results.', 'No public API found. A third-party scraper page calls Goldin eBay-owned, which would put it under eBay\'s data terms; not verified. Goldin\'s own terms not reviewed.', 'Copy and paste by hand. Partnership later.', ''],
-    ['Fanatics Collect (formerly PWCC)', 'Auction and vault marketplace results.', 'The help-center policies read have no scraping clause; the full Terms of Service were not reviewed.', 'Copy and paste by hand. Review terms before automating.', 'https://help.fanaticscollect.com/hc/en-us/articles/18866648239133-Marketplace-Tenets'],
-    ['PSA', 'Cert lookup for the scan feature, and auction prices realized by grade.', 'Public API covers cert lookup only, 100 calls a day free. Auction prices are on the website with no API.', 'Use the API for cert lookup. Copy prices by hand.', 'https://www.psacard.com/publicapi/documentation'],
-    ['SportsCardsPro', 'Guide values by grade and yearly volume, not individual sales.', 'Paid API and daily CSV for subscribers.', 'Good for checking our values against theirs.', 'https://sportscardspro.com/api-documentation'],
-    ['GemRate', 'Population counts by grade across PSA, BGS, SGC and CGC.', 'API key on request; pricing not public.', 'Add gem rate to the grade index.', 'https://docs.gemrate.com/api-reference/cards/get-population-for-a-card.md'],
+    ['eBay', 'Most card sales happen here.', 'Scrapers are banned without eBay\'s permission. The sold-items API (Marketplace Insights) needs eBay\'s approval; the nightly pull uses it once approved.', 'https://developer.ebay.com/api-docs/buy/marketplace-insights/overview.html'],
+    ['130point', 'Free search over eBay sold prices, including accepted Best Offers.', 'No public API. Terms not reviewed yet. Copy and paste by hand.', ''],
+    ['Goldin', 'High-end auction results.', 'No public API. Reported to be eBay-owned (unverified). Copy and paste by hand.', ''],
+    ['Fanatics Collect', 'Auction and vault results (formerly PWCC).', 'No scraping clause in the help pages read; full terms not reviewed. Copy and paste by hand.', ''],
+    ['PSA', 'Cert lookup for scanning; auction prices by grade.', 'Public API covers cert lookup only, 100 calls a day free.', 'https://www.psacard.com/publicapi/documentation'],
+    ['SportsCardsPro', 'Guide values by grade.', 'Paid API. Useful as a benchmark.', 'https://sportscardspro.com/api-documentation'],
+    ['GemRate', 'Population by grade across graders.', 'API key on request.', 'https://docs.gemrate.com/api-reference/cards/get-population-for-a-card.md'],
   ];
-  return `<section class="panel"><div class="prose"><h2>Where real sales can come from</h2>
-    <p>Copying sales by hand from any site you can see is the safe route for now. Pulling them automatically needs each site's permission or a license, and nothing here does that yet. Checked November 2026; not legal advice.</p></div>
-    <div class="table-wrap"><table><thead><tr><th>Source</th><th>What it has</th><th>Access and terms</th><th>Plan</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td><b>${r[4] ? `<a href="${r[4]}" target="_blank" rel="noopener">${esc(r[0])}</a>` : esc(r[0])}</b></td><td style="white-space:normal;min-width:200px">${esc(r[1])}</td><td style="white-space:normal;min-width:260px">${esc(r[2])}</td><td style="white-space:normal;min-width:180px">${esc(r[3])}</td></tr>`).join('')}
-    </tbody></table></div></section>`;
+  return `<section class="card"><p class="note">Real sales come from your imports and, once its keys are connected, a nightly eBay pull. Checked November 2026; not legal advice.</p>
+    <div class="list">${rows.map(r => `<div class="row" style="grid-template-columns:1fr"><span><span class="t">${r[3] ? `<a href="${r[3]}" target="_blank" rel="noopener">${esc(r[0])}</a>` : esc(r[0])}</span><span class="s" style="white-space:normal">${esc(r[1])} ${esc(r[2])}</span></span></div>`).join('')}</div></section>`;
 }
 
 // ---------- render
 function render() {
   const r = route();
-  document.querySelectorAll('nav.tabs a').forEach(a => a.toggleAttribute('aria-current', a.dataset.route === r) || a.setAttribute('aria-current', a.dataset.route === r ? 'page' : 'false'));
-  document.querySelectorAll('nav.tabs a').forEach(a => { if (a.dataset.route === r) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  $('#mode-real').setAttribute('aria-pressed', state.mode === 'real');
-  $('#mode-sample').setAttribute('aria-pressed', state.mode === 'sample');
-  const realN = state.imports.reduce((a, b) => a + (b.rows || []).length, 0) + (state.pulled || []).length;
-  $('#mode-real').textContent = `My sales${realN ? ' (' + realN.toLocaleString('en-US') + ')' : ''}`;
-  const app = $('#app');
-  if (r === 'import') { app.innerHTML = viewImport(); bindImport(); return; }
-  if (r === 'sources') { app.innerHTML = viewSources(); return; }
-  if (state.mode === 'sample' && !state.sample) { app.innerHTML = '<div class="empty">Loading sales…</div>'; return; }
+  const tab = TAB_OF[r] || r;
+  $$('nav.tabbar a').forEach(a => { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const view = $('#view');
+  if (r === 'import') { view.innerHTML = viewImport(); bindImport(); return; }
+  if (r === 'sources') { view.innerHTML = viewSources(); return; }
+  if (state.mode === 'sample' && !state.sample) { appbar('Slab Index'); view.innerHTML = '<div class="empty">Loading sales…</div>'; return; }
   const M = model();
-  if (!M) { app.innerHTML = noData(); return; }
-  if (r === 'card') { app.innerHTML = viewCard(M); bindCard(M); return; }
-  if (r === 'indexes') { app.innerHTML = viewIndexes(M); bindIndexes(); return; }
-  if (r === 'collection') { app.innerHTML = viewCollection(M); bindCollection(M); return; }
-  app.innerHTML = viewOverview(M); bindOverview(M);
+  if (!M) { appbar('Slab Index'); view.innerHTML = noRealData(); const t = $('#to-sample'); if (t) t.onclick = () => { state.mode = 'sample'; state.userPickedMode = true; render(); }; return; }
+  const V = { home: [viewHome, bindHome], search: [viewSearch, bindSearch], scan: [viewScan, bindScan], collection: [viewCollection, bindCollection], markets: [viewMarkets, bindMarkets], card: [viewCard, bindCard] }[r];
+  view.innerHTML = V[0](M); V[1](M);
 }
 
-loadSample().then(render).catch(() => { $('#app').innerHTML = '<div class="panel"><div class="empty">The sample sales did not load. Reload the page to try again.</div></div>'; });
-connectDb();
-loadPulled();
-render();
+loadSample().then(render).catch(() => { $('#view').innerHTML = '<div class="card"><div class="empty">The sample sales did not load. Reload to try again.</div></div>'; });
+connectDb(); loadPulled(); render();
+if ('serviceWorker' in navigator && location.hostname.endsWith('github.io')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 </script>
