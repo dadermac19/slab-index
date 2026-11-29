@@ -1,7 +1,7 @@
 // Look up PSA cert numbers with the PSA Public API and publish them for the app.
 // Needs repo secret PSA_TOKEN. The token never reaches the browser; only the results do.
 import { readFile, writeFile } from 'node:fs/promises';
-const TOKEN = process.env.PSA_TOKEN;
+const TOKEN = (process.env.PSA_TOKEN || '').trim().replace(/^bearer\s+/i, '');
 const OUT = 'site/data/certs.json';
 const MAX = 90; // free tier is 100 calls/day
 if (!TOKEN) { console.log('No PSA_TOKEN secret; skipping.'); process.exit(0); }
@@ -11,7 +11,7 @@ let store = { updatedAt: '', certs: {} };
 try { store = JSON.parse(await readFile(OUT, 'utf8')); } catch {}
 
 async function lookup(cert) {
-  const res = await fetch(`https://api.psacard.com/publicapi/cert/GetByCertNumber/${cert}`, { headers: { Authorization: `bearer ${TOKEN}`, Accept: 'application/json' } });
+  const res = await fetch(`https://api.psacard.com/publicapi/cert/GetByCertNumber/${cert}`, { headers: { Authorization: `Bearer ${TOKEN}`, Accept: 'application/json', 'User-Agent': 'slab-index/1.0' } });
   const text = await res.text();
   let body = null; try { body = JSON.parse(text); } catch {}
   return { status: res.status, body, text };
@@ -21,7 +21,8 @@ const todo = want.filter(c => !store.certs[c]).slice(0, MAX);
 if (!todo.length) {
   // Nothing to look up: make one call so a bad or expired token shows up in the run log.
   const r = await lookup('10000000');
-  console.log(`Token check: HTTP ${r.status}${r.status === 401 || r.status === 403 ? ' (token rejected; generate a new one at psacard.com/publicapi)' : ' (token accepted)'}`);
+  console.log(`Token check: HTTP ${r.status}${r.status === 401 || r.status === 403 ? ' (rejected)' : ' (token accepted)'}; token length ${TOKEN.length}`);
+  console.log('Response starts: ' + (r.text || '').replace(/\s+/g, ' ').slice(0, 300));
   if (r.status === 401 || r.status === 403) process.exit(1);
   process.exit(0);
 }
