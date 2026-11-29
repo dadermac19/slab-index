@@ -10,8 +10,10 @@ const want = JSON.parse(await readFile('config/certs.json', 'utf8')).certs.map(S
 let store = { updatedAt: '', certs: {} };
 try { store = JSON.parse(await readFile(OUT, 'utf8')); } catch {}
 
-async function lookup(cert) {
-  const res = await fetch(`https://api.psacard.com/publicapi/cert/GetByCertNumber/${cert}`, { headers: { Authorization: `Bearer ${TOKEN}`, Accept: 'application/json', 'User-Agent': 'slab-index/1.0' } });
+async function lookup(cert, auth = `bearer ${TOKEN}`) {
+  const headers = { Accept: 'application/json', 'User-Agent': 'slab-index/1.0' };
+  if (auth) headers.authorization = auth;
+  const res = await fetch(`https://api.psacard.com/publicapi/cert/GetByCertNumber/${cert}`, { headers });
   const text = await res.text();
   let body = null; try { body = JSON.parse(text); } catch {}
   return { status: res.status, body, text };
@@ -23,7 +25,16 @@ if (!todo.length) {
   const r = await lookup('10000000');
   console.log(`Token check: HTTP ${r.status}${r.status === 401 || r.status === 403 ? ' (rejected)' : ' (token accepted)'}; token length ${TOKEN.length}`);
   console.log('Response starts: ' + (r.text || '').replace(/\s+/g, ' ').slice(0, 300));
-  if (r.status === 401 || r.status === 403) { console.log("::warning::PSA says this account is not approved for API access yet; skipping."); }
+  if (r.status === 401 || r.status === 403) {
+    // Compare with no token and a made-up token, to tell an account problem from a blocked network.
+    for (const [name, auth] of [['no token', ''], ['made-up token', 'bearer not-a-real-token']]) {
+      const x = await lookup('10000000', auth);
+      console.log(`Control (${name}): HTTP ${x.status}; ${(x.text || '').replace(/\s+/g, ' ').slice(0, 200)}`);
+    }
+    const shape = TOKEN.split('.').length === 3 ? 'three-part (JWT-like)' : 'single string';
+    console.log(`Token shape: ${shape}; has whitespace inside: ${/\s/.test(TOKEN)}; has quotes: ${/["']/.test(TOKEN)}`);
+    console.log("::warning::PSA refused the token; see the control calls above.");
+  }
   process.exit(0);
 }
 let ok = 0;
