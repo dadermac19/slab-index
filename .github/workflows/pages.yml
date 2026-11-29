@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   workflow_run:
-    workflows: [Nightly sales pull]
+    workflows: [Nightly sales pull, PSA cert lookups]
     types: [completed]
   workflow_dispatch:
 permissions:

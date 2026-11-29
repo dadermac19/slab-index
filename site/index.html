@@ -171,6 +171,9 @@ async function loadSample() {
   const raw = await res.json();
   state.sample = raw.map(r => ({ date: r[0], price: r[1], player: r[2], year: r[3], set: r[4], parallel: r[5], run: r[6], grader: r[7], grade: r[8], title: '', source: 'Simulated' }));
 }
+async function loadCerts() {
+  try { const res = await fetch('data/certs.json', { cache: 'no-store' }); if (res.ok) { state.certs = (await res.json()).certs || {}; } } catch {}
+}
 async function loadPulled() {
   try {
     const res = await fetch('data/pulled-sales.json', { cache: 'no-store' });
@@ -523,13 +526,26 @@ function viewScan(M) {
     ${s && s.fields ? `<div class="list"><div class="row"><span><span class="t">${esc(s.fields.player || 'Unknown player')}</span><span class="s">${esc([s.fields.year, s.fields.set, s.fields.parallel].filter(Boolean).join(' '))} · ${esc(s.fields.grader || '')} ${esc(s.fields.grade || '')}${s.fields.cert ? ' · cert ' + esc(s.fields.cert) : ''}</span></span><span class="r muted">read</span></div></div>
       <span class="label">Matching cards</span><div class="list">${s.matches.length ? s.matches.map(c => `<button class="row" data-card='${esc(JSON.stringify({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run, gk: s.gk }))}'><span><span class="t">${esc(c.player)}</span><span class="s">${esc(cardName(c))}</span></span><span class="r">${c.n} sales</span></button>`).join('') : '<p class="note">No sales of this card in the loaded data yet. Import some, or search by name.</p>'}</div>` : ''}
   </section>
-  <section class="card"><span class="label">Cert number</span>
-    <div class="form2"><label class="f" style="grid-column:1/-1">PSA cert<input id="cert" inputmode="numeric" placeholder="e.g. 12345678"></label></div>
-    <p class="note">Looking up a cert number needs the PSA API, which turns on once its key is connected to the app's server.</p>
+  <section class="card"><span class="label">PSA cert number</span>
+    <form id="cert-form" class="form2"><label class="f">Cert<input id="cert" inputmode="numeric" placeholder="e.g. 12345678" value="${esc(state.certQuery || '')}"></label><button class="btn" type="submit" style="align-self:end">Look up</button></form>
+    ${certResult(M)}
   </section>`;
+}
+function certResult(M) {
+  const q = state.certQuery; if (!q) return '<p class="note">Certs are verified against PSA\'s database by the app\'s server, so your PSA key never reaches the browser.</p>';
+  const c = (state.certs || {})[q];
+  if (!c) return `<p class="note">Cert ${esc(q)} hasn't been looked up yet. Certs added to the app's list are checked against PSA every night (up to 90 a day on PSA's free plan).</p>`;
+  if (c.notFound) return `<p class="note">PSA has no record of cert ${esc(q)} (${esc(c.message || '')}).</p>`;
+  const title = `${c.year || ''} ${c.brand || ''} ${c.subject || ''} ${c.variety || ''} PSA ${c.grade || ''}`;
+  const p = E.parseTitle(title), gk = E.gradeKey('PSA', parseFloat(String(c.grade).replace(/[^0-9.]/g, '')) || 0);
+  const words = String(c.subject || '').toLowerCase().split(/\s+/).filter(w => w.length > 1);
+  const matches = M.cards.filter(x => words.length && words.every(w => x.player.toLowerCase().includes(w)) && (!p.year || x.year === p.year) && (!p.set || x.set.toLowerCase() === p.set.toLowerCase())).sort((a, b) => (b.parallel === p.parallel) - (a.parallel === p.parallel) || b.n - a.n).slice(0, 5);
+  return `<div class="list"><div class="row"><span><span class="t">${esc(c.subject || '')}</span><span class="s">${esc([c.year, c.brand, c.variety].filter(Boolean).join(' '))} · ${esc(c.gradeDescription || ('PSA ' + c.grade))}</span></span><span class="r">${c.population != null ? Number(c.population).toLocaleString('en-US') : '–'}<small class="muted">pop${c.populationHigher != null ? ` · ${Number(c.populationHigher).toLocaleString('en-US')} higher` : ''}</small></span></div>
+    ${matches.map(x => `<button class="row" data-card='${esc(JSON.stringify({ player: x.player, year: x.year, set: x.set, parallel: x.parallel, run: x.run, gk }))}'><span><span class="t">${esc(x.player)}</span><span class="s">${esc(cardName(x))}</span></span><span class="r">${x.n} sales</span></button>`).join('') || '<p class="note">No sales of this card in the loaded data yet.</p>'}</div>`;
 }
 async function bindScan(M) {
   bindCardLinks();
+  $('#cert-form').addEventListener('submit', (e) => { e.preventDefault(); state.certQuery = $('#cert').value.replace(/\D/g, ''); render(); });
   const inp = $('#shot');
   let sample = null; try { sample = window.claude && window.claude.use ? await window.claude.use('sample') : null; } catch {}
   if (!sample) { $('#scan-msg').textContent = 'Reading labels from photos works inside the Claude app. Search by name instead for now.'; inp.disabled = true; inp.parentElement.classList.add('ghost'); return; }
@@ -637,7 +653,7 @@ function render() {
 }
 
 loadSample().then(render).catch(() => { $('#view').innerHTML = '<div class="card"><div class="empty">The sample sales did not load. Reload to try again.</div></div>'; });
-connectDb(); loadPulled(); render();
+connectDb(); loadPulled(); loadCerts(); render();
 if ('serviceWorker' in navigator && location.hostname.endsWith('github.io')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 </script>

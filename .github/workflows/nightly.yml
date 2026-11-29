@@ -21,4 +21,4 @@ jobs:
           git config user.name "slab-index-bot"
           git config user.email "actions@users.noreply.github.com"
           git add site/data
-          git diff --cached --quiet || git commit -m "Nightly sales pull" && git push
+          if ! git diff --cached --quiet; then git commit -m "Nightly sales pull" && git push; fi
