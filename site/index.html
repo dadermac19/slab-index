@@ -1,142 +1,216 @@
 <title>Slab Index</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="theme-color" content="#0f1420">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Slab Index">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
 <style>
-/* Layout: phone-first app shell. Column max 560px centered; sticky app bar on top; fixed tab bar at the bottom with safe-area padding.
-   Cards stack vertically; numbers in a mono face; one cobalt accent; green/red only for gains/losses. */
+/* Layout: a fixed phone-width app shell. Header (wordmark + icon buttons) and a tab strip sit on top; below them a
+   horizontal pager of four panels (Home, Collection, Market, Grades) that you swipe between, each scrolling on its own.
+   Search, scan, card detail, import and sources open as full-screen layers that slide in from the right.
+   Flat sections divided by hairlines, one big number per screen, and charts coloured by their own trend (green up, red down). */
 :root {
-  --bg: #eef0f4; --surface: #ffffff; --raised: #f6f7fa; --ink: #101624; --muted: #5d6678; --line: #e0e4eb;
-  --accent: #2448d8; --accent-ink: #ffffff; --accent-soft: #e5eafd; --good: #11804a; --bad: #c4372c; --warn: #9a6400;
-  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
-  --font-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --tabbar: 64px;
+  --bg: #ffffff; --ink: #0d0f12; --muted: #6a707c; --faint: #a3a8b1; --line: #ececef; --fill: #f4f4f6;
+  --up: #0a8a4a; --down: #d6402b; --on-trend: #ffffff; --trend: var(--up);
+  --font: "Geist", "Helvetica Neue", Arial, sans-serif;
+  --top: 52px; --tabs: 44px; --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px);
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #0b0f17; --surface: #141a25; --raised: #1a2130; --ink: #e9ecf3; --muted: #97a0b2; --line: #242c3b;
-  --accent: #7f98ff; --accent-ink: #0b0f17; --accent-soft: #1d2645; --good: #46c788; --bad: #ff7b6f; --warn: #e2a93c; color-scheme: dark } }
+  --bg: #000000; --ink: #f4f5f7; --muted: #9298a3; --faint: #5d626b; --line: #1d1e22; --fill: #131417;
+  --up: #2bc472; --down: #ff5c45; --on-trend: #000000; color-scheme: dark } }
 :root[data-theme="dark"] {
-  --bg: #0b0f17; --surface: #141a25; --raised: #1a2130; --ink: #e9ecf3; --muted: #97a0b2; --line: #242c3b;
-  --accent: #7f98ff; --accent-ink: #0b0f17; --accent-soft: #1d2645; --good: #46c788; --bad: #ff7b6f; --warn: #e2a93c; color-scheme: dark }
+  --bg: #000000; --ink: #f4f5f7; --muted: #9298a3; --faint: #5d626b; --line: #1d1e22; --fill: #131417;
+  --up: #2bc472; --down: #ff5c45; --on-trend: #000000; color-scheme: dark }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { background: var(--bg); }
-body { color: var(--ink); font-family: var(--font-display); font-size: 15px; line-height: 1.4; }
-body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 20; background: var(--surface); }
+html, body { background: var(--bg); margin: 0; height: 100%; overflow: hidden; }
+body { color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.4; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-a { color: var(--accent); }
-.num { font-family: var(--font-data); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-.muted { color: var(--muted); }
-.up { color: var(--good); } .down { color: var(--bad); }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+a { color: inherit; }
+.muted { color: var(--muted); } .up { color: var(--up); } .down { color: var(--down); }
+.trend-up { --trend: var(--up); } .trend-down { --trend: var(--down); }
 
-.shell { max-width: 560px; margin: 0 auto; min-height: 100vh; background: var(--bg); }
-.appbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); border-bottom: 1px solid var(--line);
-  display: flex; align-items: center; gap: 10px; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-.appbar h1 { font-size: 19px; font-weight: 800; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
-.appbar .back { border: 0; background: none; padding: 4px 6px 4px 0; display: flex; }
-.mark { width: 15px; height: 21px; border: 2px solid var(--ink); border-radius: 3px; position: relative; flex: none; }
-.mark::after { content: ""; position: absolute; left: 1px; right: 1px; top: 1px; height: 5px; background: var(--accent); border-radius: 1px; }
-.mode { border: 1px solid var(--line); background: var(--raised); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
-.mode i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--warn); vertical-align: 1px; }
-.mode.real i { background: var(--good); }
+/* shell */
+.app { position: fixed; inset: 0; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; padding-top: var(--sat); }
+.top { height: var(--top); flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 20px; }
+.word { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; letter-spacing: -0.02em; }
+.word .m { width: 13px; height: 18px; border: 2px solid var(--ink); border-radius: 3px; position: relative; flex: none; }
+.word .m::after { content: ""; position: absolute; left: 1px; right: 1px; top: 1px; height: 4px; background: var(--ink); border-radius: 1px; }
+.ib { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--ink); }
+.ib:active { background: var(--fill); }
+.ib svg { width: 22px; height: 22px; }
+.tag { font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; margin-right: 4px; white-space: nowrap; }
+.tag i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); margin-right: 6px; vertical-align: 1px; }
+.tag.real i { background: var(--up); }
+.tabs { height: var(--tabs); flex: none; display: grid; grid-template-columns: repeat(4, 1fr); position: relative; border-bottom: 1px solid var(--line); }
+.tabs button { font-size: 15px; font-weight: 600; color: var(--muted); transition: color .15s; }
+.tabs button[aria-selected="true"] { color: var(--ink); }
+.tabs .ind { position: absolute; bottom: -1px; left: 0; width: 25%; height: 2px; display: flex; justify-content: center; pointer-events: none; will-change: transform; }
+.tabs .ind::after { content: ""; width: 36px; height: 2px; border-radius: 2px; background: var(--ink); }
+.pager { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.pager::-webkit-scrollbar { display: none; }
+.panel { flex: 0 0 100%; width: 100%; overflow-y: auto; overflow-x: hidden; scroll-snap-align: start; scroll-snap-stop: always; overscroll-behavior-y: contain; padding-bottom: calc(32px + var(--sab)); }
 
-main { padding-block: 14px calc(var(--tabbar) + 24px + env(safe-area-inset-bottom, 0px)); padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); display: grid; gap: 12px; }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
-.card.tap { cursor: pointer; }
-.card-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-h2 { font-size: 15px; font-weight: 700; margin: 0; }
-h3 { font-size: 13px; font-weight: 700; margin: 0; }
-.label { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
-.big { font-family: var(--font-data); font-size: 34px; font-weight: 600; line-height: 1.05; letter-spacing: -0.03em; }
-.mid { font-family: var(--font-data); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
-.chg { font-family: var(--font-data); font-size: 13px; font-weight: 600; }
-.note { font-size: 12px; color: var(--muted); margin: 0; }
-.banner { background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; font-size: 13px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
-.banner a, .banner button { white-space: nowrap; font-weight: 700; }
+/* hero + charts */
+.hero { padding: 16px 20px 0; }
+.hero .lbl { font-size: 14px; color: var(--muted); font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.hero .v { font-size: 40px; font-weight: 600; letter-spacing: -0.035em; line-height: 1.1; margin-top: 2px; }
+.hero .sub { font-size: 14px; font-weight: 500; margin-top: 4px; min-height: 20px; }
+.chart { display: block; width: 100%; height: 210px; margin-top: 14px; touch-action: pan-y; overflow: visible; }
+.chart.sm { height: 160px; }
+.ranges { display: flex; gap: 2px; padding: 10px 14px 4px; }
+.ranges button { flex: 1; font-size: 13px; font-weight: 600; color: var(--muted); padding: 7px 0; border-radius: 8px; }
+.ranges button[aria-pressed="true"] { color: var(--trend); background: color-mix(in srgb, var(--trend) 13%, transparent); }
 
-.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.tile { background: var(--raised); border-radius: 10px; padding: 10px; display: grid; gap: 2px; min-width: 0; border: 0; text-align: left; }
-.tile .k { font-size: 11px; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tile .v { font-family: var(--font-data); font-size: 18px; font-weight: 600; }
-
-.list { display: grid; }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: center; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; width: 100%; }
-.row:first-child { border-top: 0; }
+/* sections + rows */
+.sec { padding: 26px 20px 6px; }
+.sec + .sec { border-top: 1px solid var(--line); }
+.sec-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+.sec h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; margin: 0; }
+.sec h3 { font-size: 15px; font-weight: 600; margin: 14px 0 4px; }
+.sec-h .more, .link { font-size: 14px; font-weight: 600; color: var(--muted); text-decoration: none; }
+.note { font-size: 13px; color: var(--muted); margin: 8px 0; line-height: 1.45; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; padding: 13px 0; border-bottom: 1px solid var(--line); width: 100%; text-align: left; }
+.row:last-child { border-bottom: 0; }
+.row.sp { grid-template-columns: minmax(0, 1fr) 64px auto; }
 .row > :first-child { min-width: 0; }
-.row .t, .row .s { display: block; }
-.row .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .r { text-align: right; font-family: var(--font-data); font-variant-numeric: tabular-nums; }
-.row .r small { display: block; font-size: 12px; }
-.pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--raised); color: var(--muted); font-family: var(--font-display); }
-.pill.up { color: var(--good); } .pill.down { color: var(--bad); } .pill.warn { color: var(--warn); }
+.row .t { display: block; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .s { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.row .r { text-align: right; font-weight: 600; white-space: nowrap; }
+.row .r small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-top: 1px; }
+.pv { display: inline-block; min-width: 78px; text-align: center; padding: 6px 8px; border-radius: 6px; font-weight: 600; font-size: 14px; color: var(--on-trend); background: var(--up); }
+.pv.down { background: var(--down); } .pv.flat { background: var(--fill); color: var(--ink); }
+.kv { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+.kv > div { display: flex; justify-content: space-between; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.kv > div span:first-child { color: var(--muted); }
+.kv > div span:last-child { font-weight: 600; }
 
-.seg { display: flex; gap: 4px; background: var(--raised); border-radius: 10px; padding: 3px; }
-.seg button { flex: 1; border: 0; background: none; padding: 6px 0; border-radius: 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
-.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
-.chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
-.chips button { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-weight: 700; font-size: 13px; }
-.chips button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
-.chips button.dim { color: var(--muted); }
-select.pick { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--raised); font-weight: 700; font-size: 15px; }
-.searchbox { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 16px; }
-.btn { border: 0; background: var(--accent); color: var(--accent-ink); padding: 11px 16px; border-radius: 10px; font-weight: 800; text-align: center; text-decoration: none; display: inline-block; }
-.btn.ghost { background: var(--raised); color: var(--ink); }
-.btn:disabled { opacity: .5; }
+/* horizontal tiles */
+.hs { display: flex; gap: 10px; overflow-x: auto; margin: 6px -20px 0; padding: 4px 20px 8px; scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; }
+.hs::-webkit-scrollbar { display: none; }
+.tile { flex: none; width: 140px; border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: grid; gap: 4px; text-align: left; scroll-snap-align: start; }
+.tile .k { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .k2 { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -3px; }
+.tile .v { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; margin-top: 6px; }
+.tile .c { font-size: 13px; font-weight: 600; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.grid3 .tile { width: auto; padding: 10px; }
+.grid3 .tile .v { font-size: 19px; margin-top: 2px; }
+.grid3 .tile[aria-pressed="true"] { border-color: var(--ink); }
+
+/* controls */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--ink); color: var(--bg); padding: 13px 20px; border-radius: 999px; font-weight: 600; font-size: 15px; text-decoration: none; text-align: center; }
+.btn.trend { background: var(--trend); color: var(--on-trend); }
+.btn.ghost { background: var(--fill); color: var(--ink); }
 .btn.block { width: 100%; }
-label.f { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
-label.f input, label.f select { min-width: 0; width: 100%; }
-label.f input, label.f select, textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); font-size: 16px; color: var(--ink); font-weight: 400; }
-textarea { width: 100%; min-height: 160px; font-family: var(--font-data); font-size: 13px; }
-.form2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.formula { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-family: var(--font-data); background: var(--raised); border-radius: 10px; padding: 10px; font-size: 14px; }
-.formula small { display: block; font-family: var(--font-display); color: var(--muted); font-size: 10px; }
-.formula .op { color: var(--muted); }
-.meth { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; font-size: 13px; }
-.meth .bar { grid-column: 1 / -1; height: 5px; background: var(--raised); border-radius: 3px; overflow: hidden; }
-.meth .bar i { display: block; height: 100%; background: var(--accent); }
-details summary { cursor: pointer; font-weight: 700; font-size: 13px; list-style: none; }
+.btn:disabled { opacity: .45; }
+.btns { display: flex; gap: 10px; margin-top: 14px; }
+.btns > * { flex: 1; }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 20px 2px; margin: 0 -20px; scrollbar-width: none; overscroll-behavior-x: contain; }
+.chips::-webkit-scrollbar { display: none; }
+.chips button { flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; font-weight: 600; font-size: 14px; }
+.chips button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chips button.dim { color: var(--faint); }
+.selwrap { position: relative; display: inline-flex; align-items: center; }
+.selwrap select { appearance: none; -webkit-appearance: none; border: 0; background: none; font-weight: 600; font-size: 14px; color: var(--muted); padding: 0 18px 0 0; }
+.selwrap::after { content: ""; position: absolute; right: 2px; top: 50%; width: 6px; height: 6px; border-right: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.selwrap.big select { font-size: 15px; color: var(--ink); }
+.selwrap.big::after { border-color: var(--ink); }
+.sortbar { display: flex; gap: 16px; margin: 4px 0 2px; }
+.sortbar button { font-size: 14px; font-weight: 600; color: var(--muted); padding: 6px 0; }
+.sortbar button[aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
+.search { display: flex; align-items: center; gap: 10px; background: var(--fill); border-radius: 12px; padding: 0 14px; height: 44px; flex: 1; }
+.search input { border: 0; background: none; flex: 1; min-width: 0; font-size: 16px; outline: none; }
+.search svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+label.f { display: grid; gap: 5px; font-size: 13px; font-weight: 500; color: var(--muted); }
+label.f input, label.f select, textarea { width: 100%; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); font-size: 16px; color: var(--ink); }
+textarea { min-height: 150px; font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.form2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+details { border-bottom: 1px solid var(--line); }
+details summary { cursor: pointer; list-style: none; padding: 13px 0; font-weight: 600; display: flex; justify-content: space-between; }
 details summary::-webkit-details-marker { display: none; }
-details summary::after { content: " +"; color: var(--muted); }
-details[open] summary::after { content: " –"; }
-.adj { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; font-family: var(--font-data); font-size: 12px; color: var(--muted); grid-column: 1 / -1; }
-.empty { padding: 20px 8px; text-align: center; color: var(--muted); display: grid; gap: 10px; justify-items: center; }
-.table-wrap { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; font-size: 13px; }
-th, td { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
-th { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-td.r, th.r { text-align: right; }
-svg text { font-family: var(--font-display); }
-.scanzone { border: 2px dashed var(--line); border-radius: 14px; padding: 24px 12px; text-align: center; display: grid; gap: 10px; justify-items: center; }
-.scanzone img { max-height: 220px; border-radius: 8px; }
+details summary::after { content: ""; width: 7px; height: 7px; border-right: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted); transform: rotate(45deg); margin: 4px 4px 0 0; transition: transform .15s; }
+details[open] summary::after { transform: rotate(-135deg); margin-top: 8px; }
+.empty { text-align: center; color: var(--muted); padding: 28px 8px; display: grid; gap: 12px; justify-items: center; }
+.empty h2 { color: var(--ink); }
 
-nav.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--surface); border-top: 1px solid var(--line);
-  padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
-nav.tabbar .in { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, 1fr); height: var(--tabbar); }
-nav.tabbar a { display: grid; justify-items: center; align-content: center; gap: 3px; text-decoration: none; color: var(--muted); font-size: 10px; font-weight: 700; }
-nav.tabbar a svg { width: 22px; height: 22px; }
-nav.tabbar a[aria-current="page"] { color: var(--accent); }
-nav.tabbar a.scan .ring { width: 44px; height: 44px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; margin-top: -14px; box-shadow: 0 4px 12px rgba(36,72,216,.35); }
-@media (prefers-reduced-motion: no-preference) { .seg button, .chips button { transition: background .12s; } }
+/* small viz */
+.bars { display: grid; gap: 2px; }
+.hbar { height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden; grid-column: 1 / -1; margin-top: 6px; }
+.hbar i { display: block; height: 100%; background: var(--ink); border-radius: 3px; }
+.alloc { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; margin: 12px 0 10px; }
+.alloc i { display: block; height: 100%; }
+.legend { display: grid; gap: 0; }
+.legend .row { padding: 9px 0; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 8px; vertical-align: 0; }
+.formula { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 10px 0 6px; font-size: 17px; font-weight: 600; }
+.formula small { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
+.formula .op { color: var(--faint); font-weight: 400; }
+.adj { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { padding: 10px 4px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+th { font-size: 12px; color: var(--muted); font-weight: 500; }
+td.r, th.r { text-align: right; }
+
+/* layers */
+.layer { position: fixed; top: 0; bottom: 0; left: 0; right: 0; max-width: 560px; margin: 0 auto; background: var(--bg); z-index: 30; display: flex; flex-direction: column; padding-top: var(--sat);
+  transform: translateX(104%); visibility: hidden; transition: transform .28s cubic-bezier(.2,.8,.2,1), visibility 0s linear .28s; }
+.layer.open { transform: none; visibility: visible; transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+.lbar { height: var(--top); flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px; }
+.lbar h1 { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.lbar .sp { width: 40px; flex: none; }
+.lbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(110px + var(--sab)); }
+.dock { flex: none; display: flex; align-items: center; gap: 14px; padding: 12px 20px calc(12px + var(--sab)); border-top: 1px solid var(--line); background: var(--bg); }
+.dock .info { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+.dock .info b { display: block; color: var(--ink); font-size: 15px; font-weight: 600; }
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 40; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.scrim.open { opacity: 1; pointer-events: auto; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; max-width: 560px; margin: 0 auto; z-index: 41; background: var(--bg); border-radius: 20px 20px 0 0; border-top: 1px solid var(--line); padding: 10px 20px calc(20px + var(--sab));
+  transform: translateY(105%); transition: transform .26s cubic-bezier(.2,.8,.2,1); max-height: 88vh; overflow-y: auto; }
+.sheet.open { transform: none; }
+.sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 14px; }
+.sheet h2 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.02em; }
+.menu button, .menu a { display: flex; width: 100%; justify-content: space-between; align-items: center; padding: 15px 0; border-bottom: 1px solid var(--line); font-weight: 600; text-decoration: none; text-align: left; }
+.menu .s { font-size: 13px; color: var(--muted); font-weight: 500; }
+.seg { display: flex; background: var(--fill); border-radius: 10px; padding: 3px; gap: 3px; margin: 8px 0 4px; }
+.seg button { flex: 1; padding: 8px 0; border-radius: 8px; font-weight: 600; font-size: 14px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.scanzone { border: 1.5px dashed var(--line); border-radius: 16px; padding: 28px 14px; text-align: center; display: grid; gap: 12px; justify-items: center; }
+.scanzone img { max-height: 220px; max-width: 100%; border-radius: 8px; }
+.toast { position: fixed; left: 50%; bottom: calc(24px + var(--sab)); transform: translate(-50%, 20px); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; z-index: 60; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; white-space: nowrap; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .layer, .layer.open, .sheet, .scrim, .toast, .tabs button { transition: none; } }
 </style>
 
-<div class="shell">
-  <header class="appbar" id="appbar"></header>
-  <main id="view"><div class="empty">Loading sales…</div></main>
+<div class="app" id="app">
+  <header class="top">
+    <div class="word"><span class="m" aria-hidden="true"></span>Slab Index</div>
+    <button class="tag" id="tag" aria-label="Data source"></button>
+    <a class="ib" href="#search" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></a>
+    <a class="ib" href="#scan" aria-label="Scan a slab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/></svg></a>
+    <button class="ib" id="menu-btn" aria-label="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Pages">
+    <button role="tab" data-i="0">Home</button><button role="tab" data-i="1">Collection</button><button role="tab" data-i="2">Market</button><button role="tab" data-i="3">Grades</button>
+    <span class="ind" id="ind"></span>
+  </nav>
+  <div class="pager" id="pager">
+    <section class="panel" id="p-home" role="tabpanel" aria-label="Home"><div class="empty">Loading sales…</div></section>
+    <section class="panel" id="p-collection" role="tabpanel" aria-label="Collection"></section>
+    <section class="panel" id="p-market" role="tabpanel" aria-label="Market"></section>
+    <section class="panel" id="p-grades" role="tabpanel" aria-label="Grades"></section>
+  </div>
 </div>
-<nav class="tabbar" aria-label="Main"><div class="in">
-  <a href="#home" data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
-  <a href="#search" data-tab="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search</a>
-  <a href="#scan" data-tab="scan" class="scan"><span class="ring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="8" y="7" width="8" height="10" rx="1"/></svg></span>Scan</a>
-  <a href="#collection" data-tab="collection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="3" width="11" height="15" rx="1.5"/><path d="M9 21h9.5A1.5 1.5 0 0 0 20 19.5V7"/></svg>Collection</a>
-  <a href="#markets" data-tab="markets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18M5 16l4-5 4 3 6-8"/></svg>Indexes</a>
-</div></nav>
+<div class="layer" id="layer" aria-hidden="true"><div class="lbar" id="lbar"></div><div class="lbody" id="lbody"></div><div id="ldock"></div></div>
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+<div class="toast" id="toast" role="status"></div>
 
 <script src="engine.js"></script>
 <script>
@@ -145,62 +219,61 @@ nav.tabbar a.scan .ring { width: 44px; height: 44px; border-radius: 50%; backgro
 const E = window.CardEngine;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const DAY = 864e5;
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = (v) => v == null || !isFinite(v) ? '–' : '$' + (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('en-US') : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
+const money = (v) => v == null || !isFinite(v) ? '–' : (v < 0 ? '−' : '') + '$' + (Math.abs(v) >= 1000 ? Math.round(Math.abs(v)).toLocaleString('en-US') : Math.abs(v).toFixed(2));
 const moneyShort = (v) => !isFinite(v) ? '–' : v >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : v >= 1e4 ? '$' + (v / 1e3).toFixed(1) + 'K' : money(v);
 const mult = (v, d = 2) => isFinite(v) ? v.toFixed(d) + '×' : '–';
-const pct = (v, d = 1) => !isFinite(v) ? '–' : (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(d) + '%';
+const pct = (v, d = 2) => !isFinite(v) ? '–' : (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(d) + '%';
+const signMoney = (v) => (v >= 0 ? '+' : '−') + money(Math.abs(v));
 const cls = (v) => v > 0 ? 'up' : v < 0 ? 'down' : '';
-const fmtDate = (iso) => new Date(iso.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-const fmtDay = (iso) => new Date(iso.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const fmtDate = (iso) => new Date(String(iso).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const fmtDay = (iso) => new Date(String(iso).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 const cardName = (c) => `${c.year || ''} ${c.set} ${c.parallel}`.trim();
+const cardKey = (c) => [c.player, c.year, c.set, c.parallel].join('|');
+const cardData = (c, gk) => esc(JSON.stringify({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null, gk: gk || c.gk || null }));
 
+const TABS = ['home', 'collection', 'market', 'grades'];
+const LAYERS = ['card', 'search', 'scan', 'import', 'sources'];
 const state = {
   mode: 'sample', userPickedMode: false, sample: null, imports: [], pulled: [], pulledAt: '', model: { sample: null, real: null },
-  card: null, gk: null, showAllComps: false, setSel: null, preview: null, previewForm: null, db: null, dbNote: '',
-  collection: [], collRef: null, collNote: '', salesRange: '1M', cmp: 'PSA 10|PSA 9', cmpRange: '1Y', recent: [], scan: null,
+  tab: 0, card: null, gk: null, showAllComps: false, setSel: null, preview: null, previewForm: null, db: null, dbNote: '',
+  collection: [], collRef: null, collNote: '', homeRange: '3M', cardRange: '1Y', salesRange: '1M', cmp: 'PSA 10|PSA 9', cmpRange: '1Y',
+  collSort: 'value', recent: [], scan: null, certs: {}, certQuery: '',
 };
-try { const r = JSON.parse(localStorage.getItem('slab-recent') || '[]'); if (Array.isArray(r)) state.recent = r.slice(0, 8); } catch {}
+const localGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
+const localSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+state.recent = (localGet('slab-recent', []) || []).slice(0, 8);
 
 // ---------- data layer
 const ROW_KEYS = ['date', 'price', 'title', 'player', 'year', 'set', 'parallel', 'run', 'grader', 'grade', 'url', 'source'];
 const packRow = (r) => ROW_KEYS.map(k => r[k] ?? null);
 const unpackRow = (a) => Object.fromEntries(ROW_KEYS.map((k, i) => [k, a[i]]));
 async function loadSample() {
-  const res = await fetch('sample-sales.json');
-  const raw = await res.json();
+  const raw = await (await fetch('sample-sales.json')).json();
   state.sample = raw.map(r => ({ date: r[0], price: r[1], player: r[2], year: r[3], set: r[4], parallel: r[5], run: r[6], grader: r[7], grade: r[8], title: '', source: 'Simulated' }));
 }
-async function loadCerts() {
-  try { const res = await fetch('data/certs.json', { cache: 'no-store' }); if (res.ok) { state.certs = (await res.json()).certs || {}; } } catch {}
-}
+async function loadCerts() { try { const res = await fetch('data/certs.json', { cache: 'no-store' }); if (res.ok) state.certs = (await res.json()).certs || {}; } catch {} }
 async function loadPulled() {
   try {
-    const res = await fetch('data/pulled-sales.json', { cache: 'no-store' });
-    if (!res.ok) return;
+    const res = await fetch('data/pulled-sales.json', { cache: 'no-store' }); if (!res.ok) return;
     const j = await res.json();
-    state.pulled = E.rowsFromPulled(j.sales || []); state.pulledAt = j.updatedAt || '';
-    state.model.real = null;
+    state.pulled = E.rowsFromPulled(j.sales || []); state.pulledAt = j.updatedAt || ''; state.model.real = null;
     if (state.pulled.length && !state.userPickedMode) state.mode = 'real';
     render();
   } catch {}
 }
-const localGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
-const localSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 async function connectDb() {
   state.imports = localGet('slab-imports', []); state.collection = localGet('slab-collection', []);
-  const timer = setTimeout(() => { if (!state.db) { state.dbNote = 'Saved data could not be reached yet.'; render(); } }, 10000);
   let db = null;
   try { db = window.claude && window.claude.use ? await window.claude.use('db') : null; } catch { db = null; }
-  clearTimeout(timer);
   if (!db) { state.dbNote = 'Saved on this device.'; render(); return; }
   state.db = db; state.dbNote = '';
   db.collection('imports').onSnapshot(snap => {
-    state.imports = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    state.model.real = null;
+    state.imports = snap.docs.map(d => ({ id: d.id, ...d.data() })); state.model.real = null;
     if (state.imports.length && !state.userPickedMode) state.mode = 'real';
     render();
-  }, err => { state.dbNote = 'Saved imports are unavailable right now.'; render(); });
+  }, () => { state.dbNote = 'Saved imports are unavailable right now.'; render(); });
   try {
     const user = await window.claude.use('user'); const id = user && await user.id();
     if (id) {
@@ -216,343 +289,410 @@ async function saveCollection() {
 const realSales = () => { const out = state.pulled.slice(); for (const b of state.imports) for (const a of (b.rows || [])) out.push(unpackRow(a)); return out; };
 function model() {
   const k = state.mode;
-  if (!state.model[k]) { const s = k === 'sample' ? state.sample : realSales(); state.model[k] = s && s.length ? E.buildModel(s) : null; }
+  if (!state.model[k]) { const s = k === 'sample' ? state.sample : realSales(); state.model[k] = s && s.length ? E.buildModel(s) : null; state.cache = new Map(); }
   return state.model[k];
 }
 
-// ---------- routing
-const ROUTES = ['home', 'search', 'scan', 'collection', 'markets', 'card', 'import', 'sources'];
-const TAB_OF = { card: 'search', import: 'home', sources: 'home' };
-const route = () => { const h = location.hash.slice(1); return ROUTES.includes(h) ? h : 'home'; };
-let lastRoute = route();
-window.addEventListener('hashchange', () => { const r = route(); if (r !== lastRoute) window.scrollTo(0, 0); lastRoute = r; render(); });
-function openCard(c, gk) {
-  state.card = { player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null };
-  state.gk = gk || null; state.showAllComps = false;
-  const key = JSON.stringify(state.card);
-  state.recent = [state.card, ...state.recent.filter(x => JSON.stringify(x) !== key)].slice(0, 8); localSet('slab-recent', state.recent);
-  if (location.hash !== '#card') location.hash = 'card'; else { render(); window.scrollTo(0, 0); }
-}
-
-// ---------- charts
-function niceTicks(a, b, n) {
-  const span = b - a || 1, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0))), f = step0 / mag;
-  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag, out = [];
-  for (let v = Math.ceil(a / step) * step; v <= b + 1e-9; v += step) out.push(+v.toFixed(10));
+// ---------- value paths (weekly model value of one card+grade, back through time)
+const weekX = (M, w) => M.t0 + (w * 7 + 6) * DAY;
+function valuePath(M, it) {
+  const key = state.mode + '|' + cardKey(it) + '|' + it.gk;
+  if (state.cache && state.cache.has(key)) return state.cache.get(key);
+  let out = null;
+  if (M.byPlayer.has(it.player)) {
+    const r = M.value(it);
+    if (r) {
+      const d = M.d.get(it.player), base = Math.log(r.value) - (r.parts.dT + r.parts.gT);
+      const ys = []; for (let w = 0; w <= M.T; w++) ys.push(Math.exp(base + d[w] + M.gradeAt(it.gk, w)));
+      out = { r, ys };
+    }
+  }
+  if (state.cache) state.cache.set(key, out);
   return out;
 }
-function lineChart({ data, yFmt, band, ref, points = [], xFmt, height = 190, color = 'var(--accent)', label = 'chart' }) {
-  const W = 360, H = height, L = 8, R = 46, T = 10, B = 22;
-  if (!data.length && !points.length) return '<div class="empty">Not enough sales to chart yet.</div>';
-  const all = data.concat(points);
-  const xs = all.map(p => p.x); let x0 = Math.min(...xs), x1 = Math.max(...xs); if (x0 === x1) { x0 -= 1; x1 += 1; }
-  const ys = data.flatMap(p => band ? [p.lo, p.hi, p.y] : [p.y]).concat(points.map(p => p.y)).concat(ref != null ? [ref] : []);
-  let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = (y1 - y0) * 0.1 || Math.abs(y1) * 0.1 || 1; y0 -= pad; y1 += pad;
-  const sx = (x) => L + (x - x0) / (x1 - x0) * (W - L - R), sy = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
-  let o = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(label)}" style="display:block;overflow:visible">`;
-  for (const t of niceTicks(y0, y1, 3)) o += `<line x1="${L}" x2="${W - R}" y1="${sy(t)}" y2="${sy(t)}" stroke="var(--line)"/><text x="${W - R + 6}" y="${sy(t) + 4}" font-size="10" fill="var(--muted)">${esc(yFmt(t))}</text>`;
-  if (ref != null) o += `<line x1="${L}" x2="${W - R}" y1="${sy(ref)}" y2="${sy(ref)}" stroke="var(--muted)" stroke-dasharray="3 3"/>`;
-  if (xFmt) for (let i = 0; i <= 3; i++) { const x = x0 + (x1 - x0) * i / 3; o += `<text x="${sx(x)}" y="${H - 6}" font-size="10" fill="var(--muted)" text-anchor="${i === 0 ? 'start' : i === 3 ? 'end' : 'middle'}">${esc(xFmt(x))}</text>`; }
-  if (band && data.length) o += `<polygon points="${data.map(p => sx(p.x) + ',' + sy(p.hi)).join(' ')} ${[...data].reverse().map(p => sx(p.x) + ',' + sy(p.lo)).join(' ')}" fill="${color}" opacity="0.13"/>`;
-  if (data.length) {
-    o += `<path d="${data.map((p, i) => (i ? 'L' : 'M') + sx(p.x).toFixed(1) + ',' + sy(p.y).toFixed(1)).join('')}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`;
-    const e = data[data.length - 1]; o += `<circle cx="${sx(e.x)}" cy="${sy(e.y)}" r="3.5" fill="${color}"/>`;
-  }
-  for (const p of points) o += `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="${p.r || 3.2}" fill="${p.hollow ? 'none' : color}" stroke="${p.hollow ? 'var(--muted)' : color}" stroke-width="1.3"><title>${esc(p.tip || '')}</title></circle>`;
-  return o + '</svg>';
+const RANGE_W = { '1M': 4, '3M': 13, '6M': 26, '1Y': 52, 'All': 1e9 };
+const RANGE_TXT = { '1W': 'Past week', '1M': 'Past month', '3M': 'Past 3 months', '6M': 'Past 6 months', '1Y': 'Past year', 'All': 'All time' };
+function collectionSeries(M) {
+  const ys = new Array(M.T + 1).fill(0); let n = 0;
+  for (const it of state.collection) { const p = valuePath(M, it); if (!p) continue; n++; for (let w = 0; w <= M.T; w++) ys[w] += p.ys[w]; }
+  return n ? ys : null;
 }
-function barChart({ data, yFmt, xFmt, height = 170, label = 'chart', highlightLast = true }) {
-  const W = 360, H = height, L = 4, R = 46, T = 8, B = 22;
-  if (!data.length) return '<div class="empty">No sales in this range.</div>';
-  const max = Math.max(...data.map(d => d.y), 1), bw = (W - L - R) / data.length;
-  const sy = (y) => T + (1 - y / max) * (H - T - B);
-  let o = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(label)}" style="display:block">`;
-  for (const t of niceTicks(0, max, 3)) o += `<line x1="${L}" x2="${W - R}" y1="${sy(t)}" y2="${sy(t)}" stroke="var(--line)"/><text x="${W - R + 6}" y="${sy(t) + 4}" font-size="10" fill="var(--muted)">${esc(yFmt(t))}</text>`;
-  data.forEach((d, i) => { const last = highlightLast && i === data.length - 1; o += `<rect x="${L + i * bw + bw * 0.12}" y="${sy(d.y)}" width="${Math.max(bw * 0.76, 1)}" height="${H - B - sy(d.y)}" rx="${bw > 6 ? 2 : 0}" fill="${last ? 'var(--accent)' : 'var(--muted)'}" opacity="${last ? 1 : 0.45}"><title>${esc(d.tip || '')}</title></rect>`; });
-  if (xFmt) [0, data.length - 1].forEach((i, k) => { o += `<text x="${L + i * bw + bw / 2}" y="${H - 6}" font-size="10" fill="var(--muted)" text-anchor="${k ? 'end' : 'start'}">${esc(xFmt(data[i]))}</text>`; });
-  return o + '</svg>';
-}
-function spark(vals, color = 'var(--accent)') {
-  if (vals.length < 2) return '';
-  const W = 120, H = 34, mn = Math.min(...vals), mx = Math.max(...vals) || 1;
-  const p = vals.map((v, i) => `${(i / (vals.length - 1) * W).toFixed(1)},${(H - 2 - (v - mn) / ((mx - mn) || 1) * (H - 4)).toFixed(1)}`).join(' ');
-  return `<svg viewBox="0 0 ${W} ${H}" width="120" height="34" aria-hidden="true"><polyline points="${p}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
-}
-
-// ---------- shared pieces
-const back = () => `<button class="back" aria-label="Back" onclick="history.length > 1 ? history.back() : (location.hash = 'home')"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>`;
-function appbar(title, opts = {}) {
-  const realN = state.imports.reduce((a, b) => a + (b.rows || []).length, 0) + state.pulled.length;
-  $('#appbar').innerHTML = `${opts.back ? back() : '<span class="mark" aria-hidden="true"></span>'}<h1>${esc(title)}</h1>
-    <button class="mode ${state.mode === 'real' ? 'real' : ''}" id="mode-btn" title="Switch between your real sales and the sample market"><i></i>${state.mode === 'real' ? `Real sales${realN ? ' · ' + realN.toLocaleString('en-US') : ''}` : 'Sample market'}</button>`;
-  $('#mode-btn').onclick = () => { state.mode = state.mode === 'real' ? 'sample' : 'real'; state.userPickedMode = true; render(); };
-}
-function sampleBanner() {
-  return state.mode === 'sample' ? `<div class="banner"><span>Sample market: simulated sales for made-up players, to show how it works.</span><a href="#import">Add real sales</a></div>` : '';
-}
-function noRealData() {
-  return `<div class="card"><div class="empty"><h2>No real sales yet</h2><p class="note">Paste sold listings from 130point or eBay and every screen runs on them. The nightly eBay pull fills this in automatically once its API keys are connected.</p><a class="btn" href="#import">Import sales</a><button class="btn ghost" id="to-sample">View the sample market</button></div></div>`;
-}
-const saleRow = (s, extra = '') => `<button class="row" data-card='${esc(JSON.stringify({ player: s.player, year: s.year, set: s.set, parallel: s.parallel, run: s.run, gk: s.gk }))}'><span><span class="t">${esc(s.player)}</span><span class="s">${esc(cardName(s))} · ${esc(s.gk)}</span></span><span class="r">${money(s.price)}<small class="muted">${extra || esc(fmtDate(s.date))}</small></span></button>`;
-function bindCardLinks(root = document) { $$('[data-card]', root).forEach(b => b.addEventListener('click', () => { const c = JSON.parse(b.dataset.card); openCard(c, c.gk); })); }
-function collectionTotals(M) {
-  let v = 0, c = 0, n = 0, v7 = 0;
-  for (const it of state.collection) {
-    if (!M.byPlayer.has(it.player)) continue;
-    const r = M.value(it); if (!r) continue;
-    n++; v += r.value; c += it.cost || 0;
-    const d = M.d.get(it.player); v7 += r.value * Math.exp(d[Math.max(0, M.T - 1)] - d[M.T]);
-  }
-  return { value: v, cost: c, n, weekAgo: v7 };
-}
-function daySlice(M, days) { return M.daily.slice(-days); }
-
-// ---------- HOME
-function viewHome(M) {
-  appbar('Slab Index');
-  const tot = collectionTotals(M);
-  const last = M.daily[M.daily.length - 1], prev30 = M.daily.slice(-31, -1);
-  const avg30 = prev30.reduce((a, d) => a + d.total, 0) / Math.max(prev30.length, 1);
-  const daySales = M.sales.filter(s => s.date.slice(0, 10) === last.date).sort((a, b) => b.price - a.price);
-  const sp = (a, b) => { const n = M.ratioNow(a, b); if (!n) return null; const s = M.ratioSeries(a, b); const then = s.find(p => p.week >= M.T - 13); return { a, b, r: n.ratio, ch: then ? n.ratio / then.ratio - 1 : NaN }; };
-  const spreads = [sp('PSA 10', 'PSA 9'), sp('PSA 10', 'Raw'), sp('PSA 9', 'BGS 9') || sp('PSA 9', 'PSA 8')].filter(Boolean);
-  const movers = M.players.map(p => { const d = M.d.get(p); return { p, ch: Math.exp(d[M.T] - d[Math.max(0, M.T - 4)]) - 1, n: M.byPlayer.get(p).length }; }).filter(m => m.n >= 10).sort((a, b) => b.ch - a.ch);
-  const deals = [...M.sales].sort((a, b) => b.t - a.t).slice(0, 60).map(s => ({ s, v: M.value({ ...s }) })).filter(x => x.v && x.s.price < x.v.value * 0.85).slice(0, 4);
-  return `${sampleBanner()}
-  <a class="card tap" href="#collection" style="text-decoration:none;color:inherit">
-    <div class="card-h"><span class="label">My collection</span><span class="note">${tot.n} card${tot.n === 1 ? '' : 's'}</span></div>
-    ${tot.n ? `<div style="display:flex;justify-content:space-between;align-items:end;gap:10px"><div><div class="big">${money(tot.value)}</div>
-      <div class="chg ${cls(tot.value - tot.weekAgo)}">${pct(tot.value / tot.weekAgo - 1)} this week${tot.cost ? ` · <span class="${cls(tot.value - tot.cost)}">${pct(tot.value / tot.cost - 1)} vs cost</span>` : ''}</div></div></div>`
-      : `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="note">Scan or search a card and add it to track its value every day.</span><span class="btn">Add a card</span></div>`}
-  </a>
-  <section class="card">
-    <div class="card-h"><span class="label">Daily sales · ${esc(fmtDay(last.date))}</span><a href="#markets" class="note">All sales</a></div>
-    <div style="display:flex;justify-content:space-between;align-items:end;gap:10px">
-      <div><div class="big">${moneyShort(last.total)}</div><div class="chg ${cls(last.total - avg30)}">${pct(last.total / avg30 - 1, 0)} vs 30-day average · ${last.count} sales</div></div>
-      ${spark(daySlice(M, 30).map(d => d.total))}
-    </div>
-    <div class="list">${daySales.slice(0, 3).map(s => saleRow(s, 'Top sale')).join('')}</div>
-  </section>
-  <section class="card">
-    <div class="card-h"><span class="label">Grade spreads</span><a href="#markets" class="note">Compare any grades</a></div>
-    <div class="tiles">${spreads.map(x => `<button class="tile" data-cmp="${esc(x.a + '|' + x.b)}"><span class="k">${esc(x.a)} ÷ ${esc(x.b)}</span><span class="v">${mult(x.r)}</span><span class="chg ${cls(x.ch)}">${pct(x.ch)} 3M</span></button>`).join('')}</div>
-  </section>
-  ${deals.length ? `<section class="card"><div class="card-h"><span class="label">Sold under model value</span><span class="note">recent</span></div>
-    <div class="list">${deals.map(x => saleRow(x.s, `<span class="up">${pct(x.s.price / x.v.value - 1, 0)} vs ${money(x.v.value)}</span>`)).join('')}</div>
-    <p class="note">Sales well below what the model says the card is worth. Worth a look; condition can explain some.</p></section>` : ''}
-  <section class="card"><div class="card-h"><span class="label">Player movers · 4 weeks</span></div>
-    <div class="list">${movers.slice(0, 3).concat(movers.length > 6 ? movers.slice(-3) : []).map(m => `<button class="row" data-player="${esc(m.p)}"><span class="t">${esc(m.p)}</span><span class="r ${cls(m.ch)}">${pct(m.ch)}<small class="muted">${m.n} sales</small></span></button>`).join('') || '<p class="note">Needs 10+ sales per player.</p>'}</div>
-  </section>
-  <div style="display:flex;gap:8px"><a class="btn ghost block" href="#import">Import sales</a><a class="btn ghost block" href="#sources">Data sources</a></div>`;
-}
-function bindHome(M) {
-  bindCardLinks();
-  $$('[data-cmp]').forEach(b => b.addEventListener('click', () => { state.cmp = b.dataset.cmp; location.hash = 'markets'; }));
-  $$('[data-player]').forEach(b => b.addEventListener('click', () => { const c = M.cards.find(c => c.player === b.dataset.player); if (c) openCard(c); }));
-}
-
-// ---------- SEARCH
-function viewSearch(M) {
-  appbar('Search');
-  const recent = state.recent.filter(c => M.byPlayer.has(c.player));
-  return `<input class="searchbox" id="q" type="search" placeholder="Player, set or parallel (e.g. Prizm /49)" autocomplete="off" aria-label="Search cards">
-  <section class="card" id="res-card"><div class="list" id="res"></div></section>
-  ${recent.length ? `<section class="card" id="recent"><span class="label">Recently viewed</span><div class="list">${recent.map(c => `<button class="row" data-card='${esc(JSON.stringify(c))}'><span><span class="t">${esc(c.player)}</span><span class="s">${esc(cardName(c))}</span></span><span class="r muted">›</span></button>`).join('')}</div></section>` : ''}`;
-}
-function bindSearch(M) {
-  const q = $('#q'), res = $('#res');
-  const show = () => {
-    const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = (terms.length ? M.cards.filter(c => { const s = `${c.player} ${c.year} ${c.set} ${c.parallel}`.toLowerCase(); return terms.every(t => s.includes(t)); }) : M.cards).slice(0, 25);
-    res.innerHTML = `<span class="label">${terms.length ? hits.length + ' cards' : 'Most traded'}</span>` + (hits.length ? hits.map(c => `<button class="row" data-card='${esc(JSON.stringify({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run }))}'><span><span class="t">${esc(c.player)}</span><span class="s">${esc(cardName(c))}</span></span><span class="r">${money(c.last.price)}<small class="muted">${c.n} sales</small></span></button>`).join('') : '<div class="empty">No cards match. Try a player or a set name.</div>');
-    bindCardLinks(res);
-  };
-  q.addEventListener('input', show); show(); bindCardLinks($('#recent') || document.createElement('div'));
-  setTimeout(() => q.focus(), 50);
-}
-
-// ---------- CARD
-function viewCard(M) {
-  if (!state.card) { location.hash = 'search'; return ''; }
-  const c = state.card, setKey = `${c.year} ${c.set}`;
-  appbar(c.player, { back: true });
-  const cardRow = M.cards.find(x => x.player === c.player && x.setKey === setKey && x.parallel === c.parallel);
-  const here = cardRow ? cardRow.grades : [];
-  const grades = Object.keys(M.grade).sort((a, b) => (here.includes(b) - here.includes(a)) || (E.gradePos(b) - E.gradePos(a)) || a.localeCompare(b));
-  if (!state.gk) state.gk = ['PSA 10', 'PSA 9', 'Raw'].find(g => here.includes(g)) || here[0] || 'PSA 10';
-  const gk = state.gk, r = M.value({ ...c, gk });
-  if (!r) return `<div class="card"><div class="empty">No sales for ${esc(c.player)} in this data.</div></div>`;
-  const parM = Math.exp(r.parts.vT), grM = Math.exp(r.parts.gT), eqBase = r.value / (parM * grM);
-  const d = M.d.get(c.player), ch4 = Math.exp(d[M.T] - d[Math.max(0, M.T - 4)]) - 1;
-  const residMean = Math.log(r.value) - (r.parts.dT + r.parts.cT + r.parts.vT + r.parts.gT);
-  const path = []; for (let w = Math.max(0, M.T - 52); w <= M.T; w++) { const lv = residMean + d[w] + r.parts.cT + r.parts.vT + M.gradeAt(gk, w); path.push({ x: w, y: Math.exp(lv), lo: Math.exp(lv - 1.28 * Math.hypot(r.seFair, 0.2)), hi: Math.exp(lv + 1.28 * Math.hypot(r.seFair, 0.2)) }); }
-  const same = M.sales.filter(s => s.player === c.player && s.setKey === setKey && s.parallel === c.parallel && s.week > M.T - 52);
-  const pts = same.map(s => s.gk === gk ? { x: s.week, y: s.price, tip: `${fmtDate(s.date)} ${s.gk} ${money(s.price)}` } : { x: s.week, y: s.price * Math.exp(M.gradeAt(gk, s.week) - s.g), hollow: true, r: 2.6, tip: `${fmtDate(s.date)} ${s.gk} ${money(s.price)}` });
-  const comps = state.showAllComps ? r.rows : r.rows.slice(0, 12);
-  const fx = (v) => { const m = Math.exp(v); return Math.abs(v) < 0.005 ? '·' : '×' + (m >= 10 ? m.toFixed(0) : m.toFixed(2)); };
-  const parInfo = M.parallel[setKey] && M.parallel[setKey][c.parallel];
-  const ladder = grades.filter(g => M.grade[g].src !== 'assumed' || here.includes(g)).map(g => ({ g, v: M.value({ ...c, gk: g }).value, n: same.filter(s => s.gk === g).length })).sort((a, b) => b.v - a.v);
-  const pars = M.cards.filter(x => x.player === c.player && x.setKey === setKey).map(x => ({ x, v: M.value({ ...x, gk }).value })).sort((a, b) => a.v - b.v);
-  return `${sampleBanner()}
-  <section class="card">
-    <div><span class="label">${esc(cardName(c))}</span></div>
-    <div class="chips" role="group" aria-label="Grade">${grades.map(g => `<button data-gk="${esc(g)}" aria-pressed="${g === gk}" class="${here.includes(g) ? '' : 'dim'}">${esc(g)}</button>`).join('')}</div>
-    <div><div class="big">${money(r.value)}</div><div class="chg"><span class="${cls(ch4)}">${pct(ch4)}</span> <span class="muted">4 weeks · 80% of sales ${money(r.lo)}–${money(r.hi)}</span></div></div>
-    ${lineChart({ data: path, band: true, points: pts, yFmt: moneyShort, xFmt: (w) => new Date(M.t0 + w * 7 * 864e5).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }), label: gk + ' value over the last year' })}
-    <p class="note">Line: model value for ${esc(gk)}. Dots: sales of this card (hollow = other grades, converted).</p>
-    <form id="add-coll" class="form2"><label class="f">Paid<input id="add-cost" inputmode="decimal" placeholder="$0.00"></label><label class="f">Bought<input id="add-date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label><button class="btn block" type="submit" style="grid-column:1/-1">Add ${esc(gk)} to collection</button></form>
-  </section>
-  <section class="card">
-    <h2>Why it's worth ${money(r.value)}</h2>
-    <div class="formula"><div><b>${money(eqBase)}</b><small>PSA 9 Base</small></div><span class="op">×</span><div><b>${mult(parM, parM >= 10 ? 0 : 2)}</b><small>${esc(c.parallel)}</small></div><span class="op">×</span><div><b>${mult(grM)}</b><small>${esc(gk)} vs PSA 9</small></div></div>
-    <div class="meth">${r.groups.map(g => `<span>${esc(g.label)} <span class="muted">· ${g.n}</span></span><span class="num">${g.est ? money(g.est) : '–'} <span class="muted">${(g.share * 100).toFixed(0)}%</span></span><div class="bar"><i style="width:${(g.share * 100).toFixed(1)}%"></i></div>`).join('')}</div>
-    <div class="list">
-      <div class="row"><span>Median of this card's sales, 13 wk <span class="muted">(${r.exactCount})</span></span><span class="r">${money(r.exactMedian)}</span></div>
-      <div class="row"><span>Last sale × market index</span><span class="r">${r.baseline ? money(r.baseline.value) : '–'}</span></div>
-    </div>
-    <p class="note">Parallel multiple ${parInfo && parInfo.src === 'estimated' ? `from ${parInfo.n} sales in ${esc(setKey)}, blended with the print-run curve` : 'from the print-run curve'}. Grade multiple: ${esc(M.grade[gk] ? M.grade[gk].src : 'assumed')}.</p>
-  </section>
-  <section class="card">
-    <div class="card-h"><h2>Comps</h2><span class="note">${r.n} sales used</span></div>
-    <div class="list">${comps.map(x => `<div class="row"><span><span class="t">${esc(cardName(x.s))} · ${esc(x.s.gk)}</span><span class="s">${esc(fmtDate(x.s.date))} · sold ${money(x.s.price)} · ${x.s.url ? `<a href="${esc(x.s.url)}" target="_blank" rel="noopener">${esc(x.s.source)}</a>` : esc(x.s.source || '')}</span></span><span class="r"><b>${money(x.implied)}</b><small class="muted">${(x.share * 100).toFixed(1)}% weight</small></span><div class="adj"><span>grade ${fx(x.adj.grade)}</span><span>parallel ${fx(x.adj.parallel)}</span><span>set ${fx(x.adj.set)}</span><span>time ${fx(x.adj.time)}</span></div></div>`).join('')}</div>
-    ${r.rows.length > 12 ? `<button class="btn ghost block" id="more-comps">${state.showAllComps ? 'Show fewer' : `Show all ${r.rows.length}`}</button>` : ''}
-  </section>
-  <section class="card"><h2>Every grade</h2><div class="list">${ladder.map(l => `<button class="row" data-gk="${esc(l.g)}"><span class="t">${l.g === gk ? '● ' : ''}${esc(l.g)}</span><span class="r">${money(l.v)}<small class="muted">${l.n} sold · ${mult(Math.exp(M.gradeNow(l.g)))} PSA 9</small></span></button>`).join('')}</div></section>
-  <section class="card"><h2>Every parallel · ${esc(setKey)}</h2><div class="list">${pars.map(o => `<button class="row" data-par="${esc(o.x.parallel)}"><span class="t">${o.x.parallel === c.parallel ? '● ' : ''}${esc(o.x.parallel)}</span><span class="r">${money(o.v)}<small class="muted">${o.x.n} sold</small></span></button>`).join('')}</div></section>`;
-}
-function bindCard(M) {
-  $$('[data-gk]').forEach(b => b.addEventListener('click', () => { state.gk = b.dataset.gk; render(); }));
-  $$('[data-par]').forEach(b => b.addEventListener('click', () => { const c = M.cards.find(x => x.player === state.card.player && x.setKey === `${state.card.year} ${state.card.set}` && x.parallel === b.dataset.par); if (c) openCard(c, state.gk); }));
-  const m = $('#more-comps'); if (m) m.onclick = () => { state.showAllComps = !state.showAllComps; render(); };
-  const f = $('#add-coll'); if (f) f.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const cost = parseFloat($('#add-cost').value.replace(/[^0-9.]/g, '')) || 0;
-    state.collection.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...state.card, gk: state.gk, cost, date: $('#add-date').value });
-    await saveCollection();
-    const b = f.querySelector('button'); b.textContent = 'Added · view collection'; b.type = 'button'; b.onclick = () => location.hash = 'collection';
+function collectionRows(M) {
+  return state.collection.map(it => {
+    const p = valuePath(M, it), v = p ? p.r.value : null;
+    const m1 = p ? p.ys[M.T] / p.ys[Math.max(0, M.T - 4)] - 1 : NaN;
+    return { it, p, v, m1, gain: v != null && it.cost ? v - it.cost : null };
   });
 }
 
-// ---------- COLLECTION
-function viewCollection(M) {
-  appbar('Collection');
-  const items = state.collection.map(it => { const r = M.byPlayer.has(it.player) ? M.value(it) : null; return { it, r }; });
-  const tot = collectionTotals(M);
-  if (!items.length) return `${sampleBanner()}<div class="card"><div class="empty"><h2>No cards yet</h2><p class="note">Scan a slab or search a card, pick its grade and add it with what you paid. Its value updates as new sales come in.</p><a class="btn" href="#scan">Scan a slab</a><a class="btn ghost" href="#search">Search</a></div></div>`;
-  return `${sampleBanner()}
-  <section class="card"><span class="label">Total value</span><div class="big">${money(tot.value)}</div>
-    <div class="chg"><span class="${cls(tot.value - tot.weekAgo)}">${pct(tot.value / tot.weekAgo - 1)} this week</span>${tot.cost ? ` · <span class="${cls(tot.value - tot.cost)}">${tot.value >= tot.cost ? '+' : '−'}${money(Math.abs(tot.value - tot.cost))} vs ${money(tot.cost)} paid</span>` : ''}</div>
-    <p class="note">${tot.n} of ${items.length} cards priced from ${state.mode === 'sample' ? 'the sample market' : 'real sales'}. ${state.collRef ? 'Saved to your account.' : 'Saved on this device.'} ${esc(state.collNote)}</p></section>
-  <section class="card"><div class="list">${items.map(x => `<div class="row"><button style="border:0;background:none;padding:0;text-align:left;min-width:0" data-open="${esc(x.it.id)}"><span class="t" style="display:block">${esc(x.it.player)}</span><span class="s" style="display:block">${esc(cardName(x.it))} · ${esc(x.it.gk)}${x.it.cost ? ' · paid ' + money(x.it.cost) : ''}</span></button>
-    <span class="r">${x.r ? money(x.r.value) : '<span class="pill warn">no sales</span>'}${x.r && x.it.cost ? `<small class="${cls(x.r.value - x.it.cost)}">${pct(x.r.value / x.it.cost - 1, 0)}</small>` : ''}</span>
-    <div style="grid-column:1/-1;display:flex;justify-content:space-between;align-items:center"><span class="note">${x.r ? `range ${money(x.r.lo)}–${money(x.r.hi)}` : 'No sales for this player in the loaded data'}</span><button class="pill" data-rm="${esc(x.it.id)}" style="border:0">Remove</button></div></div>`).join('')}</div></section>`;
+// ---------- charts: line chart with scrubbing, bar chart with scrubbing, sparkline
+const CHARTS = {};
+function smoothPath(P) {
+  if (P.length < 3) return P.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('');
+  let d = 'M' + P[0][0].toFixed(1) + ',' + P[0][1].toFixed(1);
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = P[i - 1] || P[i], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2] || p2, k = 0.16;
+    d += `C${(p1[0] + (p2[0] - p0[0]) * k).toFixed(1)},${(p1[1] + (p2[1] - p0[1]) * k).toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) * k).toFixed(1)},${(p2[1] - (p3[1] - p1[1]) * k).toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return d;
 }
-function bindCollection() {
-  $$('[data-open]').forEach(b => b.addEventListener('click', () => { const x = state.collection.find(i => i.id === b.dataset.open); if (x) openCard(x, x.gk); }));
-  $$('[data-rm]').forEach(b => b.addEventListener('click', async () => {
-    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to remove'; return; }
-    state.collection = state.collection.filter(x => x.id !== b.dataset.rm); await saveCollection(); render();
-  }));
+// pts: [{x, y, label}] ; head: {v: el id, s: el id, fmt(y), sub(p, first)}
+function lineChart(id, pts, { fmt, sub, dots = [], cls: c = '', base = true, label = 'chart' }) {
+  const W = 360, H = c === 'sm' ? 160 : 210, T = 12, B = 12, L = 0, R = 0;
+  if (pts.length < 2) return '<div class="empty">Not enough sales to chart yet.</div>';
+  const xs = pts.map(p => p.x); const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const ys = pts.map(p => p.y).concat(dots.map(p => p.y));
+  let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = (y1 - y0) * 0.06 || y1 * 0.05 || 1; y0 -= pad; y1 += pad;
+  const sx = (x) => L + (x - x0) / ((x1 - x0) || 1) * (W - L - R), sy = (y) => T + (1 - (y - y0) / ((y1 - y0) || 1)) * (H - T - B);
+  const P = pts.map(p => [sx(p.x), sy(p.y)]);
+  CHARTS[id] = { pts, P, fmt, sub, W };
+  let o = `<svg class="chart ${c}" data-chart="${id}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">`;
+  if (base) o += `<line x1="0" x2="${W}" y1="${sy(pts[0].y).toFixed(1)}" y2="${sy(pts[0].y).toFixed(1)}" stroke="var(--faint)" stroke-width="1" stroke-dasharray="1.5 4" vector-effect="non-scaling-stroke"/>`;
+  for (const p of dots) if (p.x >= x0) o += `<circle cx="${sx(p.x).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="2.4" fill="${p.hollow ? 'none' : 'var(--trend)'}" stroke="var(--trend)" stroke-width="1" opacity="${p.hollow ? 0.45 : 0.6}" vector-effect="non-scaling-stroke"><title>${esc(p.tip || '')}</title></circle>`;
+  o += `<path d="${smoothPath(P)}" fill="none" stroke="var(--trend)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+  o += `<line class="sx" x1="0" x2="0" y1="0" y2="${H}" stroke="var(--faint)" stroke-width="1" vector-effect="non-scaling-stroke" visibility="hidden"/>`;
+  return o + '</svg>';
+}
+function barChart(id, pts, { fmt, sub, label = 'chart' }) {
+  const W = 360, H = 180, T = 8, B = 4;
+  if (!pts.length) return '<div class="empty">No sales in this range.</div>';
+  const max = Math.max(...pts.map(d => d.y), 1), bw = W / pts.length;
+  const sy = (y) => T + (1 - y / max) * (H - T - B);
+  CHARTS[id] = { pts, P: pts.map((p, i) => [i * bw + bw / 2, sy(p.y)]), fmt, sub, W, bars: true };
+  let o = `<svg class="chart" data-chart="${id}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">`;
+  pts.forEach((d, i) => { o += `<rect data-i="${i}" x="${(i * bw + bw * 0.14).toFixed(2)}" y="${sy(d.y).toFixed(1)}" width="${Math.max(bw * 0.72, 0.8).toFixed(2)}" height="${Math.max(H - B - sy(d.y), 0.5).toFixed(1)}" rx="${bw > 8 ? 2 : 0}" fill="var(--trend)" opacity="${i === pts.length - 1 ? 1 : 0.55}"/>`; });
+  return o + '</svg>';
+}
+function bindCharts(root) {
+  $$('svg[data-chart]', root).forEach(svg => {
+    const C = CHARTS[svg.dataset.chart]; if (!C) return;
+    const vEl = $('#' + svg.dataset.chart + '-v'), sEl = $('#' + svg.dataset.chart + '-s');
+    const v0 = vEl ? vEl.innerHTML : '', s0 = sEl ? sEl.innerHTML : '';
+    const line = $('.sx', svg), rects = C.bars ? $$('rect', svg) : [];
+    let dot = null;
+    if (!C.bars) { dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); dot.setAttribute('r', '4.5'); dot.setAttribute('fill', 'var(--trend)'); dot.setAttribute('stroke', 'var(--bg)'); dot.setAttribute('stroke-width', '2'); dot.setAttribute('visibility', 'hidden'); svg.appendChild(dot); }
+    const at = (e) => {
+      const b = svg.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * C.W;
+      let best = 0; for (let i = 1; i < C.P.length; i++) if (Math.abs(C.P[i][0] - x) < Math.abs(C.P[best][0] - x)) best = i;
+      const p = C.pts[best];
+      if (C.bars) rects.forEach((r, i) => r.setAttribute('opacity', i === best ? 1 : 0.25));
+      else { line.setAttribute('x1', C.P[best][0]); line.setAttribute('x2', C.P[best][0]); line.setAttribute('visibility', 'visible'); dot.setAttribute('cx', C.P[best][0]); dot.setAttribute('cy', C.P[best][1]); dot.setAttribute('visibility', 'visible'); }
+      if (vEl) vEl.innerHTML = C.fmt(p.y);
+      if (sEl) sEl.innerHTML = C.sub(p, C.pts[0]);
+    };
+    const end = () => {
+      if (C.bars) rects.forEach((r, i) => r.setAttribute('opacity', i === rects.length - 1 ? 1 : 0.55));
+      else { line.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); }
+      if (vEl) vEl.innerHTML = v0; if (sEl) sEl.innerHTML = s0;
+    };
+    svg.addEventListener('pointerdown', (e) => { svg.setPointerCapture && svg.setPointerCapture(e.pointerId); at(e); });
+    svg.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons || e.pressure) at(e); });
+    svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') end(); });
+    svg.addEventListener('pointercancel', end); svg.addEventListener('pointerleave', end);
+  });
+}
+function spark(vals) {
+  if (!vals || vals.length < 2) return '<span></span>';
+  const W = 64, H = 28, mn = Math.min(...vals), mx = Math.max(...vals);
+  const up = vals[vals.length - 1] >= vals[0];
+  const p = vals.map((v, i) => `${(i / (vals.length - 1) * W).toFixed(1)},${(H - 3 - (v - mn) / ((mx - mn) || 1) * (H - 6)).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><polyline points="${p}" fill="none" stroke="var(--${up ? 'up' : 'down'})" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+const pill = (v, ch) => `<span class="pv ${!isFinite(ch) || Math.abs(ch) < 1e-9 ? 'flat' : ch < 0 ? 'down' : ''}">${v}</span>`;
+const changeLine = (now, then, when) => { const d = now - then; return `<span class="${cls(d)}">${signMoney(d)} (${pct(then ? d / then : NaN)})</span> <span class="muted">${esc(when)}</span>`; };
+const ranges = (key, opts) => `<div class="ranges" role="group" aria-label="Time range">${opts.map(k => `<button data-range="${key}" data-v="${k}" aria-pressed="${state[key] === k}">${k === 'All' ? 'ALL' : k}</button>`).join('')}</div>`;
+const trendOf = (a, b) => a >= b ? 'trend-up' : 'trend-down';
+function weeklyPts(M, ys, rangeKey, label = (w) => 'Week of ' + fmtDate(M.weekDate(w))) {
+  const from = Math.max(0, M.T - RANGE_W[rangeKey]), out = [];
+  for (let w = from; w <= M.T; w++) out.push({ x: w, y: ys[w], label: label(w) });
+  return out;
+}
+const subMoney = (when) => (p, f) => `${changeLine(p.y, f.y, '').replace(/<span class="muted">.*<\/span>$/, '')} <span class="muted">${esc(p.label)}</span>`;
+
+// ---------- shared rows
+const cardRow = (c, gk, right, sub) => `<button class="row" data-card="${cardData(c, gk)}"><span><span class="t">${esc(c.player)}</span><span class="s">${esc(sub || cardName(c) + (gk ? ' · ' + gk : ''))}</span></span>${right}</button>`;
+const saleRow = (s, right) => cardRow(s, s.gk, `<span class="r">${money(s.price)}<small>${right || esc(fmtDate(s.date))}</small></span>`);
+function watchRow(M, c, gk) {
+  const p = valuePath(M, { ...c, gk }); if (!p) return '';
+  const tail = p.ys.slice(-13), ch = tail[tail.length - 1] / tail[0] - 1;
+  return `<button class="row sp" data-card="${cardData(c, gk)}"><span><span class="t">${esc(c.player)}</span><span class="s">${esc(cardName(c))} · ${esc(gk)}</span></span>${spark(tail)}${pill(money(p.r.value), ch)}</button>`;
+}
+function bindCardLinks(root) { $$('[data-card]', root).forEach(b => b.addEventListener('click', () => { const c = JSON.parse(b.dataset.card); openCard(c, c.gk); })); }
+function bindRanges(root) { $$('[data-range]', root).forEach(b => b.addEventListener('click', () => { state[b.dataset.range] = b.dataset.v; render(); })); }
+const defaultGk = (M, c) => { const row = M.cards.find(x => x.player === c.player && x.setKey === `${c.year} ${c.set}` && x.parallel === c.parallel); const g = row ? row.grades : []; return ['PSA 10', 'PSA 9', 'Raw'].find(x => g.includes(x)) || g[0] || 'PSA 10'; };
+
+// ---------- HOME
+function viewHome(M) {
+  const cs = collectionSeries(M);
+  let hero, trend;
+  if (cs) {
+    const pts = weeklyPts(M, cs, state.homeRange), f = pts[0], l = pts[pts.length - 1];
+    trend = trendOf(l.y, f.y);
+    hero = `<div class="hero"><div class="lbl">Your collection</div><div class="v" id="hc-v">${money(l.y)}</div><div class="sub" id="hc-s">${changeLine(l.y, f.y, RANGE_TXT[state.homeRange])}</div></div>
+      ${lineChart('hc', pts, { fmt: money, sub: subMoney(), label: 'Collection value over time' })}${ranges('homeRange', ['3M', '6M', '1Y', 'All'])}`;
+  } else {
+    const idx = M.market.map(v => 1000 * Math.exp(v - M.market[0]));
+    const pts = weeklyPts(M, idx, state.homeRange), f = pts[0], l = pts[pts.length - 1];
+    trend = trendOf(l.y, f.y);
+    const fmtI = (v) => v.toFixed(2);
+    hero = `<div class="hero"><div class="lbl">Card market index</div><div class="v" id="hc-v">${fmtI(l.y)}</div><div class="sub" id="hc-s"><span class="${cls(l.y - f.y)}">${(l.y >= f.y ? '+' : '−') + Math.abs(l.y - f.y).toFixed(2)} (${pct(l.y / f.y - 1)})</span> <span class="muted">${RANGE_TXT[state.homeRange]}</span></div></div>
+      ${lineChart('hc', pts, { fmt: fmtI, sub: (p, f0) => `<span class="${cls(p.y - f0.y)}">${pct(p.y / f0.y - 1)}</span> <span class="muted">${esc(p.label)}</span>`, label: 'Card market index over time' })}${ranges('homeRange', ['3M', '6M', '1Y', 'All'])}
+      <div class="sec" style="padding-top:18px"><p class="note" style="margin-top:0">Every player's price trend averaged, set to 1,000 at the start. Add your cards and this becomes your collection's value.</p>
+      <div class="btns" style="margin-top:6px"><a class="btn trend" href="#search">Add a card</a><a class="btn ghost" href="#scan">Scan a slab</a></div></div>`;
+  }
+  const rows = collectionRows(M).filter(x => x.p).sort((a, b) => b.v - a.v);
+  const ownedKeys = new Set(state.collection.map(cardKey));
+  const recent = state.recent.filter(c => M.byPlayer.has(c.player) && !ownedKeys.has(cardKey(c)));
+  const top = [...M.cards].sort((a, b) => b.n - a.n).slice(0, 5);
+  const last = M.daily[M.daily.length - 1], prev30 = M.daily.slice(-31, -1);
+  const avg30 = prev30.reduce((a, d) => a + d.total, 0) / Math.max(prev30.length, 1);
+  const daySales = M.sales.filter(s => s.date.slice(0, 10) === last.date).sort((a, b) => b.price - a.price);
+  const sp = (a, b) => { const n = M.ratioNow(a, b); if (!n || n.assumed) return null; const s = M.ratioSeries(a, b); const then = s.find(p => p.week >= M.T - 13); return { a, b, r: n.ratio, ch: then ? n.ratio / then.ratio - 1 : NaN }; };
+  const spreads = [sp('PSA 10', 'PSA 9'), sp('PSA 9', 'PSA 8'), sp('PSA 10', 'Raw'), sp('PSA 9', 'Raw'), sp('PSA 9', 'BGS 9'), sp('PSA 10', 'SGC 10')].filter(Boolean);
+  const movers = M.players.map(p => { const d = M.d.get(p); return { p, ch: Math.exp(d[M.T] - d[Math.max(0, M.T - 4)]) - 1, n: M.byPlayer.get(p).length }; }).filter(m => m.n >= 10).sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch)).slice(0, 8);
+  const deals = [...M.sales].sort((a, b) => b.t - a.t).slice(0, 80).map(s => ({ s, v: M.value({ ...s }) })).filter(x => x.v && x.s.price < x.v.value * 0.85).slice(0, 4);
+  return `<div class="${trend}">${hero}</div>
+  ${rows.length ? `<div class="sec"><div class="sec-h"><h2>Your cards</h2><button class="more" data-goto="1">See all</button></div>${rows.slice(0, 5).map(x => watchRow(M, x.it, x.it.gk)).join('')}</div>` : ''}
+  <div class="sec"><div class="sec-h"><h2>${recent.length ? 'Recently viewed' : 'Most traded'}</h2></div>${(recent.length ? recent.slice(0, 5).map(c => watchRow(M, c, c.gk || defaultGk(M, c))) : top.map(c => watchRow(M, c, defaultGk(M, c)))).join('')}</div>
+  <div class="sec"><div class="sec-h"><h2>Latest day</h2><button class="more" data-goto="2">${esc(fmtDay(last.date))} ›</button></div>
+    <div class="kv" style="margin-bottom:4px"><div><span>Volume</span><span>${moneyShort(last.total)}</span></div><div><span>Sales</span><span>${last.count.toLocaleString('en-US')}</span></div>
+    <div><span>vs 30-day avg</span><span class="${cls(last.total - avg30)}">${pct(last.total / avg30 - 1, 0)}</span></div><div><span>Top sale</span><span>${daySales[0] ? moneyShort(daySales[0].price) : '–'}</span></div></div>
+    ${daySales.slice(0, 3).map(s => saleRow(s, esc(s.gk))).join('')}</div>
+  ${movers.length ? `<div class="sec"><div class="sec-h"><h2>Movers</h2><span class="more">4 weeks</span></div><div class="hs">${movers.map(m => `<button class="tile" data-player="${esc(m.p)}"><span class="k">${esc(m.p)}</span><span class="k2">${m.n} sales</span><span class="v ${cls(m.ch)}">${pct(m.ch, 1)}</span></button>`).join('')}</div></div>` : ''}
+  ${spreads.length ? `<div class="sec"><div class="sec-h"><h2>Grade spreads</h2><button class="more" data-goto="3">All grades</button></div><div class="hs">${spreads.map(x => `<button class="tile" data-cmp="${esc(x.a + '|' + x.b)}"><span class="k">${esc(x.a)}</span><span class="k2">vs ${esc(x.b)}</span><span class="v">${mult(x.r)}</span><span class="c ${cls(x.ch)}">${pct(x.ch, 1)} 3M</span></button>`).join('')}</div></div>` : ''}
+  ${deals.length ? `<div class="sec"><div class="sec-h"><h2>Sold under value</h2></div>${deals.map(x => saleRow(x.s, `<span class="up">${pct(x.s.price / x.v.value - 1, 0)}</span> vs ${money(x.v.value)}`)).join('')}<p class="note">Recent sales well below the model's value. Condition can explain some of the gap.</p></div>` : ''}
+  <div class="sec"><p class="note" style="margin:0">${state.mode === 'sample' ? 'You are looking at a sample market of made-up players, built to show how the app works.' : `Running on ${realCount().toLocaleString('en-US')} real sales.`} <a class="link" href="#import">Import sales</a> · <a class="link" href="#sources">Data sources</a></p></div>`;
+}
+function bindHome(M, root) {
+  $$('[data-cmp]', root).forEach(b => b.addEventListener('click', () => { state.cmp = b.dataset.cmp; goTab(3); }));
+  $$('[data-player]', root).forEach(b => b.addEventListener('click', () => { const c = [...M.cards].filter(c => c.player === b.dataset.player).sort((a, b) => b.n - a.n)[0]; if (c) openCard(c); }));
 }
 
-// ---------- MARKETS (indexes)
-const RANGES = { '1D': 1, '1W': 7, '1M': 30, '1Y': 365, 'All': 1e9 };
-const CMP_PRESETS = [['PSA 10', 'PSA 9'], ['PSA 9', 'PSA 8'], ['PSA 8', 'PSA 7'], ['PSA 9', 'Raw'], ['PSA 10', 'Raw'], ['PSA 10', 'BGS 9.5'], ['PSA 9', 'BGS 9'], ['PSA 10', 'SGC 10'], ['PSA 9', 'SGC 9'], ['PSA 10', 'CGC 10'], ['PSA 9', 'CGC 9'], ['BGS 10', 'PSA 10'], ['BGS 9.5', 'BGS 9'], ['SGC 10', 'SGC 9']];
-function viewMarkets(M) {
-  appbar('Indexes');
-  // sales volume
-  const rk = state.salesRange, days = Math.min(RANGES[rk], M.daily.length);
+// ---------- COLLECTION
+const ALLOC = ['var(--ink)', 'color-mix(in srgb, var(--ink) 70%, var(--bg))', 'color-mix(in srgb, var(--ink) 48%, var(--bg))', 'color-mix(in srgb, var(--ink) 30%, var(--bg))', 'color-mix(in srgb, var(--ink) 17%, var(--bg))', 'color-mix(in srgb, var(--ink) 9%, var(--bg))'];
+function viewCollection(M) {
+  const rows = collectionRows(M);
+  if (!rows.length) return `<div class="empty" style="padding-top:56px"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="1.4" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="1.5"/><path d="M6 8h12"/></svg><h2 style="margin:0">Start your collection</h2><p class="note" style="max-width:300px;margin:0 auto">Add the cards you own with what you paid. Their values update with every new sale, and you'll see your gain or loss at a glance.</p><div class="btns" style="width:100%;max-width:320px"><a class="btn" href="#search">Search</a><a class="btn ghost" href="#scan">Scan a slab</a></div></div>`;
+  const priced = rows.filter(r => r.p);
+  const value = priced.reduce((a, r) => a + r.v, 0), cost = priced.reduce((a, r) => a + (r.it.cost || 0), 0);
+  const withCost = priced.filter(r => r.it.cost), gainBase = withCost.reduce((a, r) => a + r.it.cost, 0), gainVal = withCost.reduce((a, r) => a + r.v, 0);
+  const cs = collectionSeries(M), wk = cs ? cs[M.T] - cs[Math.max(0, M.T - 1)] : 0;
+  const best = withCost.slice().sort((a, b) => (b.v / b.it.cost) - (a.v / a.it.cost))[0];
+  const by = new Map(); for (const r of priced) by.set(r.it.player, (by.get(r.it.player) || 0) + r.v);
+  let alloc = [...by.entries()].sort((a, b) => b[1] - a[1]); if (alloc.length > 6) { const rest = alloc.slice(5).reduce((a, x) => a + x[1], 0); alloc = alloc.slice(0, 5).concat([['Everything else', rest]]); }
+  const sorters = { value: (a, b) => (b.v ?? -1) - (a.v ?? -1), gain: (a, b) => ((b.gain ?? -1e12) / (b.it.cost || 1)) - ((a.gain ?? -1e12) / (a.it.cost || 1)), name: (a, b) => a.it.player.localeCompare(b.it.player), recent: (a, b) => String(b.it.date || '').localeCompare(String(a.it.date || '')) };
+  const sorted = rows.slice().sort(sorters[state.collSort]);
+  return `<div class="${trendOf(gainVal, gainBase || gainVal)}"><div class="hero"><div class="lbl">Total value · ${rows.length} card${rows.length === 1 ? '' : 's'}</div><div class="v">${money(value)}</div>
+    <div class="sub">${gainBase ? `<span class="${cls(gainVal - gainBase)}">${signMoney(gainVal - gainBase)} (${pct(gainVal / gainBase - 1)})</span> <span class="muted">total gain</span>` : '<span class="muted">Add what you paid to see your gain</span>'}</div></div></div>
+  <div class="sec" style="padding-top:18px"><div class="kv"><div><span>Cost basis</span><span>${cost ? money(cost) : '–'}</span></div><div><span>This week</span><span class="${cls(wk)}">${cs ? signMoney(wk) : '–'}</span></div>
+    <div><span>Priced</span><span>${priced.length} of ${rows.length}</span></div><div><span>Best</span><span class="${best ? cls(best.v - best.it.cost) : ''}">${best ? pct(best.v / best.it.cost - 1, 0) : '–'}</span></div></div></div>
+  ${alloc.length > 1 ? `<div class="sec"><div class="sec-h"><h2>Allocation</h2></div><div class="alloc" role="img" aria-label="Share of value by player">${alloc.map((a, i) => `<i style="flex:${a[1].toFixed(2)};background:${ALLOC[i]}"></i>`).join('')}</div>
+    <div class="legend">${alloc.map((a, i) => `<div class="row"><span class="t" style="font-weight:500"><span class="dot" style="background:${ALLOC[i]}"></span>${esc(a[0])}</span><span class="r">${(a[1] / value * 100).toFixed(1)}%</span></div>`).join('')}</div></div>` : ''}
+  <div class="sec"><div class="sec-h"><h2>Cards</h2><a class="more" href="#search">Add</a></div>
+    <div class="sortbar" role="group" aria-label="Sort by">${[['value', 'Value'], ['gain', 'Gain'], ['recent', 'Recent'], ['name', 'Name']].map(([k, l]) => `<button data-sort="${k}" aria-pressed="${state.collSort === k}">${l}</button>`).join('')}</div>
+    ${sorted.map(x => `<button class="row sp" data-card="${cardData(x.it, x.it.gk)}"><span><span class="t">${esc(x.it.player)}</span><span class="s">${esc(cardName(x.it))} · ${esc(x.it.gk)}${x.it.cost ? ' · paid ' + money(x.it.cost) : ''}</span></span>${x.p ? spark(x.p.ys.slice(-13)) : '<span></span>'}<span class="r">${x.p ? money(x.v) : '<span class="muted">No sales</span>'}<small class="${x.gain != null ? cls(x.gain) : ''}">${x.gain != null ? `${signMoney(x.gain)} · ${pct(x.v / x.it.cost - 1, 0)}` : x.p ? `range ${moneyShort(x.p.r.lo)}–${moneyShort(x.p.r.hi)}` : ''}</small></span></button>`).join('')}
+    <p class="note">${state.collRef ? 'Saved to your account.' : 'Saved on this device.'} ${esc(state.collNote)} Values come from ${state.mode === 'sample' ? 'the sample market' : 'real sales'}.</p></div>`;
+}
+function bindCollection(M, root) { $$('[data-sort]', root).forEach(b => b.addEventListener('click', () => { state.collSort = b.dataset.sort; render(); })); }
+
+// ---------- MARKET
+const SALES_R = { '1W': 7, '1M': 30, '3M': 91, '1Y': 365, 'All': 1e9 };
+function viewMarket(M) {
+  const rk = state.salesRange, days = Math.min(SALES_R[rk], M.daily.length);
   const cur = M.daily.slice(-days), prev = M.daily.slice(-2 * days, -days);
   const sum = (a) => a.reduce((s, d) => s + d.total, 0), cnt = (a) => a.reduce((s, d) => s + d.count, 0);
   const total = sum(cur), prevT = sum(prev);
   let bars;
-  if (rk === '1D') bars = null;
-  else if (days <= 31) bars = cur.map(d => ({ y: d.total, date: d.date, tip: `${fmtDay(d.date)}: ${money(d.total)}, ${d.count} sales` }));
-  else { bars = []; for (let i = 0; i < cur.length; i += 7) { const wk = cur.slice(i, i + 7); bars.push({ y: sum(wk), date: wk[0].date, tip: `Week of ${fmtDate(wk[0].date)}: ${money(sum(wk))}, ${cnt(wk)} sales` }); } }
+  if (days <= 92) bars = cur.map(d => ({ y: d.total, n: d.count, label: fmtDay(d.date) }));
+  else { bars = []; for (let i = 0; i < cur.length; i += 7) { const wk = cur.slice(i, i + 7); bars.push({ y: sum(wk), n: cnt(wk), label: 'Week of ' + fmtDate(wk[0].date) }); } }
   const lastDay = M.daily[M.daily.length - 1];
   const daySales = M.sales.filter(s => s.date.slice(0, 10) === lastDay.date).sort((a, b) => b.price - a.price);
-  // comparison
-  const avail = CMP_PRESETS.filter(([a, b]) => M.grade[a] && M.grade[b] && M.grade[a].src !== 'assumed' && M.grade[b].src !== 'assumed');
+  const recentT = M.sales.length ? M.sales.reduce((a, s) => Math.max(a, s.t), 0) - 30 * DAY : 0;
+  const hot = new Map(); for (const s of M.sales) if (s.t >= recentT) { const k = cardKey(s); const o = hot.get(k) || { c: s, n: 0, g: new Map() }; o.n++; o.g.set(s.gk, (o.g.get(s.gk) || 0) + 1); hot.set(k, o); }
+  const hotList = [...hot.values()].sort((a, b) => b.n - a.n).slice(0, 6);
+  const players = M.players.map(p => { const d = M.d.get(p); const tail = d.slice(-13).map(Math.exp); return { p, tail, ch: tail[tail.length - 1] / tail[0] - 1, n: M.byPlayer.get(p).length }; }).filter(x => x.n >= 10).sort((a, b) => b.ch - a.ch);
+  const sets = Object.keys(M.parallel).sort(); if (!state.setSel || !M.parallel[state.setSel]) state.setSel = sets[0];
+  const P = Object.entries(M.parallel[state.setSel] || {}).sort((a, b) => a[1].logp - b[1].logp);
+  const maxLog = Math.max(...P.map(([, v]) => v.logp), 0.01);
+  const trend = prev.length === cur.length && prevT ? trendOf(total, prevT) : 'trend-up';
+  return `<div class="${trend}"><div class="hero"><div class="lbl">Total sales · ${rk === 'All' ? 'all time' : esc(RANGE_TXT[rk].toLowerCase())}</div><div class="v" id="mv-v">${moneyShort(total)}</div>
+    <div class="sub" id="mv-s">${prev.length === cur.length && prevT ? `<span class="${cls(total - prevT)}">${pct(total / prevT - 1, 1)}</span> <span class="muted">vs the period before · ${cnt(cur).toLocaleString('en-US')} sales</span>` : `<span class="muted">${cnt(cur).toLocaleString('en-US')} sales</span>`}</div></div>
+    ${barChart('mv', bars, { fmt: moneyShort, sub: (p) => `<span class="muted">${p.n.toLocaleString('en-US')} sales · ${esc(p.label)}</span>`, label: 'Sales volume' })}
+    ${ranges('salesRange', ['1W', '1M', '3M', '1Y', 'All'])}</div>
+  <div class="sec"><div class="sec-h"><h2>Top sales</h2><span class="more">${esc(fmtDay(lastDay.date))}</span></div>${daySales.slice(0, 6).map(s => saleRow(s, esc(s.gk))).join('') || '<p class="note">No sales that day.</p>'}</div>
+  <div class="sec"><div class="sec-h"><h2>Most traded</h2><span class="more">30 days</span></div>${hotList.map(o => { const gk = [...o.g.entries()].sort((a, b) => b[1] - a[1])[0][0]; return watchRow(M, o.c, gk); }).join('')}</div>
+  <div class="sec"><div class="sec-h"><h2>Players</h2><span class="more">3 months</span></div>${players.map(x => `<button class="row sp" data-player="${esc(x.p)}"><span><span class="t">${esc(x.p)}</span><span class="s">${x.n.toLocaleString('en-US')} sales</span></span>${spark(x.tail)}${pill(pct(x.ch, 1), x.ch)}</button>`).join('')}</div>
+  <div class="sec"><div class="sec-h"><h2>Parallels</h2><span class="selwrap"><select id="set-sel" aria-label="Set">${sets.map(s => `<option ${s === state.setSel ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></span></div>
+    ${P.map(([p, v]) => `<div class="row"><span><span class="t">${esc(p)}</span><span class="s">${v.n} sales${v.src === 'estimated' ? '' : ' · from print-run curve'}</span></span><span class="r">${mult(Math.exp(v.logp), Math.exp(v.logp) >= 10 ? 0 : 2)}<small>vs Base</small></span><span class="hbar"><i style="width:${Math.max(2, v.logp / maxLog * 100).toFixed(1)}%"></i></span></div>`).join('')}
+    <p class="note">Halving the print run multiplies the price by about ${mult(Math.pow(2, M.pooled.slope))}${M.pooled.fitted ? '' : ' (assumed until there is more data)'}.</p></div>`;
+}
+function bindMarket(M, root) {
+  $('#set-sel', root).addEventListener('change', (e) => { state.setSel = e.target.value; render(); });
+  $$('[data-player]', root).forEach(b => b.addEventListener('click', () => { const c = [...M.cards].filter(c => c.player === b.dataset.player).sort((a, b) => b.n - a.n)[0]; if (c) openCard(c); }));
+}
+
+// ---------- GRADES
+const CMP_PRESETS = [['PSA 10', 'PSA 9'], ['PSA 9', 'PSA 8'], ['PSA 8', 'PSA 7'], ['PSA 9', 'Raw'], ['PSA 10', 'Raw'], ['PSA 10', 'BGS 9.5'], ['PSA 9', 'BGS 9'], ['PSA 10', 'SGC 10'], ['PSA 9', 'SGC 9'], ['PSA 10', 'CGC 10'], ['PSA 9', 'CGC 9'], ['BGS 10', 'PSA 10'], ['BGS 9.5', 'BGS 9'], ['SGC 10', 'SGC 9']];
+const CROSS = [['PSA 10', 'BGS 9.5'], ['PSA 10', 'SGC 10'], ['PSA 10', 'CGC 10'], ['PSA 9', 'BGS 9'], ['PSA 9', 'SGC 9'], ['PSA 9', 'CGC 9']];
+const real = (M, g) => M.grade[g] && M.grade[g].src !== 'assumed';
+function viewGrades(M) {
+  const avail = CMP_PRESETS.filter(([a, b]) => real(M, a) && real(M, b));
   if (!avail.some(p => p.join('|') === state.cmp) && avail.length) state.cmp = avail[0].join('|');
   const [ga, gb] = state.cmp.split('|');
   const now = M.ratioNow(ga, gb), ser = M.ratioSeries(ga, gb);
-  const cw = { '1M': 4, '3M': 13, '1Y': 52, 'All': 1e9 }[state.cmpRange];
-  const cs = ser.filter(p => p.week >= M.T - cw), first = cs[0];
-  const sets = Object.keys(M.parallel).sort(); if (!state.setSel || !M.parallel[state.setSel]) state.setSel = sets[0];
-  const P = Object.entries(M.parallel[state.setSel] || {}).sort((a, b) => a[1].logp - b[1].logp);
-  return `${sampleBanner()}
-  <section class="card">
-    <div class="card-h"><span class="label">Total sales · ${rk === '1D' ? esc(fmtDay(lastDay.date)) : rk === 'All' ? 'all time' : 'last ' + rk}</span><span class="note">${cnt(cur).toLocaleString('en-US')} sales</span></div>
-    <div><div class="big">${moneyShort(total)}</div>${prev.length === cur.length && prevT ? `<div class="chg ${cls(total - prevT)}">${pct(total / prevT - 1)} vs previous ${rk === '1D' ? 'day' : 'period'}</div>` : ''}</div>
-    ${bars ? barChart({ data: bars, yFmt: moneyShort, xFmt: (d) => new Date(d.date + 'T12:00:00').toLocaleDateString('en-US', days > 365 ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' }), label: 'Sales volume' }) : `<div class="list">${daySales.slice(0, 8).map(s => saleRow(s, '')).join('')}</div>`}
-    <div class="seg" role="group" aria-label="Sales range">${Object.keys(RANGES).map(k => `<button data-sr="${k}" aria-pressed="${k === rk}">${k}</button>`).join('')}</div>
-  </section>
-  <section class="card">
-    <span class="label">Grade comparison</span>
-    <select class="pick" id="cmp" aria-label="Choose grades to compare">${avail.map(([a, b]) => `<option value="${esc(a + '|' + b)}" ${a + '|' + b === state.cmp ? 'selected' : ''}>${esc(a)} vs ${esc(b)}</option>`).join('')}</select>
-    ${now ? `<div><div class="big">${mult(now.ratio)}</div><div class="chg">${first ? `<span class="${cls(now.ratio - first.ratio)}">${pct(now.ratio / first.ratio - 1)}</span> <span class="muted">over ${state.cmpRange === 'All' ? 'all time' : state.cmpRange} · ` : '<span class="muted">'}±${(now.se * 100).toFixed(1)}%</span></div>
-      <p class="note">A ${esc(ga)} sells for ${mult(now.ratio)} the price of a ${esc(gb)} of the same card, measured on cards that sold in both grades the same week.</p></div>` : ''}
-    ${lineChart({ data: cs.map(p => ({ x: p.week, y: p.ratio, lo: p.lo, hi: p.hi })), band: true, ref: 1, yFmt: (v) => v.toFixed(2) + '×', xFmt: (w) => new Date(M.t0 + w * 7 * 864e5).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }), label: `${ga} vs ${gb} over time` })}
-    <div class="seg" role="group" aria-label="Comparison range">${['1M', '3M', '1Y', 'All'].map(k => `<button data-cr="${k}" aria-pressed="${k === state.cmpRange}">${k}</button>`).join('')}</div>
-    <details><summary>Every grade vs PSA 9</summary><div class="table-wrap"><table><thead><tr><th>Grade</th><th class="r">× PSA 9</th><th class="r">± </th><th class="r">Sales</th></tr></thead><tbody>
-      ${Object.entries(M.grade).sort((a, b) => b[1].logm - a[1].logm).map(([g, v]) => `<tr><td><b>${esc(g)}</b></td><td class="r num">${mult(Math.exp(v.logm), 3)}</td><td class="r num">${v.src === 'assumed' ? '<span class="pill warn">assumed</span>' : v.se ? (v.se * 100).toFixed(1) + '%' : '–'}</td><td class="r num">${(v.n || 0).toLocaleString('en-US')}</td></tr>`).join('')}
-    </tbody></table></div></details>
-  </section>
-  <section class="card">
-    <span class="label">Parallel multiples</span>
-    <select class="pick" id="set-sel" aria-label="Set">${sets.map(s => `<option ${s === state.setSel ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
-    <div class="list">${P.map(([p, v]) => `<div class="row"><span><span class="t">${esc(p)}</span><span class="s">${v.n} sales · ${v.src === 'estimated' ? 'sales + print-run curve' : esc(v.src)}</span></span><span class="r">${mult(Math.exp(v.logp), Math.exp(v.logp) >= 10 ? 0 : 2)}<small class="muted">vs Base</small></span></div>`).join('')}</div>
-    <p class="note">Halving the print run multiplies price by about ${mult(Math.pow(2, M.pooled.slope))}${M.pooled.fitted ? '' : ' (assumed until there is more data)'}.</p>
-  </section>`;
+  const cs = ser.filter(p => p.week >= M.T - RANGE_W[state.cmpRange]).map(p => ({ x: p.week, y: p.ratio, label: 'Week of ' + fmtDate(p.date) }));
+  const f = cs[0], l = cs[cs.length - 1];
+  const cross = CROSS.filter(([a, b]) => real(M, a) && real(M, b));
+  const all = Object.entries(M.grade).sort((a, b) => b[1].logm - a[1].logm), maxM = Math.max(...all.map(([, v]) => Math.exp(v.logm)));
+  return `<div class="${f && l ? trendOf(l.y, f.y) : 'trend-up'}"><div class="hero"><div class="lbl"><span class="selwrap big"><select id="cmp" aria-label="Choose grades to compare">${avail.map(([a, b]) => `<option value="${esc(a + '|' + b)}" ${a + '|' + b === state.cmp ? 'selected' : ''}>${esc(a)} vs ${esc(b)}</option>`).join('')}</select></span></div>
+    <div class="v" id="gc-v">${now ? mult(now.ratio) : '–'}</div>
+    <div class="sub" id="gc-s">${f && l ? `<span class="${cls(l.y - f.y)}">${pct(l.y / f.y - 1, 1)}</span> <span class="muted">${esc(RANGE_TXT[state.cmpRange])} · ±${(now.se * 100).toFixed(1)}%</span>` : ''}</div></div>
+    ${lineChart('gc', cs, { fmt: (v) => mult(v), sub: (p, f0) => `<span class="${cls(p.y - f0.y)}">${pct(p.y / f0.y - 1, 1)}</span> <span class="muted">${esc(p.label)}</span>`, label: `${ga} vs ${gb} over time` })}
+    ${ranges('cmpRange', ['3M', '6M', '1Y', 'All'])}</div>
+  <div class="sec" style="padding-top:16px"><p class="note" style="margin:0">A ${esc(ga)} sells for ${now ? mult(now.ratio) : '–'} the price of a ${esc(gb)} of the same card. Measured on cards that sold in both grades in the same week, so player and card effects cancel out.</p></div>
+  ${cross.length ? `<div class="sec"><div class="sec-h"><h2>PSA vs other graders</h2></div><div class="grid3">${cross.map(([a, b]) => { const r = M.ratioNow(a, b); return `<button class="tile" data-cmp="${esc(a + '|' + b)}" aria-pressed="${state.cmp === a + '|' + b}"><span class="k2" style="margin:0">${esc(a)} vs</span><span class="k">${esc(b)}</span><span class="v">${mult(r.ratio)}</span></button>`; }).join('')}</div>
+    <p class="note">Above 1× means the PSA slab sells for more than the same card and grade from the other grader.</p></div>` : ''}
+  <div class="sec"><div class="sec-h"><h2>Every grade vs PSA 9</h2></div>
+    ${all.map(([g, v]) => `<div class="row"><span><span class="t">${esc(g)}</span><span class="s">${v.src === 'assumed' ? 'Assumed, not enough sales' : `${(v.n || 0).toLocaleString('en-US')} sales · ±${((v.se || 0) * 100).toFixed(1)}%`}</span></span><span class="r">${mult(Math.exp(v.logm), 3)}</span><span class="hbar"><i style="width:${(Math.exp(v.logm) / maxM * 100).toFixed(1)}%;${v.src === 'assumed' ? 'opacity:.35' : ''}"></i></span></div>`).join('')}</div>`;
 }
-function bindMarkets() {
-  bindCardLinks();
-  $$('[data-sr]').forEach(b => b.addEventListener('click', () => { state.salesRange = b.dataset.sr; render(); }));
-  $$('[data-cr]').forEach(b => b.addEventListener('click', () => { state.cmpRange = b.dataset.cr; render(); }));
-  $('#cmp').addEventListener('change', (e) => { state.cmp = e.target.value; render(); });
-  $('#set-sel').addEventListener('change', (e) => { state.setSel = e.target.value; render(); });
+function bindGrades(M, root) {
+  $('#cmp', root).addEventListener('change', (e) => { state.cmp = e.target.value; render(); });
+  $$('[data-cmp]', root).forEach(b => b.addEventListener('click', () => { state.cmp = b.dataset.cmp; render(); $('#p-grades').scrollTo({ top: 0, behavior: 'smooth' }); }));
 }
 
-// ---------- SCAN
+// ---------- CARD (layer)
+function viewCard(M) {
+  const c = state.card; if (!c) return { body: '<div class="empty">Pick a card from search.</div>' };
+  const setKey = `${c.year} ${c.set}`;
+  const row = M.cards.find(x => x.player === c.player && x.setKey === setKey && x.parallel === c.parallel);
+  const here = row ? row.grades : [];
+  const grades = Object.keys(M.grade).filter(g => real(M, g) || here.includes(g)).sort((a, b) => (here.includes(b) - here.includes(a)) || (E.gradePos(b) - E.gradePos(a)) || a.localeCompare(b));
+  if (!state.gk) state.gk = defaultGk(M, c);
+  const gk = state.gk, p = valuePath(M, { ...c, gk });
+  if (!p) return { title: c.player, body: `<div class="empty">No sales for ${esc(c.player)} in this data.</div>` };
+  const r = p.r;
+  const pts = weeklyPts(M, p.ys, state.cardRange), f = pts[0], l = pts[pts.length - 1];
+  const from = pts[0].x;
+  const same = M.sales.filter(s => s.player === c.player && s.setKey === setKey && s.parallel === c.parallel);
+  const dots = same.filter(s => s.week >= from && s.gk === gk).map(s => ({ x: s.week, y: s.price, tip: `${fmtDate(s.date)} · ${s.gk} · ${money(s.price)}` }));
+  const parM = Math.exp(r.parts.vT), grM = Math.exp(r.parts.gT), eqBase = r.value / (parM * grM);
+  const comps = state.showAllComps ? r.rows : r.rows.slice(0, 10);
+  const fx = (v) => { const m = Math.exp(v); return Math.abs(v) < 0.005 ? '–' : '×' + (m >= 10 ? m.toFixed(0) : m.toFixed(2)); };
+  const parInfo = M.parallel[setKey] && M.parallel[setKey][c.parallel];
+  const ladder = grades.map(g => ({ g, v: valuePath(M, { ...c, gk: g }), n: same.filter(s => s.gk === g).length })).filter(x => x.v).sort((a, b) => b.v.r.value - a.v.r.value);
+  const pars = M.cards.filter(x => x.player === c.player && x.setKey === setKey).map(x => ({ x, v: valuePath(M, { ...x, gk }) })).filter(o => o.v).sort((a, b) => a.v.r.value - b.v.r.value);
+  const owned = state.collection.filter(it => cardKey(it) === cardKey(c));
+  const lastSale = same.filter(s => s.gk === gk).sort((a, b) => b.t - a.t)[0];
+  const body = `<div class="${trendOf(l.y, f.y)}">
+    <div class="sec" style="padding:2px 20px 0"><div class="chips" role="group" aria-label="Grade">${grades.map(g => `<button data-gk="${esc(g)}" aria-pressed="${g === gk}" class="${here.includes(g) ? '' : 'dim'}">${esc(g)}</button>`).join('')}</div></div>
+    <div class="hero" style="padding-top:14px"><div class="lbl">${esc(cardName(c))}</div><div class="v" id="cv-v">${money(r.value)}</div><div class="sub" id="cv-s">${changeLine(l.y, f.y, RANGE_TXT[state.cardRange])}</div></div>
+    ${lineChart('cv', pts, { fmt: money, sub: subMoney(), dots, label: gk + ' value over time' })}
+    ${ranges('cardRange', ['3M', '6M', '1Y', 'All'])}
+    <div class="sec" style="padding-top:6px;padding-bottom:0"><p class="note">The line is the model's value for ${esc(gk)}; dots are actual ${esc(gk)} sales of this card. Drag across the chart to see any week.</p></div>
+    ${owned.length ? `<div class="sec"><div class="sec-h"><h2>Your position</h2></div>${owned.map(it => { const v = valuePath(M, it); const val = v ? v.r.value : null; const g = val != null && it.cost ? val - it.cost : null; return `<div class="row"><span><span class="t">${esc(it.gk)}${it.cost ? ' · paid ' + money(it.cost) : ''}</span><span class="s">${it.date ? 'Bought ' + esc(fmtDate(it.date)) : 'No purchase date'}</span></span><span class="r">${money(val)}<small class="${g != null ? cls(g) : ''}">${g != null ? signMoney(g) + ' · ' + pct(val / it.cost - 1, 0) : ''}</small></span><span class="adj"><button class="link" data-rm="${esc(it.id)}">Remove</button></span></div>`; }).join('')}</div>` : ''}
+    <div class="sec"><div class="sec-h"><h2>Stats</h2></div><div class="kv">
+      <div><span>Last sale</span><span>${lastSale ? money(lastSale.price) : '–'}</span></div><div><span>Sales, 13 wk</span><span>${r.exactCount}</span></div>
+      <div><span>Range low</span><span>${money(r.lo)}</span></div><div><span>Range high</span><span>${money(r.hi)}</span></div>
+      <div><span>${esc(gk)} vs PSA 9</span><span>${mult(grM)}</span></div><div><span>Parallel</span><span>${mult(parM, parM >= 10 ? 0 : 2)}</span></div></div>
+      <p class="note">8 in 10 sales should land between the low and the high.</p></div>
+    <div class="sec"><div class="sec-h"><h2>Why ${money(r.value)}</h2></div>
+      <div class="formula"><div>${money(eqBase)}<small>Base, PSA 9</small></div><span class="op">×</span><div>${mult(parM, parM >= 10 ? 0 : 2)}<small>${esc(c.parallel)}</small></div><span class="op">×</span><div>${mult(grM)}<small>${esc(gk)}</small></div></div>
+      ${r.groups.map(g => `<div class="row" style="padding:10px 0"><span><span class="t" style="font-weight:500">${esc(g.label)}</span><span class="s">${g.n} sale${g.n === 1 ? '' : 's'}${g.est ? ' · say ' + money(g.est) : ''}</span></span><span class="r">${(g.share * 100).toFixed(0)}%</span><span class="hbar"><i style="width:${(g.share * 100).toFixed(1)}%"></i></span></div>`).join('')}
+      <div class="kv" style="grid-template-columns:1fr;margin-top:8px"><div><span>Median of this card's sales, 13 wk</span><span>${money(r.exactMedian)}</span></div><div><span>Last sale × market move</span><span>${r.baseline ? money(r.baseline.value) : '–'}</span></div></div>
+      <p class="note">Each comparable sale is converted into this exact card and grade, then the groups are blended by how much they agree. Parallel multiple ${parInfo && parInfo.src === 'estimated' ? `from ${parInfo.n} sales in ${esc(setKey)}, blended with the print-run curve` : 'from the print-run curve'}.</p></div>
+    <div class="sec"><div class="sec-h"><h2>Comps</h2><span class="more">${r.n} used</span></div>
+      ${comps.map(x => `<div class="row"><span><span class="t">${esc(cardName(x.s))} · ${esc(x.s.gk)}</span><span class="s">${esc(fmtDate(x.s.date))} · sold ${money(x.s.price)}${x.s.url ? ` · <a href="${esc(x.s.url)}" target="_blank" rel="noopener">${esc(x.s.source || 'listing')}</a>` : x.s.source ? ' · ' + esc(x.s.source) : ''}</span></span><span class="r">${money(x.implied)}<small>${(x.share * 100).toFixed(1)}%</small></span><span class="adj"><span>grade ${fx(x.adj.grade)}</span><span>parallel ${fx(x.adj.parallel)}</span><span>set ${fx(x.adj.set)}</span><span>time ${fx(x.adj.time)}</span></span></div>`).join('')}
+      ${r.rows.length > 10 ? `<button class="btn ghost block" id="more-comps" style="margin-top:12px">${state.showAllComps ? 'Show fewer' : `Show all ${r.rows.length}`}</button>` : ''}</div>
+    <div class="sec"><div class="sec-h"><h2>Every grade</h2></div>${ladder.map(o => `<button class="row" data-gk="${esc(o.g)}"><span><span class="t">${esc(o.g)}${o.g === gk ? ' <span class="muted" style="font-weight:500">· viewing</span>' : ''}</span><span class="s">${o.n} sold · ${mult(Math.exp(M.gradeNow(o.g)))} PSA 9</span></span><span class="r">${money(o.v.r.value)}</span></button>`).join('')}</div>
+    <div class="sec"><div class="sec-h"><h2>Every parallel</h2><span class="more">${esc(setKey)}</span></div>${pars.map(o => `<button class="row" data-par="${esc(o.x.parallel)}"><span><span class="t">${esc(o.x.parallel)}${o.x.parallel === c.parallel ? ' <span class="muted" style="font-weight:500">· viewing</span>' : ''}</span><span class="s">${o.x.n} sold</span></span><span class="r">${money(o.v.r.value)}</span></button>`).join('')}</div>
+  </div>`;
+  const dock = `<div class="dock ${trendOf(l.y, f.y)}"><div class="info"><b>${esc(gk)}</b>${owned.length ? `You own ${owned.length}` : `${money(r.lo)} – ${money(r.hi)}`}</div><button class="btn trend" id="add-btn">${owned.length ? 'Add another' : 'Add to collection'}</button></div>`;
+  return { title: c.player, body, dock };
+}
+function bindCard(M, root) {
+  $$('[data-gk]', root).forEach(b => b.addEventListener('click', () => { state.gk = b.dataset.gk; renderLayer(); }));
+  $$('[data-par]', root).forEach(b => b.addEventListener('click', () => { const c = M.cards.find(x => x.player === state.card.player && x.setKey === `${state.card.year} ${state.card.set}` && x.parallel === b.dataset.par); if (c) openCard(c, state.gk); }));
+  const m = $('#more-comps', root); if (m) m.onclick = () => { state.showAllComps = !state.showAllComps; renderLayer(); };
+  $$('[data-rm]', root).forEach(b => b.addEventListener('click', async () => {
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to remove'; return; }
+    state.collection = state.collection.filter(x => x.id !== b.dataset.rm); await saveCollection(); toast('Removed from your collection'); render();
+  }));
+  const add = $('#add-btn'); if (add) add.onclick = () => openAddSheet(M);
+}
+function openAddSheet(M) {
+  const c = state.card, gk = state.gk, v = valuePath(M, { ...c, gk });
+  openSheet(`<div class="grab"></div><h2>Add to collection</h2><p class="note" style="margin-top:0">${esc(c.player)} · ${esc(cardName(c))} · ${esc(gk)}${v ? ' · worth about ' + money(v.r.value) : ''}</p>
+    <form id="add-form" style="display:grid;gap:12px;margin-top:12px"><div class="form2"><label class="f">What you paid<input id="add-cost" inputmode="decimal" placeholder="$0.00" autocomplete="off"></label><label class="f">Date bought<input id="add-date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label></div>
+    <label class="f">How many<input id="add-qty" inputmode="numeric" value="1"></label>
+    <button class="btn block" type="submit">Add ${esc(gk)}</button></form>`, () => {
+    $('#add-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const cost = parseFloat($('#add-cost').value.replace(/[^0-9.]/g, '')) || 0, qty = Math.min(50, Math.max(1, parseInt($('#add-qty').value, 10) || 1));
+      for (let i = 0; i < qty; i++) state.collection.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null, gk, cost, date: $('#add-date').value });
+      closeSheet(); await saveCollection(); toast(qty > 1 ? `Added ${qty} cards` : 'Added to your collection'); render();
+    });
+    setTimeout(() => $('#add-cost') && $('#add-cost').focus(), 280);
+  });
+}
+
+// ---------- SEARCH (layer)
+function viewSearch(M) {
+  const recent = state.recent.filter(c => M.byPlayer.has(c.player));
+  return { bar: `<button class="ib" data-back aria-label="Back">${ICON_BACK}</button><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="q" type="search" placeholder="Player, set or parallel" autocomplete="off" aria-label="Search cards" value="${esc(state.q || '')}"></label>`,
+    body: `<div class="sec" style="padding-top:8px"><div id="res"></div></div>${recent.length ? `<div class="sec" id="recent"><div class="sec-h"><h2>Recently viewed</h2><button class="more" id="clear-recent">Clear</button></div>${recent.map(c => cardRow(c, c.gk, '<span class="r muted">›</span>')).join('')}</div>` : ''}` };
+}
+function bindSearch(M, root) {
+  const q = $('#q'), res = $('#res');
+  const show = () => {
+    state.q = q.value;
+    const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const hits = (terms.length ? M.cards.filter(c => { const s = `${c.player} ${c.year} ${c.set} ${c.parallel} ${c.run ? '/' + c.run : ''}`.toLowerCase(); return terms.every(t => s.includes(t)); }) : [...M.cards].sort((a, b) => b.n - a.n)).slice(0, 30);
+    res.innerHTML = `<div class="sec-h"><h2>${terms.length ? hits.length + (hits.length === 30 ? '+' : '') + ' cards' : 'Most traded'}</h2></div>` + (hits.length ? hits.map(c => cardRow(c, null, `<span class="r">${money(c.last.price)}<small>${c.n} sales</small></span>`)).join('') : '<div class="empty">No cards match. Try a player or a set name.</div>');
+    bindCardLinks(res);
+  };
+  q.addEventListener('input', show); show(); bindCardLinks($('#recent') || document.createElement('div'));
+  const cr = $('#clear-recent'); if (cr) cr.onclick = () => { state.recent = []; localSet('slab-recent', []); renderLayer(); };
+  setTimeout(() => { if (route() === 'search') q.focus(); }, 300);
+}
+
+// ---------- SCAN (layer)
 function viewScan(M) {
-  appbar('Scan a slab');
   const s = state.scan;
-  return `<section class="card">
+  return { title: 'Scan a slab', body: `<div class="sec" style="padding-top:8px">
     <div class="scanzone">
-      ${s && s.img ? `<img src="${s.img}" alt="Your photo of the slab">` : `<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="1.5"/><path d="M6 8h12"/></svg>`}
+      ${s && s.img ? `<img src="${s.img}" alt="Your photo of the slab">` : `<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="1.4" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="1.5"/><path d="M6 8h12"/></svg>`}
       <label class="btn">Take or choose a photo<input id="shot" type="file" accept="image/*" capture="environment" hidden></label>
-      <p class="note" id="scan-msg">${s && s.msg ? esc(s.msg) : 'Photograph the label on the front of the slab. Claude reads the player, year, set, parallel and grade.'}</p>
+      <p class="note" id="scan-msg" style="margin:0">${s && s.msg ? esc(s.msg) : 'Photograph the label on the front of the slab. The app reads the player, year, set, parallel and grade.'}</p>
     </div>
-    ${s && s.fields ? `<div class="list"><div class="row"><span><span class="t">${esc(s.fields.player || 'Unknown player')}</span><span class="s">${esc([s.fields.year, s.fields.set, s.fields.parallel].filter(Boolean).join(' '))} · ${esc(s.fields.grader || '')} ${esc(s.fields.grade || '')}${s.fields.cert ? ' · cert ' + esc(s.fields.cert) : ''}</span></span><span class="r muted">read</span></div></div>
-      <span class="label">Matching cards</span><div class="list">${s.matches.length ? s.matches.map(c => `<button class="row" data-card='${esc(JSON.stringify({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run, gk: s.gk }))}'><span><span class="t">${esc(c.player)}</span><span class="s">${esc(cardName(c))}</span></span><span class="r">${c.n} sales</span></button>`).join('') : '<p class="note">No sales of this card in the loaded data yet. Import some, or search by name.</p>'}</div>` : ''}
-  </section>
-  <section class="card"><span class="label">PSA cert number</span>
-    <form id="cert-form" class="form2"><label class="f">Cert<input id="cert" inputmode="numeric" placeholder="e.g. 12345678" value="${esc(state.certQuery || '')}"></label><button class="btn" type="submit" style="align-self:end">Look up</button></form>
-    ${certResult(M)}
-  </section>`;
+    ${s && s.fields ? `<h3>Label</h3><div class="row"><span><span class="t">${esc(s.fields.player || 'Unknown player')}</span><span class="s">${esc([s.fields.year, s.fields.set, s.fields.parallel].filter(Boolean).join(' '))} · ${esc(s.fields.grader || '')} ${esc(s.fields.grade || '')}${s.fields.cert ? ' · cert ' + esc(s.fields.cert) : ''}</span></span><span></span></div>
+      <h3>Matching cards</h3>${s.matches.length ? s.matches.map(c => cardRow(c, s.gk, `<span class="r">${c.n}<small>sales</small></span>`)).join('') : '<p class="note">No sales of this card in the loaded data yet. Import some, or search by name.</p>'}` : ''}
+  </div>
+  <div class="sec"><div class="sec-h"><h2>PSA cert number</h2></div>
+    <form id="cert-form" style="display:flex;gap:10px;align-items:end"><label class="f" style="flex:1"><span>Cert</span><input id="cert" inputmode="numeric" placeholder="12345678" value="${esc(state.certQuery || '')}"></label><button class="btn" type="submit">Look up</button></form>
+    ${certResult(M)}</div>` };
 }
 function certResult(M) {
-  const q = state.certQuery; if (!q) return '<p class="note">Certs are verified against PSA\'s database by the app\'s server, so your PSA key never reaches the browser.</p>';
+  const q = state.certQuery; if (!q) return '<p class="note">Certs are checked against PSA by the app\'s server, so no key ever reaches your phone.</p>';
   const c = (state.certs || {})[q];
-  if (!c) return `<p class="note">Cert ${esc(q)} hasn't been looked up yet. Certs added to the app's list are checked against PSA every night (up to 90 a day on PSA's free plan).</p>`;
+  if (!c) return `<p class="note">Cert ${esc(q)} hasn't been checked yet. The app checks new certs against PSA once a night.</p>`;
   if (c.notFound) return `<p class="note">PSA has no record of cert ${esc(q)} (${esc(c.message || '')}).</p>`;
   const title = `${c.year || ''} ${c.brand || ''} ${c.subject || ''} ${c.variety || ''} PSA ${c.grade || ''}`;
   const p = E.parseTitle(title), gk = E.gradeKey('PSA', parseFloat(String(c.grade).replace(/[^0-9.]/g, '')) || 0);
   const words = String(c.subject || '').toLowerCase().split(/\s+/).filter(w => w.length > 1);
   const matches = M.cards.filter(x => words.length && words.every(w => x.player.toLowerCase().includes(w)) && (!p.year || x.year === p.year) && (!p.set || x.set.toLowerCase() === p.set.toLowerCase())).sort((a, b) => (b.parallel === p.parallel) - (a.parallel === p.parallel) || b.n - a.n).slice(0, 5);
-  return `<div class="list"><div class="row"><span><span class="t">${esc(c.subject || '')}</span><span class="s">${esc([c.year, c.brand, c.variety].filter(Boolean).join(' '))} · ${esc(c.gradeDescription || ('PSA ' + c.grade))}</span></span><span class="r">${c.population != null ? Number(c.population).toLocaleString('en-US') : '–'}<small class="muted">pop${c.populationHigher != null ? ` · ${Number(c.populationHigher).toLocaleString('en-US')} higher` : ''}</small></span></div>
-    ${matches.map(x => `<button class="row" data-card='${esc(JSON.stringify({ player: x.player, year: x.year, set: x.set, parallel: x.parallel, run: x.run, gk }))}'><span><span class="t">${esc(x.player)}</span><span class="s">${esc(cardName(x))}</span></span><span class="r">${x.n} sales</span></button>`).join('') || '<p class="note">No sales of this card in the loaded data yet.</p>'}</div>`;
+  return `<div class="row"><span><span class="t">${esc(c.subject || '')}</span><span class="s">${esc([c.year, c.brand, c.variety].filter(Boolean).join(' '))} · ${esc(c.gradeDescription || ('PSA ' + c.grade))}</span></span><span class="r">${c.population != null ? Number(c.population).toLocaleString('en-US') : '–'}<small>pop${c.populationHigher != null ? ` · ${Number(c.populationHigher).toLocaleString('en-US')} higher` : ''}</small></span></div>
+    ${matches.map(x => cardRow(x, gk, `<span class="r">${x.n}<small>sales</small></span>`)).join('') || '<p class="note">No sales of this card in the loaded data yet.</p>'}`;
 }
-async function bindScan(M) {
-  bindCardLinks();
-  $('#cert-form').addEventListener('submit', (e) => { e.preventDefault(); state.certQuery = $('#cert').value.replace(/\D/g, ''); render(); });
+async function bindScan(M, root) {
+  bindCardLinks(root);
+  $('#cert-form').addEventListener('submit', (e) => { e.preventDefault(); state.certQuery = $('#cert').value.replace(/\D/g, ''); renderLayer(); });
   const inp = $('#shot');
   let sample = null; try { sample = window.claude && window.claude.use ? await window.claude.use('sample') : null; } catch {}
-  if (!sample) { $('#scan-msg').textContent = 'Reading labels from photos works inside the Claude app. Search by name instead for now.'; inp.disabled = true; inp.parentElement.classList.add('ghost'); return; }
+  if (!sample) { $('#scan-msg').textContent = 'Reading labels from photos works inside the Claude app for now. Search by name, or enter a PSA cert below.'; inp.disabled = true; inp.parentElement.classList.add('ghost'); return; }
   inp.addEventListener('change', async () => {
     const file = inp.files[0]; if (!file) return;
     const img = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
-    state.scan = { img, msg: 'Reading the label…' }; render();
+    state.scan = { img, msg: 'Reading the label…' }; renderLayer();
     try {
       const f = await sample.json('Read the grading label on this trading card slab photo. Return JSON only: {"player": string, "year": number|null, "set": string|null (product name only, e.g. "Prizm", "Mega Cracks"), "parallel": string|null (e.g. "Silver", "Gold /10", "Base"), "print_run": number|null, "grader": "PSA"|"BGS"|"SGC"|"CGC"|null, "grade": number|null, "cert": string|null}. Use null for anything you cannot read.', { images: [file], modelTier: 'quick' });
       const gk = E.gradeKey(f.grader, f.grade);
@@ -563,27 +703,26 @@ async function bindScan(M) {
     } catch (e) {
       state.scan = { img, msg: e && e.code === 'not_granted' ? 'Photo reading needs your OK to use Claude. Search by name instead.' : 'Could not read that label. Try a sharper photo, straight on, or search by name.' };
     }
-    render();
+    renderLayer();
   });
 }
 
-// ---------- IMPORT
+// ---------- IMPORT (layer)
 function viewImport() {
-  appbar('Import sales', { back: true });
   const pv = state.preview;
-  return `<section class="card"><h2>Add real sold listings</h2>
-    <p class="note">Search a card on 130point or eBay's sold listings, copy the results and paste them here. Each line needs a date, a $ price and the listing title. CSV files work too.</p>
-    <div class="form2"><label class="f">Player<input id="imp-player" placeholder="Luka Doncic"></label><label class="f">Source<select id="imp-source"><option>130point</option><option>eBay sold</option><option>Goldin</option><option>Fanatics Collect</option><option>Heritage</option><option>PSA auction prices</option><option>Other</option></select></label>
+  return { title: 'Import sales', body: `<div class="sec" style="padding-top:8px">
+    <p class="note" style="margin-top:0">Search a card on 130point or eBay's sold listings, copy the results and paste them here. Each line needs a date, a $ price and the listing title. CSV files work too.</p>
+    <div class="form2" style="margin-top:12px"><label class="f">Player<input id="imp-player" placeholder="Luka Doncic"></label><label class="f">Source<select id="imp-source"><option>130point</option><option>eBay sold</option><option>Goldin</option><option>Fanatics Collect</option><option>Heritage</option><option>PSA auction prices</option><option>Other</option></select></label>
     <label class="f">Year if missing<input id="imp-year" inputmode="numeric" placeholder="2018"></label><label class="f">Set if missing<input id="imp-set" placeholder="Prizm"></label></div>
-    <textarea id="imp-text" spellcheck="false" aria-label="Sold listings to import" placeholder="Nov 25, 2026  $412.00  2018 Panini Prizm Luka Doncic #280 Silver PSA 10"></textarea>
-    <div class="form2"><button class="btn" id="imp-preview">Read sales</button><label class="btn ghost">Upload file<input id="imp-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label></div>
-    ${pv && pv.rows.length ? `<button class="btn block" id="imp-save">Save ${pv.rows.length} sales</button>` : ''}
-    <p class="note" id="imp-msg">${esc(state.importMsg || state.dbNote || '')}</p></section>
-  ${pv ? `<section class="card"><h2>${pv.rows.length} read${pv.skipped.length ? ` · ${pv.skipped.length} skipped` : ''}</h2>
-    <div class="list">${pv.rows.slice(0, 100).map(r => `<div class="row"><span><span class="t">${esc(r.player)} · ${esc([r.year, r.set, r.parallel].filter(Boolean).join(' '))}</span><span class="s">${esc(fmtDate(r.date))} · ${esc(E.gradeKey(r.grader, r.grade))}${r.set === 'Unknown set' ? ' · set not found' : ''}</span></span><span class="r">${money(r.price)}</span></div>`).join('')}</div>
-    ${pv.skipped.length ? `<details><summary>Skipped lines</summary><div class="list">${pv.skipped.slice(0, 50).map(s => `<div class="row"><span><span class="t">${esc(s.reason)}</span><span class="s">${esc(s.text)}</span></span><span class="r muted">#${s.line}</span></div>`).join('')}</div></details>` : ''}</section>` : ''}
-  <section class="card"><h2>Saved imports</h2>${state.imports.length ? `<div class="list">${state.imports.map(b => `<div class="row"><span><span class="t">${esc(b.label)}</span><span class="s">${esc(b.source || '')} · ${esc(b.createdAt ? fmtDate(b.createdAt) : '')}</span></span><button class="pill" style="border:0" data-del="${esc(b.id)}">Remove</button></div>`).join('')}</div>` : '<p class="note">Nothing imported yet.</p>'}
-  ${state.pulled.length ? `<p class="note">Plus ${state.pulled.length.toLocaleString('en-US')} sales from the nightly eBay pull${state.pulledAt ? ', updated ' + esc(fmtDate(state.pulledAt)) : ''}.</p>` : ''}</section>`;
+    <label class="f" style="margin-top:10px">Sold listings<textarea id="imp-text" spellcheck="false" placeholder="Nov 25, 2026  $412.00  2018 Panini Prizm Luka Doncic #280 Silver PSA 10"></textarea></label>
+    <div class="btns"><button class="btn" id="imp-preview">Read sales</button><label class="btn ghost">Upload file<input id="imp-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label></div>
+    ${pv && pv.rows.length ? `<button class="btn trend block trend-up" id="imp-save" style="margin-top:10px">Save ${pv.rows.length} sales</button>` : ''}
+    <p class="note" id="imp-msg">${esc(state.importMsg || state.dbNote || '')}</p></div>
+  ${pv ? `<div class="sec"><div class="sec-h"><h2>${pv.rows.length} read</h2>${pv.skipped.length ? `<span class="more">${pv.skipped.length} skipped</span>` : ''}</div>
+    ${pv.rows.slice(0, 100).map(r => `<div class="row"><span><span class="t">${esc(r.player)} · ${esc([r.year, r.set, r.parallel].filter(Boolean).join(' '))}</span><span class="s">${esc(fmtDate(r.date))} · ${esc(E.gradeKey(r.grader, r.grade))}${r.set === 'Unknown set' ? ' · set not found' : ''}</span></span><span class="r">${money(r.price)}</span></div>`).join('')}
+    ${pv.skipped.length ? `<details><summary>Skipped lines</summary>${pv.skipped.slice(0, 50).map(s => `<div class="row"><span><span class="t">${esc(s.reason)}</span><span class="s">${esc(s.text)}</span></span><span class="r muted">#${s.line}</span></div>`).join('')}</details>` : ''}</div>` : ''}
+  <div class="sec"><div class="sec-h"><h2>Saved imports</h2></div>${state.imports.length ? state.imports.map(b => `<div class="row"><span><span class="t">${esc(b.label)}</span><span class="s">${esc(b.source || '')} · ${esc(b.createdAt ? fmtDate(b.createdAt) : '')}</span></span><button class="link" data-del="${esc(b.id)}">Remove</button></div>`).join('') : '<p class="note">Nothing imported yet.</p>'}
+  ${state.pulled.length ? `<p class="note">Plus ${state.pulled.length.toLocaleString('en-US')} sales from the nightly eBay pull${state.pulledAt ? ', updated ' + esc(fmtDate(state.pulledAt)) : ''}.</p>` : ''}</div>` };
 }
 function bindImport() {
   const v = (id) => $(id).value.trim();
@@ -591,7 +730,7 @@ function bindImport() {
   fill(state.previewForm || (() => { try { return JSON.parse(sessionStorage.getItem('slab-draft') || 'null'); } catch { return null; } })());
   const keep = () => ({ player: v('#imp-player'), year: v('#imp-year'), set: v('#imp-set'), source: $('#imp-source').value, text: $('#imp-text').value });
   $('#imp-text').addEventListener('input', () => { try { sessionStorage.setItem('slab-draft', JSON.stringify(keep())); } catch {} });
-  $('#imp-preview').addEventListener('click', () => { const k = keep(); state.previewForm = k; state.preview = E.parseSalesText(k.text, k); state.importMsg = ''; render(); });
+  $('#imp-preview').addEventListener('click', () => { const k = keep(); state.previewForm = k; state.preview = E.parseSalesText(k.text, k); state.importMsg = ''; renderLayer(); });
   const loadFile = (file) => { if (!file) return; const rd = new FileReader(); rd.onload = () => { $('#imp-text').value = String(rd.result || ''); $('#imp-preview').click(); }; rd.readAsText(file); };
   $('#imp-file').addEventListener('change', (e) => loadFile(e.target.files[0]));
   $('#imp-text').addEventListener('dragover', (e) => e.preventDefault());
@@ -621,39 +760,119 @@ function bindImport() {
   }));
 }
 
-// ---------- SOURCES
+// ---------- SOURCES (layer)
 function viewSources() {
-  appbar('Data sources', { back: true });
   const rows = [
     ['eBay', 'Most card sales happen here.', 'Scrapers are banned without eBay\'s permission. The sold-items API (Marketplace Insights) needs eBay\'s approval; the nightly pull uses it once approved.', 'https://developer.ebay.com/api-docs/buy/marketplace-insights/overview.html'],
-    ['130point', 'Free search over eBay sold prices, including accepted Best Offers.', 'No public API. Terms not reviewed yet. Copy and paste by hand.', ''],
-    ['Goldin', 'High-end auction results.', 'No public API. Reported to be eBay-owned (unverified). Copy and paste by hand.', ''],
-    ['Fanatics Collect', 'Auction and vault results (formerly PWCC).', 'No scraping clause in the help pages read; full terms not reviewed. Copy and paste by hand.', ''],
-    ['PSA', 'Cert lookup for scanning; auction prices by grade.', 'Public API covers cert lookup only, 100 calls a day free.', 'https://www.psacard.com/publicapi/documentation'],
+    ['130point', 'Free search over eBay sold prices, including accepted Best Offers.', 'No public API. Copy and paste by hand.', ''],
+    ['Goldin', 'High-end auction results.', 'No public API. Copy and paste by hand.', ''],
+    ['Fanatics Collect', 'Auction and vault results (formerly PWCC).', 'Copy and paste by hand.', ''],
+    ['PSA', 'Cert lookup for scanning; population by grade.', 'Public API covers cert lookup only, and PSA approves each account before it works.', 'https://www.psacard.com/publicapi/documentation'],
     ['SportsCardsPro', 'Guide values by grade.', 'Paid API. Useful as a benchmark.', 'https://sportscardspro.com/api-documentation'],
     ['GemRate', 'Population by grade across graders.', 'API key on request.', 'https://docs.gemrate.com/api-reference/cards/get-population-for-a-card.md'],
   ];
-  return `<section class="card"><p class="note">Real sales come from your imports and, once its keys are connected, a nightly eBay pull. Checked November 2026; not legal advice.</p>
-    <div class="list">${rows.map(r => `<div class="row" style="grid-template-columns:1fr"><span><span class="t">${r[3] ? `<a href="${r[3]}" target="_blank" rel="noopener">${esc(r[0])}</a>` : esc(r[0])}</span><span class="s" style="white-space:normal">${esc(r[1])} ${esc(r[2])}</span></span></div>`).join('')}</div></section>`;
+  return { title: 'Data sources', body: `<div class="sec" style="padding-top:8px"><p class="note" style="margin-top:0">Real sales come from your imports and, once its keys are connected, a nightly eBay pull. Checked November 2026; not legal advice.</p>
+    ${rows.map(r => `<div class="row" style="grid-template-columns:1fr"><span><span class="t">${r[3] ? `<a href="${r[3]}" target="_blank" rel="noopener">${esc(r[0])}</a>` : esc(r[0])}</span><span class="s" style="white-space:normal">${esc(r[1])} ${esc(r[2])}</span></span></div>`).join('')}</div>` };
 }
+
+// ---------- layers, sheet, menu, toast
+const ICON_BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>';
+const route = () => { const h = location.hash.slice(1); return h === 'markets' ? 'market' : (TABS.includes(h) || LAYERS.includes(h)) ? h : 'home'; };
+let pushedLayer = false;
+function closeLayer() { if (pushedLayer && history.length > 1) history.back(); else location.hash = TABS[state.tab]; }
+function openCard(c, gk) {
+  state.card = { player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null };
+  state.gk = gk || null; state.showAllComps = false;
+  state.recent = [{ ...state.card, gk: gk || null }, ...state.recent.filter(x => cardKey(x) !== cardKey(state.card))].slice(0, 8); localSet('slab-recent', state.recent);
+  if (location.hash !== '#card') { pushedLayer = true; location.hash = 'card'; } else { renderLayer(); $('#lbody').scrollTop = 0; }
+}
+function renderLayer() {
+  const r = route(), layer = $('#layer');
+  if (!LAYERS.includes(r)) { layer.classList.remove('open'); layer.setAttribute('aria-hidden', 'true'); return; }
+  const M = (r === 'import' || r === 'sources') ? null : model();
+  if (!M && r !== 'import' && r !== 'sources') return;
+  const V = { card: [viewCard, bindCard], search: [viewSearch, bindSearch], scan: [viewScan, bindScan], import: [viewImport, bindImport], sources: [viewSources, () => {}] }[r];
+  const keep = $('#lbody').scrollTop, same = layer.dataset.r === r && layer.dataset.k === (r === 'card' ? cardKey(state.card || {}) : r);
+  const o = V[0](M);
+  $('#lbar').innerHTML = o.bar || `<button class="ib" data-back aria-label="Back">${ICON_BACK}</button><h1>${esc(o.title || '')}</h1><span class="sp"></span>`;
+  $('#lbody').innerHTML = o.body; $('#ldock').innerHTML = o.dock || '';
+  $$('[data-back]', layer).forEach(b => b.onclick = closeLayer);
+  layer.dataset.r = r; layer.dataset.k = r === 'card' ? cardKey(state.card || {}) : r;
+  $('#lbody').scrollTop = same ? keep : 0;
+  if (!layer.classList.contains('open')) { layer.classList.add('open'); layer.setAttribute('aria-hidden', 'false'); }
+  bindCardLinks($('#lbody')); bindRanges(layer); bindCharts(layer); V[1](M, layer);
+}
+function openSheet(html, bind) { const s = $('#sheet'); s.innerHTML = html; s.classList.add('open'); $('#scrim').classList.add('open'); bind && bind(); }
+function closeSheet() { $('#sheet').classList.remove('open'); $('#scrim').classList.remove('open'); }
+$('#scrim').onclick = closeSheet;
+let toastT; function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
+const realCount = () => state.imports.reduce((a, b) => a + (b.rows || []).length, 0) + state.pulled.length;
+function openMenu() {
+  openSheet(`<div class="grab"></div><h2>Data</h2>
+    <div class="seg" role="group" aria-label="Data source"><button data-mode="real" aria-pressed="${state.mode === 'real'}">Real sales${realCount() ? ' · ' + realCount().toLocaleString('en-US') : ''}</button><button data-mode="sample" aria-pressed="${state.mode === 'sample'}">Sample market</button></div>
+    <p class="note">${state.mode === 'sample' ? 'The sample market is simulated sales for made-up players, so you can see how everything works.' : 'Every screen runs on sales you imported or the nightly pull.'}</p>
+    <div class="menu"><a href="#import"><span>Import sales<span class="s" style="display:block">Paste sold listings or upload a CSV</span></span>›</a><a href="#sources"><span>Data sources<span class="s" style="display:block">Where prices come from, and the rules</span></span>›</a></div>`, () => {
+    $$('[data-mode]', $('#sheet')).forEach(b => b.onclick = () => { state.mode = b.dataset.mode; state.userPickedMode = true; closeSheet(); render(); });
+    $$('.menu a', $('#sheet')).forEach(a => a.addEventListener('click', () => { pushedLayer = true; closeSheet(); }));
+  });
+}
+$('#menu-btn').onclick = openMenu; $('#tag').onclick = openMenu;
+$$('.top a.ib').forEach(a => a.addEventListener('click', () => { pushedLayer = true; }));
+
+// ---------- pager + tabs
+const pager = $('#pager'), ind = $('#ind'), tabBtns = $$('.tabs button');
+const pw = () => pager.clientWidth || 1;
+function setTab(i, fromScroll) {
+  state.tab = i;
+  tabBtns.forEach((b, k) => b.setAttribute('aria-selected', String(k === i)));
+  if (!LAYERS.includes(route())) history.replaceState(null, '', '#' + TABS[i]);
+  if (!fromScroll) pager.scrollTo({ left: i * pw(), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+function goTab(i) { setTab(i); }
+tabBtns.forEach((b, i) => b.addEventListener('click', () => { if (state.tab === i) $('#p-' + TABS[i]).scrollTo({ top: 0, behavior: 'smooth' }); setTab(i); }));
+let scrollT;
+pager.addEventListener('scroll', () => {
+  const f = pager.scrollLeft / pw();
+  ind.style.transform = `translateX(${(f * 100).toFixed(2)}%)`;
+  clearTimeout(scrollT); scrollT = setTimeout(() => { const i = Math.round(pager.scrollLeft / pw()); if (i !== state.tab) setTab(i, true); }, 90);
+}, { passive: true });
+window.addEventListener('resize', () => { pager.scrollLeft = state.tab * pw(); });
 
 // ---------- render
+const PANELS = [['home', viewHome, bindHome], ['collection', viewCollection, bindCollection], ['market', viewMarket, bindMarket], ['grades', viewGrades, bindGrades]];
 function render() {
-  const r = route();
-  const tab = TAB_OF[r] || r;
-  $$('nav.tabbar a').forEach(a => { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  const view = $('#view');
-  if (r === 'import') { view.innerHTML = viewImport(); bindImport(); return; }
-  if (r === 'sources') { view.innerHTML = viewSources(); return; }
-  if (state.mode === 'sample' && !state.sample) { appbar('Slab Index'); view.innerHTML = '<div class="empty">Loading sales…</div>'; return; }
+  const tag = $('#tag');
+  tag.className = 'tag' + (state.mode === 'real' ? ' real' : ''); tag.innerHTML = `<i></i>${state.mode === 'real' ? 'Real' : 'Sample'}`;
+  if (state.mode === 'sample' && !state.sample) return;
   const M = model();
-  if (!M) { appbar('Slab Index'); view.innerHTML = noRealData(); const t = $('#to-sample'); if (t) t.onclick = () => { state.mode = 'sample'; state.userPickedMode = true; render(); }; return; }
-  const V = { home: [viewHome, bindHome], search: [viewSearch, bindSearch], scan: [viewScan, bindScan], collection: [viewCollection, bindCollection], markets: [viewMarkets, bindMarkets], card: [viewCard, bindCard] }[r];
-  view.innerHTML = V[0](M); V[1](M);
+  for (const k in CHARTS) delete CHARTS[k];
+  if (!M) {
+    $('#p-home').innerHTML = `<div class="empty" style="padding-top:56px"><h2 style="margin:0">No real sales yet</h2><p class="note" style="max-width:300px;margin:0 auto">Paste sold listings from 130point or eBay and every screen runs on them. The nightly eBay pull fills this in once its keys are connected.</p><div class="btns" style="width:100%;max-width:320px"><a class="btn" href="#import">Import sales</a><button class="btn ghost" id="to-sample">Sample market</button></div></div>`;
+    $('#to-sample').onclick = () => { state.mode = 'sample'; state.userPickedMode = true; render(); };
+    for (const id of ['p-collection', 'p-market', 'p-grades']) $('#' + id).innerHTML = '<div class="empty" style="padding-top:56px">Import some sales to see this page.</div>';
+  } else {
+    for (const [id, view, bind] of PANELS) {
+      const el = $('#p-' + id), top = el.scrollTop;
+      el.innerHTML = view(M); el.scrollTop = top;
+      bindCardLinks(el); bindRanges(el); bindCharts(el); bind(M, el);
+      $$('[data-goto]', el).forEach(b => b.addEventListener('click', () => goTab(+b.dataset.goto)));
+    }
+  }
+  renderLayer();
 }
+window.addEventListener('hashchange', () => {
+  const r = route();
+  if (TABS.includes(r)) { pushedLayer = false; renderLayer(); if (TABS.indexOf(r) !== state.tab) setTab(TABS.indexOf(r)); }
+  else renderLayer();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if ($('#sheet').classList.contains('open')) closeSheet(); else if (LAYERS.includes(route())) closeLayer(); } });
 
-loadSample().then(render).catch(() => { $('#view').innerHTML = '<div class="card"><div class="empty">The sample sales did not load. Reload to try again.</div></div>'; });
-connectDb(); loadPulled(); loadCerts(); render();
+const r0 = route();
+state.tab = TABS.includes(r0) ? TABS.indexOf(r0) : 0;
+tabBtns.forEach((b, k) => b.setAttribute('aria-selected', String(k === state.tab)));
+requestAnimationFrame(() => { pager.scrollLeft = state.tab * pw(); ind.style.transform = `translateX(${state.tab * 100}%)`; });
+loadSample().then(render).catch(() => { $('#p-home').innerHTML = '<div class="empty">The sample sales did not load. Reload to try again.</div>'; });
+connectDb(); loadPulled(); loadCerts();
 if ('serviceWorker' in navigator && location.hostname.endsWith('github.io')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 </script>

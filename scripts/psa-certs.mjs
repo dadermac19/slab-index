@@ -23,13 +23,13 @@ if (!todo.length) {
   const r = await lookup('10000000');
   console.log(`Token check: HTTP ${r.status}${r.status === 401 || r.status === 403 ? ' (rejected)' : ' (token accepted)'}; token length ${TOKEN.length}`);
   console.log('Response starts: ' + (r.text || '').replace(/\s+/g, ' ').slice(0, 300));
-  if (r.status === 401 || r.status === 403) process.exit(1);
+  if (r.status === 401 || r.status === 403) { console.log("::warning::PSA says this account is not approved for API access yet; skipping."); }
   process.exit(0);
 }
 let ok = 0;
 for (const cert of todo) {
   const r = await lookup(cert);
-  if (r.status === 401 || r.status === 403) { console.error('PSA rejected the token.'); process.exit(1); }
+  if (r.status === 401 || r.status === 403) { console.log('::warning::PSA rejected the request (account not approved for API access?); stopping.'); break; }
   if (r.status === 429) { console.error('PSA daily limit reached; the rest wait for tomorrow.'); break; }
   const c = r.body && (r.body.PSACert || r.body.psaCert);
   if (!c) { store.certs[cert] = { notFound: true, checkedAt: new Date().toISOString(), message: (r.body && (r.body.ServerMessage || r.body.message)) || `HTTP ${r.status}` }; continue; }
