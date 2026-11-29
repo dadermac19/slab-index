@@ -1,0 +1,10 @@
+{
+  "note": "Each search pulls recent eBay sold listings for one player. Add the cards you care about; keep queries specific.",
+  "searches": [
+    { "player": "Luka Doncic", "query": "2018 Prizm Luka Doncic", "maxResults": 400 },
+    { "player": "Patrick Mahomes", "query": "2017 Prizm Patrick Mahomes", "maxResults": 400 },
+    { "player": "Patrick Mahomes", "query": "2017 Optic Patrick Mahomes", "maxResults": 200 },
+    { "player": "Victor Wembanyama", "query": "2023 Prizm Victor Wembanyama", "maxResults": 400 },
+    { "player": "Lionel Messi", "query": "Messi Mega Cracks", "maxResults": 100 }
+  ]
+}

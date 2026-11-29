@@ -1,0 +1,424 @@
+/* Card valuation engine: grade index, parallel index, player index and comp-based valuation.
+ * Runs entirely in the browser on whatever sales are loaded (sample or imported).
+ * Mirrors valuation-prototype/model.py. Constants marked GUESS should be calibrated on real holdouts. */
+(function (root) {
+  'use strict';
+  const DAY = 86400000;
+  const BASE_GRADE = 'PSA 9';
+  // Fallback multiples vs PSA 9, used only when the data can't estimate a grade. GUESS.
+  const PRIOR_GRADE = {
+    'PSA 10': 2.0, 'PSA 9': 1, 'PSA 8': 0.55, 'PSA 7': 0.4, 'PSA 6': 0.3, 'PSA 5': 0.24, 'PSA 4': 0.2,
+    'PSA 3': 0.16, 'PSA 2': 0.13, 'PSA 1': 0.1, 'Raw': 0.33,
+    'BGS 10': 4, 'BGS 9.5': 1.6, 'BGS 9': 0.8, 'SGC 10': 1.5, 'SGC 9.5': 1.1, 'SGC 9': 0.8,
+    'CGC 10': 1.4, 'CGC 9.5': 1.0, 'CGC 9': 0.75,
+  };
+  const POOLED_DEFAULT = { other: 0.9, num: 1.3, slope: 0.75 }; // GUESS, used if data can't fit the curve
+  const V = { // variance budget for translating a comp (log units). GUESS.
+    sale: 0.2 ** 2, perWeek: 0.035 ** 2, gradeStep: 0.03 ** 2, parallel: 0.08 ** 2, set: 0.12 ** 2, floor: 0.15 ** 2,
+  };
+  const Z80 = 1.2816;
+
+  const gradeKey = (grader, grade) => (!grader || grader === 'Raw' || !grade) ? 'Raw' : `${grader} ${grade}`;
+  const gradePos = (k) => k === 'Raw' ? 5 : parseFloat(k.split(' ')[1]);
+  const setKeyOf = (s) => `${s.year} ${s.set}`;
+  const cardKeyOf = (s) => `${s.player}|${setKeyOf(s)}|${s.parallel}`;
+
+  // ---------- linear algebra
+  function solve(A, b) {
+    const n = b.length, M = A.map((r, i) => r.concat([b[i]]));
+    for (let c = 0; c < n; c++) {
+      let p = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      if (Math.abs(M[p][c]) < 1e-10) return null;
+      [M[c], M[p]] = [M[p], M[c]];
+      for (let r = 0; r < n; r++) if (r !== c) {
+        const f = M[r][c] / M[c][c];
+        if (f) for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+      }
+    }
+    return M.map((r, i) => r[n] / r[i]);
+  }
+
+  /** OLS with one absorbed fixed effect. rows: [{y, x:[k], g}] → {beta, se, ok:[bool]} */
+  function withinOLS(rows, k) {
+    const G = new Map();
+    for (const r of rows) {
+      let s = G.get(r.g);
+      if (!s) G.set(r.g, s = { n: 0, y: 0, x: new Array(k).fill(0) });
+      s.n++; s.y += r.y; for (let j = 0; j < k; j++) s.x[j] += r.x[j];
+    }
+    const Yd = [], Xd = [];
+    let groups = 0;
+    for (const [g, s] of G) if (s.n > 1) groups++;
+    for (const r of rows) {
+      const s = G.get(r.g);
+      if (s.n < 2) continue;
+      Yd.push(r.y - s.y / s.n);
+      Xd.push(r.x.map((v, j) => v - s.x[j] / s.n));
+    }
+    const XtX = Array.from({ length: k }, () => new Array(k).fill(0)), Xty = new Array(k).fill(0);
+    for (let i = 0; i < Yd.length; i++) {
+      const x = Xd[i];
+      for (let a = 0; a < k; a++) {
+        if (!x[a]) continue;
+        Xty[a] += x[a] * Yd[i];
+        for (let b = 0; b < k; b++) XtX[a][b] += x[a] * x[b];
+      }
+    }
+    const ok = XtX.map((r, j) => r[j] > 1e-6);
+    const idx = ok.map((v, j) => v ? j : -1).filter(j => j >= 0);
+    const beta = new Array(k).fill(NaN), se = new Array(k).fill(NaN);
+    if (!idx.length) return { beta, se, ok: ok.map(() => false) };
+    const A = idx.map(a => idx.map(b => XtX[a][b])), bb = idx.map(a => Xty[a]);
+    const sol = solve(A, bb);
+    if (!sol) return { beta, se, ok: ok.map(() => false) };
+    idx.forEach((j, i) => beta[j] = sol[i]);
+    let ssr = 0;
+    for (let i = 0; i < Yd.length; i++) {
+      let f = 0; for (const j of idx) f += Xd[i][j] * beta[j];
+      ssr += (Yd[i] - f) ** 2;
+    }
+    const dof = Math.max(Yd.length - idx.length - groups, 1), s2 = ssr / dof;
+    idx.forEach((j, i) => {
+      const e = idx.map((_, q) => q === i ? 1 : 0);
+      const col = solve(A, e);
+      se[j] = col ? Math.sqrt(Math.max(s2 * col[i], 0)) : NaN;
+    });
+    return { beta, se, ok, n: Yd.length };
+  }
+
+  // ---------- model
+  function buildModel(rawSales) {
+    const sales = rawSales.filter(s => s.price > 0 && s.player && s.date).map(s => ({ ...s }));
+    if (!sales.length) return null;
+    const t0 = Math.min(...sales.map(s => Date.parse(s.date)));
+    for (const s of sales) {
+      s.t = Date.parse(s.date);
+      s.week = Math.floor((s.t - t0) / DAY / 7);
+      s.gk = gradeKey(s.grader, s.grade);
+      s.setKey = setKeyOf(s);
+      s.card = cardKeyOf(s);
+      s.lp = Math.log(s.price);
+    }
+    const T = Math.max(...sales.map(s => s.week));
+    const weekDate = (w) => new Date(t0 + (w * 7 + 6) * DAY).toISOString().slice(0, 10);
+
+    // ---- Stage A: grade index (card × week fixed effects)
+    const gradeCounts = count(sales, s => s.gk);
+    const base = gradeCounts.has(BASE_GRADE) ? BASE_GRADE : [...gradeCounts].sort((a, b) => b[1] - a[1])[0][0];
+    const cats = [...gradeCounts.keys()].filter(g => g !== base).sort((a, b) => gradePos(b) - gradePos(a));
+    const fitGrades = (subset) => {
+      const rows = subset.map(s => ({ y: s.lp, g: s.card + '#' + s.week, x: cats.map(c => s.gk === c ? 1 : 0) }));
+      const r = withinOLS(rows, cats.length);
+      const out = {};
+      cats.forEach((c, j) => { if (r.ok[j] && isFinite(r.beta[j])) out[c] = { logm: r.beta[j], se: r.se[j] }; });
+      return out;
+    };
+    const recent = fitGrades(sales.filter(s => s.week > T - 12));
+    const full = fitGrades(sales);
+    const grade = { [base]: { logm: 0, se: 0, src: 'base', n: gradeCounts.get(base) } };
+    for (const c of cats) {
+      const n = gradeCounts.get(c);
+      if (recent[c] && recent[c].se < 0.25) grade[c] = { ...recent[c], src: 'last 12 weeks', n };
+      else if (full[c] && full[c].se < 0.35) grade[c] = { ...full[c], src: 'full history', n };
+      else grade[c] = { logm: Math.log((PRIOR_GRADE[c] || 0.5) / (PRIOR_GRADE[base] || 1)), se: 0.3, src: 'assumed', n };
+    }
+    // rolling 8-week series for the main grades (for the index chart and time-correct comp translation)
+    const seriesCats = cats.filter(c => grade[c].src !== 'assumed' && gradeCounts.get(c) >= 30);
+    const series = {}; seriesCats.forEach(c => series[c] = []);
+    const byWeek = groupBy(sales, s => s.week);
+    const step = T > 120 ? 2 : 1;
+    for (let w = Math.min(7, T); w <= T; w += step) {
+      const sub = [];
+      for (let q = w - 7; q <= w; q++) if (byWeek.has(q)) sub.push(...byWeek.get(q));
+      const f = fitGrades(sub);
+      for (const c of seriesCats) if (f[c] && f[c].se < 0.3) series[c].push({ week: w, date: weekDate(w), logm: f[c].logm, se: f[c].se });
+    }
+    const gradeAt = (gk, week) => {
+      if (gk === base) return 0;
+      const s = series[gk];
+      if (s && s.length) {
+        let best = s[0];
+        for (const p of s) { if (p.week <= week) best = p; else break; }
+        return best.logm;
+      }
+      return grade[gk] ? grade[gk].logm : Math.log((PRIOR_GRADE[gk] || 0.5) / (PRIOR_GRADE[base] || 1));
+    };
+    const gradeNow = (gk) => gradeAt(gk, T);
+    for (const s of sales) s.g = gradeAt(s.gk, s.week);
+
+    // ---- Stage B: parallel index per set, shrunk toward a pooled print-run curve
+    const pw = sales.filter(s => s.week > T - 52);
+    const isBase = (p) => p === 'Base';
+    const runOf = (s) => s.run ? +s.run : null;
+    const pooledFit = withinOLS(pw.map(s => {
+      const run = runOf(s);
+      return {
+        y: s.lp - s.g, g: `${s.player}|${s.setKey}|${Math.floor(s.week / 4)}`,
+        x: [(!run && !isBase(s.parallel)) ? 1 : 0, run ? 1 : 0, run ? Math.log(199 / run) : 0],
+      };
+    }), 3);
+    const pooled = {
+      other: pooledFit.ok[0] ? pooledFit.beta[0] : POOLED_DEFAULT.other,
+      num: pooledFit.ok[1] ? pooledFit.beta[1] : POOLED_DEFAULT.num,
+      slope: pooledFit.ok[2] && pooledFit.beta[2] > 0 ? pooledFit.beta[2] : POOLED_DEFAULT.slope,
+      fitted: pooledFit.ok[2] && pooledFit.beta[2] > 0,
+    };
+    const pooledVal = (parallel, run) => isBase(parallel) ? 0 : run ? pooled.num + pooled.slope * Math.log(199 / run) : pooled.other;
+    const K_SHRINK = 25; // GUESS
+    const parallel = {}; // setKey -> parallel -> {...}
+    for (const [setKey, ss] of groupBy(pw.length ? pw : sales, s => s.setKey)) {
+      const pc = count(ss, s => s.parallel);
+      const runs = new Map(ss.map(s => [s.parallel, runOf(s)]));
+      const ref = pc.has('Base') ? 'Base' : [...pc].sort((a, b) => b[1] - a[1])[0][0];
+      const others = [...pc.keys()].filter(p => p !== ref);
+      const fit = withinOLS(ss.map(s => ({
+        y: s.lp - s.g, g: `${s.player}|${Math.floor(s.week / 4)}`, x: others.map(p => s.parallel === p ? 1 : 0),
+      })), others.length);
+      const refPrior = pooledVal(ref, runs.get(ref));
+      const out = parallel[setKey] = {};
+      out[ref] = { logp: refPrior, raw: refPrior, prior: refPrior, n: pc.get(ref), run: runs.get(ref), src: ref === 'Base' ? 'base' : 'pooled curve' };
+      others.forEach((p, j) => {
+        const prior = pooledVal(p, runs.get(p)), n = pc.get(p);
+        if (fit.ok[j] && isFinite(fit.beta[j])) {
+          const raw = refPrior + fit.beta[j], w = n / (n + K_SHRINK);
+          out[p] = { logp: w * raw + (1 - w) * prior, raw, prior, n, run: runs.get(p), se: fit.se[j], src: 'estimated' };
+        } else out[p] = { logp: prior, raw: NaN, prior, n, run: runs.get(p), src: 'pooled curve' };
+      });
+    }
+    const parVal = (setKey, p, run) => (parallel[setKey] && parallel[setKey][p]) ? parallel[setKey][p].logp : pooledVal(p, run);
+    for (const s of sales) { s.v = parVal(s.setKey, s.parallel, runOf(s)); s.std = s.lp - s.g - s.v; }
+
+    // ---- Stage C: player-set level (c) and player time index (d)
+    const alpha = 1 - Math.pow(0.5, 1 / 3);
+    const byPlayer = groupBy(sales, s => s.player);
+    const c = new Map(), d = new Map();
+    for (const s of sales) s.d = 0;
+    for (let it = 0; it < 3; it++) {
+      c.clear();
+      const cs = new Map();
+      for (const s of sales) {
+        const k = s.player + '|' + s.setKey, a = cs.get(k) || [0, 0];
+        a[0] += s.std - s.d; a[1]++; cs.set(k, a);
+      }
+      for (const [k, a] of cs) c.set(k, a[0] / a[1]);
+      for (const [pl, ps] of byPlayer) {
+        const wk = new Map();
+        for (const s of ps) {
+          const a = wk.get(s.week) || [0, 0];
+          a[0] += s.std - c.get(pl + '|' + s.setKey); a[1]++; wk.set(s.week, a);
+        }
+        const arr = new Array(T + 1).fill(NaN);
+        let st = NaN;
+        for (let w = 0; w <= T; w++) {
+          if (wk.has(w)) { const m = wk.get(w)[0] / wk.get(w)[1]; st = isNaN(st) ? m : alpha * m + (1 - alpha) * st; }
+          arr[w] = st;
+        }
+        const firstVal = arr.find(v => !isNaN(v));
+        for (let w = 0; w <= T; w++) if (isNaN(arr[w])) arr[w] = firstVal;
+        d.set(pl, arr);
+        for (const s of ps) s.d = arr[s.week];
+      }
+    }
+    for (const s of sales) { s.cc = c.get(s.player + '|' + s.setKey); s.resid = s.std - s.cc - s.d; }
+
+    // market index = average player index move (the "sport index" a generic tool would use)
+    const players = [...byPlayer.keys()];
+    const market = new Array(T + 1).fill(0).map((_, w) => mean(players.map(p => d.get(p)[w])));
+
+    const cards = [...groupBy(sales, s => s.card)].map(([k, ss]) => ({
+      key: k, player: ss[0].player, year: ss[0].year, set: ss[0].set, setKey: ss[0].setKey, parallel: ss[0].parallel,
+      run: runOf(ss[0]), n: ss.length, last: ss.reduce((a, s) => s.t > a.t ? s : a, ss[0]),
+      grades: [...count(ss, s => s.gk).keys()],
+    })).sort((a, b) => b.n - a.n);
+
+    const model = { sales, T, t0, weekDate, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer };
+    model.value = (target) => valueCard(model, target);
+    return model;
+  }
+
+  function valueCard(M, tg) {
+    const ps = M.byPlayer.get(tg.player) || [];
+    if (!ps.length) return null;
+    let comps = ps.filter(s => s.week > M.T - 26);
+    if (comps.length < 5) comps = ps;
+    const setKey = `${tg.year} ${tg.set}`;
+    const gT = M.gradeNow(tg.gk), vT = M.parVal(setKey, tg.parallel, tg.run);
+    const cT = M.c.has(tg.player + '|' + setKey) ? M.c.get(tg.player + '|' + setKey) : mean(comps.map(s => s.cc));
+    const dT = M.d.get(tg.player)[M.T];
+    const rows = comps.map(s => {
+      const adj = { grade: gT - s.g, parallel: vT - s.v, set: cT - s.cc, time: dT - s.d };
+      const implied = Math.exp(s.lp + adj.grade + adj.parallel + adj.set + adj.time);
+      const sameSet = s.setKey === setKey, samePar = s.parallel === tg.parallel, sameGrade = s.gk === tg.gk;
+      const varI = V.sale + V.perWeek * (M.T - s.week) + V.gradeStep * Math.abs(gradePos(s.gk) - gradePos(tg.gk))
+        + (samePar ? 0 : V.parallel) + (sameSet ? 0 : V.set);
+      const group = sameSet && samePar ? (sameGrade ? 'Exact card and grade' : 'Same card, other grades')
+        : sameSet ? 'Same set, other parallels' : 'Other sets of this player';
+      return { s, adj, implied, w: 1 / varI, group };
+    });
+    // Two-level blend. Comps in one group share the same translation error (one parallel multiple,
+    // one grade multiple), so a group of 300 comps is not 300 independent votes. Each group's
+    // variance = sampling variance + a shared structural error (GUESS), then groups are blended.
+    const order = ['Exact card and grade', 'Same card, other grades', 'Same set, other parallels', 'Other sets of this player'];
+    const STRUCT = { 'Exact card and grade': 0, 'Same card, other grades': 0.05 ** 2, 'Same set, other parallels': 0.10 ** 2, 'Other sets of this player': 0.15 ** 2 };
+    const groups = order.map(label => {
+      const g = rows.filter(r => r.group === label);
+      if (!g.length) return { label, n: 0, share: 0, est: null };
+      const w = g.reduce((a, r) => a + r.w, 0);
+      const logm = g.reduce((a, r) => a + r.w * Math.log(r.implied), 0) / w;
+      g.forEach(r => r.within = r.w / w);
+      return { label, n: g.length, w, logm, varG: 1 / w + STRUCT[label], est: Math.exp(logm) };
+    });
+    const live = groups.filter(g => g.n);
+    const GW = live.reduce((a, g) => a + 1 / g.varG, 0);
+    groups.forEach(g => g.share = g.n ? (1 / g.varG) / GW : 0);
+    rows.forEach(r => r.share = groups.find(g => g.label === r.group).share * r.within);
+    const logEst = live.reduce((a, g) => a + g.share * g.logm, 0);
+    const seFair = Math.sqrt(1 / GW + V.floor), seSale = Math.sqrt(seFair ** 2 + V.sale);
+    // CardLadder-style baseline: last sale of this exact card & grade × market move since
+    const exact = ps.filter(s => s.setKey === setKey && s.parallel === tg.parallel && s.gk === tg.gk);
+    let baseline = null;
+    if (exact.length) {
+      const last = exact.reduce((a, s) => s.t > a.t ? s : a, exact[0]);
+      baseline = { value: last.price * Math.exp(M.market[M.T] - M.market[last.week]), last };
+    }
+    const exactRecent = exact.filter(s => s.week > M.T - 13).map(s => s.price * Math.exp(dT - s.d));
+    return {
+      value: Math.exp(logEst), lo: Math.exp(logEst - Z80 * seSale), hi: Math.exp(logEst + Z80 * seSale),
+      seFair, n: rows.length, rows: rows.sort((a, b) => b.share - a.share || b.s.t - a.s.t), groups, baseline,
+      exactMedian: exactRecent.length ? median(exactRecent) : null, exactCount: exactRecent.length,
+      parts: { gT, vT, cT, dT },
+    };
+  }
+
+  // ---------- parsing imported sales
+  const SETS = ['National Treasures', 'Topps Chrome', 'Bowman Chrome', 'Mega Cracks', 'Court Kings', 'Upper Deck',
+    'Prizm', 'Select', 'Optic', 'Mosaic', 'Chrome', 'Donruss', 'Flawless', 'Immaculate', 'Contenders', 'Fleer',
+    'Hoops', 'Spectra', 'Obsidian', 'Phoenix', 'Certified', 'Revolution', 'Origins', 'Finest', 'Stadium Club',
+    'Bowman', 'Topps', 'Leaf', 'Score', 'Metal Universe', 'Exquisite', 'SP Authentic', 'Panini'];
+  const BRANDS = ['Panini', 'Topps', 'Bowman', 'Upper Deck', 'Leaf']; // used as set only if nothing more specific matches
+  const COLORS = ['Cracked Ice', 'Fast Break', 'Gold Vinyl', 'Superfractor', 'Refractor', 'Snakeskin', 'Shimmer', 'Hyper',
+    'Mojo', 'Silver', 'Gold', 'Black', 'Red', 'Blue', 'Green', 'Orange', 'Purple', 'Pink', 'White', 'Wave', 'Holo',
+    'Disco', 'Tiger', 'Camo', 'Neon', 'Choice', 'Scope', 'Lazer', 'Ice', 'Velocity', 'Sepia', 'Bronze', 'Teal', 'Aqua', 'Tie-Dye', 'Red White Blue', 'Courtside'];
+  const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  function parseTitle(title) {
+    const t = ' ' + title.replace(/\s+/g, ' ') + ' ';
+    const out = {};
+    const gm = t.match(/\b(PSA|BGS|SGC|CGC|CSG|HGA|TAG)\s*(?:GEM\s*(?:MINT|MT)|MINT|MT|NM-MT|NM|EX-MT|EX|VG-EX|VG|GOOD|PR)?\s*(10|9\.5|[1-9](?:\.5)?)(?!\d|\/)/i);
+    if (gm) { out.grader = gm[1].toUpperCase(); out.grade = parseFloat(gm[2]); } else { out.grader = 'Raw'; out.grade = 0; }
+    const ym = t.match(/\b(19[4-9]\d|20[0-3]\d)(?:[-/](\d{2}))?\b/);
+    if (ym) out.year = +ym[1];
+    const sm = SETS.map(s => ({ s, i: t.search(new RegExp('\\b' + reEsc(s) + '\\b', 'i')) })).filter(x => x.i >= 0);
+    const specific = sm.filter(x => !BRANDS.includes(x.s));
+    const pick = specific.length ? specific : sm;
+    if (pick.length) out.set = pick.sort((a, b) => b.s.length - a.s.length)[0].s;
+    const rm = t.match(/(?:^|[\s#(])(?:\d{1,4})?\s?\/\s?(\d{1,4})(?=[\s),.]|$)/);
+    if (rm && +rm[1] > 0 && +rm[1] < 10000 && !(ym && rm[0].includes(ym[1]))) out.run = +rm[1];
+    if (/\b1\s?\/\s?1\b/.test(t) || /superfractor/i.test(t)) out.run = 1;
+    const colors = [];
+    let rest = t;
+    for (const c of COLORS) {
+      const re = new RegExp('\\b' + reEsc(c) + '\\b', 'i');
+      if (re.test(rest) && !(c === 'Gold' && /gold\s*standard/i.test(rest))) { colors.push(c); rest = rest.replace(re, ' '); }
+    }
+    const auto = /\b(auto|autograph|autographed|signature|signed)\b/i.test(t);
+    const ordered = colors.sort((a, b) => t.toLowerCase().indexOf(a.toLowerCase()) - t.toLowerCase().indexOf(b.toLowerCase()));
+    let par = ordered.join(' ');
+    if (out.run) par = (par ? par + ' ' : '') + '/' + out.run;
+    if (auto) par = (par ? par + ' ' : '') + 'Auto';
+    out.parallel = par || 'Base';
+    out.lot = /\blot\b|\bx\d\b|\(\d+\)\s*cards/i.test(t);
+    return out;
+  }
+
+  function parseDate(s) {
+    s = s.trim();
+    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+    if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`; }
+    const p = Date.parse(s);
+    return isNaN(p) ? null : new Date(p).toISOString().slice(0, 10);
+  }
+  const parsePrice = (s) => { const v = parseFloat(String(s).replace(/[^0-9.]/g, '')); return isFinite(v) && v > 0 ? v : null; };
+
+  function splitLine(line) {
+    if (line.includes('\t')) return line.split('\t');
+    const out = []; let cur = '', q = false;
+    for (const ch of line) {
+      if (ch === '"') q = !q; else if (ch === ',' && !q) { out.push(cur); cur = ''; } else cur += ch;
+    }
+    out.push(cur); return out;
+  }
+
+  /** Parse pasted text: CSV/TSV with a header row (date, price, title, player, ...) or free lines
+   * containing a date, a $price and a listing title. `defaults` fills player/year/set when titles lack them. */
+  function parseSalesText(text, defaults = {}) {
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const rows = [], skipped = [];
+    if (!lines.length) return { rows, skipped };
+    const head = splitLine(lines[0]).map(h => h.trim().toLowerCase());
+    const hasHeader = head.includes('price') || head.includes('title') || head.includes('sale price');
+    const col = (names) => head.findIndex(h => names.includes(h));
+    const ci = hasHeader ? {
+      date: col(['date', 'sold date', 'sale date', 'end date']), price: col(['price', 'sale price', 'sold price', 'amount']),
+      title: col(['title', 'name', 'listing title', 'item']), player: col(['player']), year: col(['year']),
+      set: col(['set', 'product']), parallel: col(['parallel', 'variation']), run: col(['print_run', 'print run', 'serial', 'numbered']),
+      grader: col(['grader', 'company']), grade: col(['grade']), url: col(['url', 'link']), source: col(['source', 'platform']),
+    } : null;
+    (hasHeader ? lines.slice(1) : lines).forEach((line, i) => {
+      let date, price, title, f = {};
+      if (ci) {
+        const c = splitLine(line).map(x => x.trim());
+        const g = (k) => ci[k] >= 0 ? c[ci[k]] : '';
+        date = parseDate(g('date') || ''); price = parsePrice(g('price')); title = g('title');
+        f = { player: g('player'), year: +g('year') || undefined, set: g('set'), parallel: g('parallel'), run: +g('run') || undefined,
+          grader: g('grader'), grade: g('grade'), url: g('url'), source: g('source') };
+      } else {
+        const dm = line.match(/(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}\/\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2},? \d{4})/i);
+        const pm = line.match(/\$\s?([\d,]+(?:\.\d{1,2})?)/) || line.match(/(?:^|\t|,)\s*([\d,]+\.\d{2})\s*(?:$|\t|,)/);
+        date = dm ? parseDate(dm[1]) : null; price = pm ? parsePrice(pm[1]) : null;
+        title = line.replace(dm ? dm[0] : '', ' ').replace(pm ? pm[0] : '', ' ').replace(/[\t,]+/g, ' ').replace(/\s+/g, ' ').trim();
+      }
+      if (!date || !price) { skipped.push({ line: i + 1, text: line.slice(0, 120), reason: !date ? 'no date found' : 'no price found' }); return; }
+      const p = parseTitle(title || '');
+      let grader = f.grader || p.grader, grade = f.grade !== undefined && f.grade !== '' ? f.grade : p.grade;
+      if (/^raw$/i.test(String(grade)) || /^raw$/i.test(grader)) { grader = 'Raw'; grade = 0; }
+      grade = parseFloat(grade) || 0; if (!grade) grader = 'Raw';
+      const run = f.run || p.run || null;
+      const row = {
+        date, price, title: title || '', player: f.player || defaults.player || '',
+        year: f.year || p.year || +defaults.year || null, set: f.set || p.set || defaults.set || 'Unknown set',
+        parallel: f.parallel || p.parallel, run, grader: grader.toUpperCase() === 'RAW' ? 'Raw' : grader.toUpperCase(), grade,
+        url: f.url && /^https:\/\//.test(f.url) ? f.url : '', source: f.source || defaults.source || 'Imported',
+      };
+      if (!row.player) { skipped.push({ line: i + 1, text: line.slice(0, 120), reason: 'no player (fill in the Player box)' }); return; }
+      if (p.lot) { skipped.push({ line: i + 1, text: line.slice(0, 120), reason: 'looks like a lot of several cards' }); return; }
+      rows.push(row);
+    });
+    return { rows, skipped };
+  }
+
+  /** Rows pulled by the nightly job: {date, price, title, player, url, source, itemId}. Titles are parsed here. */
+  function rowsFromPulled(list) {
+    const out = [];
+    for (const r of list || []) {
+      if (!r || !r.title || !(r.price > 0) || !r.date || !r.player) continue;
+      const p = parseTitle(r.title);
+      if (p.lot) continue;
+      out.push({ date: String(r.date).slice(0, 10), price: +r.price, title: r.title, player: r.player, year: p.year || r.year || null,
+        set: p.set || r.set || 'Unknown set', parallel: p.parallel, run: p.run || null, grader: p.grader === 'Raw' ? 'Raw' : p.grader, grade: p.grade,
+        url: /^https:\/\//.test(r.url || '') ? r.url : '', source: r.source || 'eBay API' });
+    }
+    return out;
+  }
+
+  // ---------- utils
+  function count(arr, f) { const m = new Map(); for (const a of arr) { const k = f(a); m.set(k, (m.get(k) || 0) + 1); } return m; }
+  function groupBy(arr, f) { const m = new Map(); for (const a of arr) { const k = f(a); if (!m.has(k)) m.set(k, []); m.get(k).push(a); } return m; }
+  function mean(a) { const v = a.filter(x => isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; }
+  function median(a) { const v = [...a].sort((x, y) => x - y), n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; }
+
+  root.CardEngine = { buildModel, parseSalesText, parseTitle, rowsFromPulled, gradeKey, gradePos, PRIOR_GRADE, BASE_GRADE };
+})(typeof window !== 'undefined' ? window : globalThis);
