@@ -18,7 +18,7 @@ const tokRes = await fetch('https://api.ebay.com/identity/v1/oauth2/token', {
   headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from(`${ID}:${SECRET}`).toString('base64') },
   body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'https://api.ebay.com/oauth/api_scope/buy.marketplace.insights' }),
 });
-if (!tokRes.ok) { console.error('Token request failed', tokRes.status, await tokRes.text()); process.exit(1); }
+if (!tokRes.ok) { console.log('::warning::eBay token request failed (' + tokRes.status + '): ' + (await tokRes.text()).slice(0, 300)); process.exit(0); }
 const { access_token } = await tokRes.json();
 
 let added = 0;
@@ -28,7 +28,7 @@ for (const w of watch.searches) {
     url.searchParams.set('q', w.query); url.searchParams.set('category_ids', CATEGORY);
     url.searchParams.set('limit', '50'); url.searchParams.set('offset', String(offset));
     const res = await fetch(url, { headers: { Authorization: `Bearer ${access_token}`, 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_US' } });
-    if (res.status === 403) { console.error('eBay has not granted Marketplace Insights access to this app yet.'); process.exit(1); }
+    if (res.status === 403) { console.log('::warning::eBay has not granted Marketplace Insights access to this app yet; skipping.'); process.exit(0); }
     if (!res.ok) { console.error('Search failed', w.query, res.status, await res.text()); break; }
     const j = await res.json();
     const items = j.itemSales || [];
