@@ -438,11 +438,156 @@
     return out;
   }
 
+
+  // ---------- sports: which sport a player plays
+  // Fictional players of the simulated sample market, split across four sports (simulated, like their sales).
+  const SAMPLE_SPORT = {
+    'Luca Bramante': 'Soccer', 'Rafael Imbert': 'Soccer', 'Emeka Nwosu': 'Soccer', 'Silas Mercado': 'Soccer', 'Kai Ostrander': 'Soccer', 'Ruben Castellano': 'Soccer', 'Felix Draven': 'Soccer',
+    'Nico Pavlenko': 'Basketball', 'Malik Dunmore': 'Basketball', 'Devin Okafor': 'Basketball', 'Zion Abernathy': 'Basketball', 'Jalen Ashby': 'Basketball', 'Isaiah Quarles': 'Basketball', 'Andre Whitlow': 'Basketball', 'Darius Holcomb': 'Basketball',
+    'Dorian Kase': 'Football', 'Theo Garrity': 'Football', 'Marcus Vell': 'Football', 'Elijah Stroud': 'Football', 'Corey Mandel': 'Football', 'Trey Faulkner': 'Football', 'Cameron Ivey': 'Football', 'Jordan Cleave': 'Football',
+    'Adrian Moss': 'Baseball', 'Grant Halvorsen': 'Baseball', 'Tobias Rennick': 'Baseball', 'Owen Takahara': 'Baseball', 'Wes Pruitt': 'Baseball', 'Bennett Rook': 'Baseball', 'Xavier Lund': 'Baseball',
+  };
+  // A starter list of real players whose cards trade the most. Anyone else is guessed from the set name, or set by hand.
+  const KNOWN_SPORT = {
+    Soccer: ['Lamine Yamal', 'Kylian Mbappe', 'Erling Haaland', 'Jude Bellingham', 'Lionel Messi', 'Cristiano Ronaldo', 'Vinicius Junior', 'Bukayo Saka', 'Pedri', 'Gavi', 'Jamal Musiala', 'Florian Wirtz', 'Cole Palmer', 'Endrick', 'Mohamed Salah', 'Kevin De Bruyne', 'Christian Pulisic', 'Phil Foden', 'Alejandro Garnacho', 'Pau Cubarsi', 'Arda Guler', 'Kobbie Mainoo', 'Warren Zaire-Emery', 'Rodrygo', 'Harry Kane', 'Neymar', 'Pele', 'Diego Maradona'],
+    Basketball: ['Luka Doncic', 'Victor Wembanyama', 'LeBron James', 'Stephen Curry', 'Giannis Antetokounmpo', 'Nikola Jokic', 'Anthony Edwards', 'Shai Gilgeous-Alexander', 'Jayson Tatum', 'Ja Morant', 'Zion Williamson', 'Caitlin Clark', 'Michael Jordan', 'Kobe Bryant', 'Cooper Flagg', 'Paolo Banchero', 'Chet Holmgren', 'Kevin Durant', 'Tyrese Haliburton', 'Jalen Brunson', 'Paige Bueckers', 'Angel Reese'],
+    Football: ['Patrick Mahomes', 'Josh Allen', 'Joe Burrow', 'Justin Herbert', 'Lamar Jackson', 'C.J. Stroud', 'CJ Stroud', 'Caleb Williams', 'Jayden Daniels', 'Drake Maye', 'Bo Nix', 'Brock Purdy', 'Jalen Hurts', 'Tom Brady', 'Justin Jefferson', "Ja'Marr Chase", 'Bijan Robinson', 'Puka Nacua', 'Marvin Harrison Jr', 'Malik Nabers', 'Brock Bowers', 'Travis Hunter', 'Cam Ward', 'Ashton Jeanty', 'Saquon Barkley', 'Joe Montana', 'Jerry Rice'],
+    Baseball: ['Shohei Ohtani', 'Aaron Judge', 'Mike Trout', 'Juan Soto', 'Paul Skenes', 'Elly De La Cruz', 'Gunnar Henderson', 'Julio Rodriguez', 'Bobby Witt Jr', 'Jackson Holliday', 'Ronald Acuna Jr', 'Fernando Tatis Jr', 'Vladimir Guerrero Jr', 'Roki Sasaki', 'Jackson Chourio', 'Wyatt Langford', 'Corbin Carroll', 'Mookie Betts', 'Ken Griffey Jr', 'Derek Jeter', 'Mickey Mantle', 'Babe Ruth', 'Jackie Robinson'],
+    Hockey: ['Connor McDavid', 'Connor Bedard', 'Wayne Gretzky', 'Sidney Crosby', 'Alex Ovechkin', 'Macklin Celebrini', 'Auston Matthews', 'Cale Makar', 'Nathan MacKinnon'],
+  };
+  const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const KNOWN = new Map(); for (const [sp, ps] of Object.entries(KNOWN_SPORT)) for (const p of ps) KNOWN.set(fold(p), sp);
+  const SET_SPORT = [[/\b(merlin|uefa|champions league|premier league|la liga|bundesliga|serie a|mls|fifa|world cup|euro 20|copa|naturally|topps chrome uefa|panini prizm (?:epl|premier)|select soccer|donruss soccer|obsidian soccer)\b/i, 'Soccer'],
+    [/\b(bowman|topps chrome update|heritage|allen ginter|stadium club baseball|mlb)\b/i, 'Baseball'], [/\b(hoops|court kings|nba|wnba|fast break)\b/i, 'Basketball'],
+    [/\b(nfl|contenders|score|absolute|playoff|rated rookie)\b/i, 'Football'], [/\b(upper deck young guns|young guns|o-pee-chee|nhl)\b/i, 'Hockey']];
+  const SPORTS = ['Soccer', 'Basketball', 'Football', 'Baseball', 'Hockey', 'Other'];
+  /** Best guess at a player's sport: hand override, sample list, known players, then set names / titles. */
+  function sportOf(player, hints = [], overrides = {}) {
+    if (overrides[player]) return overrides[player];
+    if (SAMPLE_SPORT[player]) return SAMPLE_SPORT[player];
+    const k = KNOWN.get(fold(player)); if (k) return k;
+    const votes = new Map();
+    for (const h of hints) for (const [re, sp] of SET_SPORT) if (re.test(h || '')) votes.set(sp, (votes.get(sp) || 0) + 1);
+    const best = [...votes].sort((a, b) => b[1] - a[1])[0];
+    return best ? best[0] : 'Other';
+  }
+
+  // ---------- player and sport indexes
+  // A weekly log level b[0..T] fitted to observations with a random-walk smoothness penalty:
+  //   minimise  Σ w·(y − (b[t] − b[s]))²  +  λ·Σ (b[w] − b[w−1])²
+  // Level observations have s = null (y is a quality-adjusted log price); repeat-sale pairs have s = earlier week
+  // (y is the log return of the same card and grade between its two sales, as in a Case-Shiller index).
+  const IDX_LAMBDA = 40; // GUESS: (sale noise ≈ 0.25 log)² / (weekly drift ≈ 0.04)², per unit of average weight
+  function smoothIndex(T, obs, pairs) {
+    const n = T + 1, A = Array.from({ length: n }, () => new Array(n).fill(0)), b = new Array(n).fill(0);
+    const wsum = obs.reduce((a, o) => a + o.w, 0) + pairs.reduce((a, o) => a + o.w, 0), cnt = obs.length + pairs.length;
+    if (!cnt) return null;
+    const scale = cnt / wsum; // weights normalised to mean 1
+    for (const o of obs) { const w = o.w * scale; A[o.t][o.t] += w; b[o.t] += w * o.y; }
+    for (const o of pairs) {
+      const w = o.w * scale; if (o.t === o.s) continue;
+      A[o.t][o.t] += w; A[o.s][o.s] += w; A[o.t][o.s] -= w; A[o.s][o.t] -= w; b[o.t] += w * o.y; b[o.s] -= w * o.y;
+    }
+    for (let i = 1; i < n; i++) { A[i][i] += IDX_LAMBDA; A[i - 1][i - 1] += IDX_LAMBDA; A[i][i - 1] -= IDX_LAMBDA; A[i - 1][i] -= IDX_LAMBDA; }
+    if (!obs.length) A[0][0] += 1e6; // pairs only fix differences: pin week 0 at 0
+    for (let i = 0; i < n; i++) A[i][i] += 1e-9;
+    return solveBanded(A, b);
+  }
+  function solveBanded(A, b) { // dense Gaussian elimination; n ≈ 100–260 weeks, fast enough
+    const n = b.length;
+    for (let c = 0; c < n; c++) {
+      let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      if (p !== c) { [A[p], A[c]] = [A[c], A[p]]; [b[p], b[c]] = [b[c], b[p]]; }
+      const d = A[c][c]; if (Math.abs(d) < 1e-14) continue;
+      for (let r = c + 1; r < n; r++) {
+        const f = A[r][c] / d; if (!f) continue;
+        const Ar = A[r], Ac = A[c];
+        for (let k = c; k < n; k++) Ar[k] -= f * Ac[k];
+        b[r] -= f * b[c];
+      }
+    }
+    const x = new Array(n).fill(0);
+    for (let r = n - 1; r >= 0; r--) { let s = b[r]; for (let k = r + 1; k < n; k++) s -= A[r][k] * x[k]; x[r] = Math.abs(A[r][r]) > 1e-14 ? s / A[r][r] : 0; }
+    return x;
+  }
+  const TIERS = [['Base & unnumbered', (s) => !s.run], ['Numbered /25 and up', (s) => s.run >= 25], ['Numbered /11 – /24', (s) => s.run > 10 && s.run < 25], ['/10 and under, incl. 1/1', (s) => s.run && s.run <= 10]];
+  const tierOf = (s) => TIERS.find(([, f]) => f(s))[0];
+  /**
+   * Index for any set of sales.
+   * method 'adjusted': every sale, translated by its grade and parallel multiple to a common footing, so a 1/1 and a base
+   *   PSA 9 of the same player both count. method 'repeat': only pairs of sales of the identical card and grade.
+   * weight 'price': each sale weighted by its price (expensive sales move it more); 'volume': each sale counts once;
+   *   'equal': each card counts once in total, however often it sells.
+   */
+  function salesIndex(M, sales, { method = 'adjusted', weight = 'price' } = {}) {
+    const perCard = new Map(); for (const s of sales) { const k = s.card + '#' + s.gk; perCard.set(k, (perCard.get(k) || 0) + 1); }
+    const wOf = (s) => weight === 'price' ? s.price : weight === 'equal' ? 1 / perCard.get(s.card + '#' + s.gk) : 1;
+    let obs = [], pairs = [];
+    if (method === 'repeat') {
+      const by = new Map(); for (const s of sales) { const k = s.card + '#' + s.gk; if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
+      for (const ss of by.values()) {
+        ss.sort((a, b) => a.t - b.t);
+        for (let i = 1; i < ss.length; i++) { const a = ss[i - 1], z = ss[i], gap = z.week - a.week; pairs.push({ s: a.week, t: z.week, y: z.lp - a.lp, w: wOf(z) / (1 + gap / 26), sale: z }); }
+      }
+    } else obs = sales.map(s => ({ t: s.week, y: s.lp - s.g - s.v - (s.cc || 0), w: wOf(s), sale: s }));
+    const b = smoothIndex(M.T, obs, pairs);
+    if (!b) return null;
+    const first = sales.reduce((a, s) => Math.min(a, s.week), M.T);
+    const anchor = b[first];
+    const level = b.map((v, w) => w < first ? 0 : v - anchor); // flat before the first sale
+    const used = (method === 'repeat' ? pairs : obs).map(o => ({ sale: o.sale, w: o.w }));
+    return { level, first, n: used.length, used };
+  }
+  /** Chain-link players into one index: each week's move is the weighted average of the players' moves,
+   *  weights from trailing 13-week dollar volume ('price'), sale count ('volume') or 1 each ('equal'). */
+  function chainIndex(M, parts, weight) {
+    const T = M.T, out = new Array(T + 1).fill(0), wts = [];
+    for (let w = 1; w <= T; w++) {
+      let num = 0, den = 0; const row = [];
+      for (const p of parts) {
+        if (w <= p.idx.first) continue;
+        let a = 0; for (const s of p.sales) if (s.week <= w && s.week > w - 13) a += weight === 'price' ? s.price : 1;
+        const om = weight === 'equal' ? (p.sales.some(s => s.week <= w && s.week > w - 26) ? 1 : 0) : a;
+        if (!om) continue;
+        num += om * (p.idx.level[w] - p.idx.level[w - 1]); den += om; row.push([p.name, om]);
+      }
+      out[w] = out[w - 1] + (den ? num / den : 0); wts[w] = row;
+    }
+    return { level: out, weights: wts };
+  }
+  function buildIndexes(M, { method = 'adjusted', weight = 'price', overrides = {} } = {}) {
+    const hints = new Map();
+    for (const s of M.sales) { if (!hints.has(s.player)) hints.set(s.player, new Set()); const h = hints.get(s.player); if (h.size < 12) h.add(s.set + ' ' + (s.title || '')); }
+    const players = M.players.map(name => {
+      const sales = M.byPlayer.get(name);
+      return { name, sport: sportOf(name, [...hints.get(name)], overrides), sales, idx: salesIndex(M, sales, { method, weight }) };
+    }).filter(p => p.idx);
+    const sports = SPORTS.map(sp => {
+      const parts = players.filter(p => p.sport === sp);
+      return parts.length ? { name: sp, players: parts, ...chainIndex(M, parts, weight) } : null;
+    }).filter(Boolean);
+    const all = { name: 'All cards', players, ...chainIndex(M, players, weight) };
+    return { players, sports, all, method, weight };
+  }
+  /** Contribution of each card (or tier) to a player index: weight share over a window of weeks. */
+  function playerBreakdown(M, P, from, opts) {
+    const win = P.sales.filter(s => s.week >= from);
+    const byTier = TIERS.map(([label, f]) => {
+      const ss = P.sales.filter(f); if (ss.length < 6) return { label, n: ss.filter(s => s.week >= from).length, ch: null };
+      const ix = salesIndex(M, ss, opts); const a = ix.level[Math.max(from, ix.first)], z = ix.level[M.T];
+      return { label, n: ss.filter(s => s.week >= from).length, ch: Math.exp(z - a) - 1, dollars: ss.filter(s => s.week >= from).reduce((x, s) => x + s.price, 0) };
+    });
+    const used = P.idx.used.filter(u => u.sale.week >= from), tw = used.reduce((a, u) => a + u.w, 0) || 1;
+    const cards = new Map();
+    for (const u of used) { const k = u.sale.card + '#' + u.sale.gk; const o = cards.get(k) || { s: u.sale, w: 0, n: 0, dollars: 0 }; o.w += u.w / tw; o.n++; o.dollars += u.sale.price; cards.set(k, o); }
+    return { byTier, cards: [...cards.values()].sort((a, b) => b.w - a.w), n: win.length, dollars: win.reduce((a, s) => a + s.price, 0) };
+  }
+
   // ---------- utils
   function count(arr, f) { const m = new Map(); for (const a of arr) { const k = f(a); m.set(k, (m.get(k) || 0) + 1); } return m; }
   function groupBy(arr, f) { const m = new Map(); for (const a of arr) { const k = f(a); if (!m.has(k)) m.set(k, []); m.get(k).push(a); } return m; }
   function mean(a) { const v = a.filter(x => isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; }
   function median(a) { const v = [...a].sort((x, y) => x - y), n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; }
 
-  root.CardEngine = { buildModel, parseSalesText, parseTitle, rowsFromPulled, gradeKey, gradePos, PRIOR_GRADE, BASE_GRADE };
+  root.CardEngine = { sportOf, SPORTS, salesIndex, chainIndex, buildIndexes, playerBreakdown, tierOf, buildModel, parseSalesText, parseTitle, rowsFromPulled, gradeKey, gradePos, PRIOR_GRADE, BASE_GRADE };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,5 +1,5 @@
 // Minimal offline cache for the installed app (GitHub Pages only).
-const C = 'slab-v1';
+const C = 'slab-v2';
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(['./', './index.html', './engine.js', './manifest.webmanifest', './icon-192.png']))));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k))))));
 self.addEventListener('fetch', e => {
