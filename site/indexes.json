@@ -1,0 +1,53 @@
+{
+  "note": "Index constituents. Each player gets a player index from all of their sales; each sport index chain-links its players. The nightly eBay pull searches every query below. Edit this list to add or drop players; history fills in from the day a player is added (eBay's sold-items API returns about the last 90 days).",
+  "rules": {
+    "cardEligibility": "A card counts once it has 2+ sales in the last 12 months and 1+ in the last 6 months (Card Ladder's rule), so one stray sale can't move an index.",
+    "playerEligibility": "A player carries weight in a sport index in a week only with 5+ sales in the trailing 13 weeks.",
+    "review": "Constituents are reviewed quarterly: add players whose sales volume enters the sport's top 10, drop ones that fall out of the top 20."
+  },
+  "sports": {
+    "Basketball": [
+      { "player": "Luka Doncic", "queries": ["Luka Doncic"] },
+      { "player": "Victor Wembanyama", "queries": ["Victor Wembanyama"] },
+      { "player": "LeBron James", "queries": ["LeBron James"] },
+      { "player": "Stephen Curry", "queries": ["Stephen Curry"] },
+      { "player": "Anthony Edwards", "queries": ["Anthony Edwards"] },
+      { "player": "Cooper Flagg", "queries": ["Cooper Flagg"] },
+      { "player": "Caitlin Clark", "queries": ["Caitlin Clark"] },
+      { "player": "Michael Jordan", "queries": ["Michael Jordan"] }
+    ],
+    "Football": [
+      { "player": "Patrick Mahomes", "queries": ["Patrick Mahomes"] },
+      { "player": "Josh Allen", "queries": ["Josh Allen Bills"] },
+      { "player": "Joe Burrow", "queries": ["Joe Burrow"] },
+      { "player": "Jayden Daniels", "queries": ["Jayden Daniels"] },
+      { "player": "Caleb Williams", "queries": ["Caleb Williams Bears"] },
+      { "player": "Justin Jefferson", "queries": ["Justin Jefferson"] },
+      { "player": "Tom Brady", "queries": ["Tom Brady"] }
+    ],
+    "Baseball": [
+      { "player": "Shohei Ohtani", "queries": ["Shohei Ohtani"] },
+      { "player": "Aaron Judge", "queries": ["Aaron Judge"] },
+      { "player": "Paul Skenes", "queries": ["Paul Skenes"] },
+      { "player": "Elly De La Cruz", "queries": ["Elly De La Cruz"] },
+      { "player": "Juan Soto", "queries": ["Juan Soto"] },
+      { "player": "Mike Trout", "queries": ["Mike Trout"] },
+      { "player": "Ken Griffey Jr", "queries": ["Ken Griffey Jr"] }
+    ],
+    "Soccer": [
+      { "player": "Lamine Yamal", "queries": ["Lamine Yamal"] },
+      { "player": "Lionel Messi", "queries": ["Lionel Messi"] },
+      { "player": "Cristiano Ronaldo", "queries": ["Cristiano Ronaldo"] },
+      { "player": "Kylian Mbappe", "queries": ["Kylian Mbappe"] },
+      { "player": "Erling Haaland", "queries": ["Erling Haaland"] },
+      { "player": "Jude Bellingham", "queries": ["Jude Bellingham"] },
+      { "player": "Cole Palmer", "queries": ["Cole Palmer"] }
+    ],
+    "Hockey": [
+      { "player": "Connor McDavid", "queries": ["Connor McDavid"] },
+      { "player": "Connor Bedard", "queries": ["Connor Bedard"] },
+      { "player": "Macklin Celebrini", "queries": ["Macklin Celebrini"] },
+      { "player": "Wayne Gretzky", "queries": ["Wayne Gretzky"] }
+    ]
+  }
+}
