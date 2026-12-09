@@ -657,7 +657,7 @@ function viewCard(M) {
   const lastSale = same.filter(s => s.gk === gk).sort((a, b) => b.t - a.t)[0];
   const body = `<div class="${trendOf(l.y, f.y)}">
     <div class="sec" style="padding:2px 20px 0"><div class="chips" role="group" aria-label="Grade">${grades.map(g => `<button data-gk="${esc(g)}" aria-pressed="${g === gk}" class="${here.includes(g) ? '' : 'dim'}">${esc(g)}</button>`).join('')}</div></div>
-    <div class="hero" style="padding-top:14px"><div class="lbl">${esc(cardName(c))}</div><div class="v" id="cv-v">${money(r.value)}</div><div class="sub" id="cv-s">${changeLine(l.y, f.y, RANGE_TXT[state.cardRange])}</div></div>
+    <div class="hero" style="padding-top:14px"><div class="lbl">${esc(cardName(c))}</div><div class="v" id="cv-v">${money(r.value)}</div><div class="sub" id="cv-s">${changeLine(l.y, f.y, RANGE_TXT[state.cardRange])}</div>${gk.startsWith('BGS') ? `<a class="link" href="#subgrades" onclick="event.preventDefault();document.getElementById('subgrades').scrollIntoView({behavior:'smooth'})" style="display:inline-block;margin-top:6px">${bgsFromSubs(state.subs[subsKey(c)]) ? 'With your subgrades: ' + money((valueItem(M, { ...c, gk, subs: state.subs[subsKey(c)] }) || {}).value) + ' ›' : 'Add BGS subgrades ›'}</a>` : ''}</div>
     ${lineChart('cv', pts, { fmt: money, sub: subMoney(), dots, label: gk + ' value over time' })}
     ${ranges('cardRange', ['3M', '6M', '1Y', 'All'])}
     <div class="sec" style="padding-top:6px;padding-bottom:0"><p class="note">The line is the model's value for ${esc(gk)}; dots are actual ${esc(gk)} sales of this card. Drag across the chart to see any week.</p></div>
@@ -667,6 +667,7 @@ function viewCard(M) {
       <div><span>Range low</span><span>${money(r.lo)}</span></div><div><span>Range high</span><span>${money(r.hi)}</span></div>
       <div><span>${esc(gk)} vs PSA 9</span><span>${mult(grM)}</span></div><div><span>Parallel</span><span>${mult(parM, parM >= 10 ? 0 : 2)}</span></div></div>
       <p class="note">8 in 10 sales should land between the low and the high.</p></div>
+    ${subgradeSec(M, c, gk)}
     ${breakdown(M, c, gk)}
     <div class="sec"><div class="sec-h"><h2>Comps</h2><span class="more">${r.n} used</span></div>
       ${comps.map(compRow).join('')}
@@ -686,6 +687,7 @@ function bindCard(M, root) {
     state.collection = state.collection.filter(x => x.id !== b.dataset.rm); await saveCollection(); toast('Removed from your collection'); render();
   }));
   const add = $('#add-btn'); if (add) add.onclick = () => openAddSheet(M, state.card, state.gk);
+  bindSubgrades(M, state.card, root, (g) => { if (g) state.gk = g; renderLayer(); });
 }
 function openAddSheet(M, c, gk) {
   const v = valuePath(M, { ...c, gk });
@@ -801,6 +803,7 @@ function viewScanPage(M) {
         <div class="btns"><button class="btn trend" id="scan-add">Add to collection</button><button class="btn ghost" data-open-card>Full card page</button></div>` : ''}
         ${s.matches && s.matches.length > 1 ? `<h3>Not this card?</h3><div class="chips">${s.matches.filter(m => cardKey(m) !== cardKey(sel)).map(m => `<button data-alt="${cardData(m, gk)}">${esc(cardName(m))}</button>`).join('')}</div>` : ''}
       </div>
+      ${subgradeSec(M, sel, gk)}
       ${breakdown(M, sel, gk, { comps: 6, more: true })}</div>`;
   }
   const scans = state.scans.filter(c => M.byPlayer.has(c.player));
@@ -846,6 +849,7 @@ function bindScanPage(M, root) {
   };
   q.addEventListener('input', show); if (q.value) show();
   $$('[data-sgk]', root).forEach(b => b.addEventListener('click', () => { state.scan.gk = b.dataset.sgk; rememberScan(state.scan.sel, state.scan.gk); render(); }));
+  if (state.scan && state.scan.sel) bindSubgrades(M, state.scan.sel, root, (g) => { if (g) { state.scan.gk = g; rememberScan(state.scan.sel, g); } render(); });
   $$('[data-alt]', root).forEach(b => b.addEventListener('click', () => { const c = JSON.parse(b.dataset.alt); selectScan(M, c, c.gk); }));
   $$('[data-rescan]', root).forEach(b => b.addEventListener('click', () => { const c = JSON.parse(b.dataset.rescan); state.scan = { matches: [] }; selectScan(M, c, c.gk); }));
   const clr = $('#scan-clear', root); if (clr) clr.onclick = () => { state.scan = null; render(); };
@@ -941,6 +945,66 @@ function viewSources() {
     ${rows.map(r => `<div class="row" style="grid-template-columns:1fr"><span><span class="t">${r[3] ? `<a href="${r[3]}" target="_blank" rel="noopener">${esc(r[0])}</a>` : esc(r[0])}</span><span class="s" style="white-space:normal">${esc(r[1])} ${esc(r[2])}</span></span></div>`).join('')}</div>` };
 }
 
+// ---------- BGS subgrades (centering, corners, edges, surface)
+// Overall grade from subgrades follows Beckett's published logic approximately: average rounded to the half point
+// (a quarter point rounds down), never more than 1 above the lowest subgrade, a 10 needs every subgrade 9.5 or better,
+// and four 10s is a Black Label. Value premiums inside a grade are ASSUMPTIONS until there are enough subgraded sales.
+const SUB_NAMES = ['Centering', 'Corners', 'Edges', 'Surface'];
+const SUB_VALUES = [10, 9.5, 9, 8.5, 8, 7.5, 7, 6.5, 6, 5];
+const BLACK_LABEL = 2.5;  // ASSUMPTION: Black Label (four 10s) vs a regular BGS 10
+const SUB_STEP = 0.08;    // ASSUMPTION: +8% per full point the subgrades sit above the overall grade, net
+state.subs = localGet('slab-subs', {});
+const subsKey = (c) => cardKey(c);
+function bgsFromSubs(subs) {
+  if (!subs || subs.length !== 4 || subs.some(v => !(v > 0))) return null;
+  const avg = subs.reduce((a, v) => a + v, 0) / 4, low = Math.min(...subs);
+  let overall = Math.floor(avg * 2 + 0.25) / 2;
+  overall = Math.min(overall, low + 1);
+  if (overall >= 10 && low < 9.5) overall = 9.5;
+  const black = subs.every(v => v === 10);
+  const names = { 10: black ? 'Black Label Pristine' : 'Pristine', 9.5: 'Gem Mint', 9: 'Mint', 8.5: 'NM-MT+', 8: 'NM-MT' };
+  const net = Math.max(-1, Math.min(1.5, subs.reduce((a, v) => a + (v - overall), 0)));
+  const prem = black ? BLACK_LABEL : Math.exp(SUB_STEP * net);
+  return { overall, black, gk: 'BGS ' + overall, name: names[overall] || '', net, prem, avg, low };
+}
+/** Value of a card+grade, using BGS subgrades when they are entered for a BGS grade. */
+function valueItem(M, it) {
+  const subs = it.gk && it.gk.startsWith('BGS') ? it.subs : null;
+  const b = subs ? bgsFromSubs(subs) : null;
+  const gk = b ? b.gk : it.gk;
+  const r = M.byPlayer.has(it.player) ? M.value({ ...it, gk }) : null;
+  if (!r) return null;
+  const m = b ? b.prem : 1;
+  return { ...r, value: r.value * m, lo: r.lo * m, hi: r.hi * m, seFair: b ? Math.sqrt(r.seFair ** 2 + 0.15 ** 2) : r.seFair, bgs: b, gkUsed: gk, baseValue: r.value };
+}
+const subSelects = (subs, attr) => `<div class="form2" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">${SUB_NAMES.map((n, i) => `<label class="f" style="font-size:12px">${n}<span class="selbox"><select ${attr}="${i}" aria-label="${n} subgrade" style="padding:9px 22px 9px 10px;font-size:15px"><option value="">–</option>${SUB_VALUES.map(v => `<option value="${v}" ${subs && subs[i] === v ? 'selected' : ''}>${v}</option>`).join('')}</select></span></label>`).join('')}</div>`;
+/** Subgrade panel for the card page and the Scan page. */
+function subgradeSec(M, c, gk) {
+  if (!gk || !gk.startsWith('BGS')) return '';
+  const subs = state.subs[subsKey(c)] || [];
+  const b = bgsFromSubs(subs);
+  let out = '';
+  if (b) {
+    const v = valueItem(M, { ...c, gk, subs });
+    out = v ? `<div class="kv" style="grid-template-columns:1fr;margin-top:8px">
+      <div><span>Subgrades work out to</span><span>BGS ${b.overall}${b.name ? ' ' + esc(b.name) : ''}</span></div>
+      <div><span>${esc(b.gk)} value from sales</span><span>${money(v.baseValue)}</span></div>
+      <div><span>${b.black ? 'Black Label premium (assumed)' : 'Subgrade premium (assumed)'}</span><span class="${cls(b.prem - 1)}">${b.black ? mult(b.prem, 1) : pct(b.prem - 1, 0)}</span></div>
+      <div><span><b style="color:var(--ink)">Value with these subgrades</b></span><span>${money(v.value)}</span></div></div>
+      ${b.gk !== gk ? `<p class="note">These subgrades make it a ${esc(b.gk)}, not the ${esc(gk)} selected above. <button class="link" data-subgk="${esc(b.gk)}" style="text-decoration:underline">Switch to ${esc(b.gk)}</button></p>` : ''}` : '';
+  }
+  return `<div class="sec" id="subgrades"><div class="sec-h"><h2>BGS subgrades</h2>${b ? '<button class="more" data-subclear>Clear</button>' : ''}</div>
+    <p class="note" style="margin-top:0">Enter the four subgrades from the label. A 9.5 with three 10s is worth more than a 9.5 with an 8.5 in it, and four 10s is a Black Label.</p>
+    ${subSelects(subs, 'data-sub')}${out}
+    <p class="note">The overall grade follows Beckett's rules approximately. The premiums are assumptions (Black Label ${BLACK_LABEL}× a BGS 10; ${(SUB_STEP * 100).toFixed(0)}% per point the subgrades sit above the overall) until there are enough sales with subgrades to measure them.</p></div>`;
+}
+function bindSubgrades(M, c, root, onGk) {
+  const key = subsKey(c), cur = () => (state.subs[key] || [null, null, null, null]).slice();
+  $$('[data-sub]', root).forEach(s => s.onchange = () => { const a = cur(); a[+s.dataset.sub] = s.value ? +s.value : null; state.subs = { ...state.subs, [key]: a }; localSet('slab-subs', state.subs); onGk(null); });
+  const clr = $('[data-subclear]', root); if (clr) clr.onclick = () => { const o = { ...state.subs }; delete o[key]; state.subs = o; localSet('slab-subs', o); onGk(null); };
+  $$('[data-subgk]', root).forEach(b => b.onclick = () => onGk(b.dataset.subgk));
+}
+
 // ---------- TOOLS: shared helpers
 const phi = (z) => { const t = 1 / (1 + 0.2316419 * Math.abs(z)), d = 0.3989423 * Math.exp(-z * z / 2); const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return z > 0 ? 1 - p : p; };
 const gradeOpts = (M, c, sel) => {
@@ -949,7 +1013,7 @@ const gradeOpts = (M, c, sel) => {
   const all = Object.keys(M.grade).sort((a, b) => (a === 'Raw') - (b === 'Raw') || a.split(' ')[0].localeCompare(b.split(' ')[0]) || E.gradePos(b) - E.gradePos(a));
   return all.map(g => `<option value="${esc(g)}" ${g === sel ? 'selected' : ''}>${esc(g)}${have.has(g) ? '' : ' (no sales)'}</option>`).join('');
 };
-const itemOf = (c, gk) => ({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null, gk });
+const itemOf = (c, gk) => ({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null, gk, subs: gk && gk.startsWith('BGS') && state.subs[cardKey(c)] && state.subs[cardKey(c)].every(v => v) ? state.subs[cardKey(c)] : (c.subs || null) });
 function liquidity(M, it) { const from = M.T - 13; return M.sales.filter(s => s.player === it.player && s.year === it.year && s.set === it.set && s.parallel === it.parallel && s.week > from).length / 3; }
 function playerMove(M, player, weeks) { const d = M.d.get(player); return d ? Math.exp(d[M.T] - d[Math.max(0, M.T - weeks)]) - 1 : NaN; }
 
@@ -976,7 +1040,7 @@ function pickCard(M, title, onPick) {
 state.trade = localGet('slab-trade', null) || { give: [], get: [], cashGive: 0, cashGet: 0 };
 const saveTrade = () => localSet('slab-trade', state.trade);
 function tradeSide(M, items, cash) {
-  const rows = items.map((it, i) => { const r = M.byPlayer.has(it.player) ? M.value(it) : null; return { it, i, r, v: r ? r.value * (it.qty || 1) : 0, liq: r ? liquidity(M, it) : 0 }; });
+  const rows = items.map((it, i) => { const r = valueItem(M, it); return { it, i, r, v: r ? r.value * (it.qty || 1) : 0, liq: r ? liquidity(M, it) : 0 }; });
   const v = rows.reduce((a, x) => a + x.v, 0) + (+cash || 0);
   const varr = rows.reduce((a, x) => a + (x.r ? (x.v * x.r.seFair) ** 2 : 0), 0);
   const cardsV = rows.reduce((a, x) => a + x.v, 0);
@@ -997,7 +1061,8 @@ function viewTrade(M) {
       <button class="ib" style="width:32px;height:32px" data-rm="${key}|${x.i}" aria-label="Remove">✕</button>
       <span class="adj" style="align-items:center"><span class="selwrap"><select data-gk="${key}|${x.i}" aria-label="Grade">${gradeOpts(M, x.it, x.it.gk)}</select></span>
       <span class="selwrap"><select data-qty="${key}|${x.i}" aria-label="Quantity">${[1, 2, 3, 4, 5, 10].map(q => `<option value="${q}" ${q === (x.it.qty || 1) ? 'selected' : ''}>× ${q}</option>`).join('')}</select></span>
-      <span>${x.liq ? x.liq.toFixed(1) + ' sales/mo' : 'thin market'}</span></span></div>`).join('')}
+      <span>${x.liq ? x.liq.toFixed(1) + ' sales/mo' : 'thin market'}</span>
+      ${x.it.gk && x.it.gk.startsWith('BGS') ? `<button class="link" data-subs="${key}|${x.i}" style="text-decoration:underline">${x.r && x.r.bgs ? 'Subs ' + x.it.subs.join('/') + (x.r.bgs.black ? ' · Black Label' : x.r.bgs.gk !== x.it.gk ? ' → ' + x.r.bgs.gk : '') : 'Add subgrades'}</button>` : ''}</span></div>`).join('')}
     <div class="btns" style="margin-top:10px"><button class="btn ghost" style="flex:none;white-space:nowrap" data-add="${key}">＋ Add card</button><label class="search" style="height:48px;border-radius:999px;min-width:0"><span class="muted">$</span><input type="number" inputmode="decimal" min="0" step="1" placeholder="Cash" value="${S.cash || ''}" data-cash="${cashKey}" aria-label="Cash ${label.toLowerCase()}"></label></div></div>`;
   const share = A.v + B.v ? B.v / (A.v + B.v) : 0.5;
   return { title: 'Trade analyzer', body: `<div class="${trend}"><div class="hero" style="padding-top:4px"><div class="lbl">Value check, today's prices</div>
@@ -1018,6 +1083,15 @@ function bindTrade(M, root) {
   $$('[data-add]', root).forEach(b => b.onclick = () => pickCard(M, b.dataset.add === 'give' ? 'Add to what you give' : 'Add to what you get', (it) => { list(b.dataset.add).push({ ...it, qty: 1 }); done(); }));
   $$('[data-rm]', root).forEach(b => b.onclick = () => { const [k, i] = b.dataset.rm.split('|'); list(k).splice(+i, 1); done(); });
   $$('[data-gk]', root).forEach(s => s.onchange = () => { const [k, i] = s.dataset.gk.split('|'); list(k)[+i].gk = s.value; done(); });
+  $$('[data-subs]', root).forEach(b => b.onclick = () => {
+    const [k, i] = b.dataset.subs.split('|'), it = list(k)[+i];
+    openSheet(`<div class="grab"></div><h2>BGS subgrades</h2><p class="note" style="margin-top:0">${esc(it.player)} · ${esc(cardName(it))}</p>${subSelects(it.subs, 'data-tsub')}
+      <div class="btns"><button class="btn ghost" id="ts-clear">Clear</button><button class="btn" id="ts-save">Use these</button></div>
+      <p class="note">Overall grade follows Beckett's rules approximately; the Black Label and subgrade premiums are assumptions.</p>`, () => {
+      $('#ts-save').onclick = () => { const a = $$('[data-tsub]', $('#sheet')).map(x => x.value ? +x.value : null); it.subs = a.every(v => v) ? a : null; closeSheet(); done(); };
+      $('#ts-clear').onclick = () => { it.subs = null; closeSheet(); done(); };
+    });
+  });
   $$('[data-qty]', root).forEach(s => s.onchange = () => { const [k, i] = s.dataset.qty.split('|'); list(k)[+i].qty = +s.value; done(); });
   $$('[data-cash]', root).forEach(inp => inp.onchange = () => { T[inp.dataset.cash] = Math.max(0, parseFloat(inp.value) || 0); done(); });
   const sw = $('#tr-swap', root); if (sw) sw.onclick = () => { [T.give, T.get] = [T.get, T.give]; [T.cashGive, T.cashGet] = [T.cashGet, T.cashGive]; done(); };
@@ -1076,7 +1150,7 @@ function viewProfit(M) {
     if (first) { P.item = itemOf(first, first.gk); P.cost = first.cost || null; }
   }
   if (!P.item) return { title: 'Profit scenarios', body: `<div class="empty" style="padding-top:48px"><h2 style="margin:0">Pick a card to project</h2><p class="note" style="max-width:300px">Set what you paid, then move the levers for what the player does next.</p><button class="btn" id="pf-pick">Choose a card</button></div>` };
-  const r = M.value(P.item), v0 = r ? r.value : NaN;
+  const r = valueItem(M, P.item), v0 = r ? r.value : NaN;
   const st = playerStats(M, P.item.player, indexesFor(M, 'adjusted', 'price'));
   const out = projectProfit(M, P, st, v0);
   const path = valuePath(M, P.item), hist = path ? path.ys.slice(-27) : [];
