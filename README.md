@@ -2,6 +2,11 @@
 
 Sports card values built from data: grade multiples (Raw, PSA 6–10 vs PSA 9), parallel multiples (/199 … /1 vs Base), and a comp-based valuation that translates every sale of a player into the card you're pricing. Every estimate shows its comps and how each method is blended.
 
+## Tools (right-side menu, three lines in the header)
+- **Trade analyzer**: put cards (any grade, quantity) and cash on both sides; values each card with the comp model and says who wins on value today, with the chance of coming out ahead, plus player trend and liquidity per side.
+- **Profit scenarios**: pick a card and what you paid, then move levers (player performance in units of that player's own price swings, sport market move through the player's beta, award, injury, grade premium, hold time, fees). Shows profit, ROI, annualised return, 80% range and chance of profit.
+- **Player & sport indexes**: one index per player and per sport (Soccer, Basketball, Football, Baseball, Hockey), weighted by price, volume or equally, built either from all versions of a player's cards (grade/parallel adjusted, so 1/1s count) or only from repeat sales of the identical card. Player view splits base vs numbered vs /10-and-under incl. 1/1.
+
 ## How it runs
 - `site/` is the whole website (static). `engine.js` holds the model; `index.html` the app.
 - GitHub Pages serves it (`.github/workflows/pages.yml`).
