@@ -7,6 +7,13 @@ Sports card values built from data: grade multiples (Raw, PSA 6–10 vs PSA 9), 
 - **Profit scenarios**: pick a card and what you paid, then move levers (player performance in units of that player's own price swings, sport market move through the player's beta, award, injury, grade premium, hold time, fees). Shows profit, ROI, annualised return, 80% range and chance of profit.
 - **Player & sport indexes**: one index per player and per sport (Soccer, Basketball, Football, Baseball, Hockey), weighted by price, volume or equally, built either from all versions of a player's cards (grade/parallel adjusted, so 1/1s count) or only from repeat sales of the identical card. Player view splits base vs numbered vs /10-and-under incl. 1/1.
 
+## Investor tools
+- **Watchlist & price alerts** (star on any card, star in the header): alert when the value goes above or below a price, when a copy sells a set percent under value, or on every new sale. Checked whenever the app opens and new sales load; optional device notifications. Saved with the collection (account or this device).
+- **Grading ROI** (`#grading`): raw value vs the expected net value after grading at PSA, BGS, SGC or CGC, using this card's own grade values, editable grade odds (condition presets are guesses until population data is connected), grading fee, shipping and selling fees. Shows chance grading beats raw, the break-even gem rate, and the best raw cards to grade in the data.
+- **Risk & liquidity** (card page): liquidity score from sales per week, typical wait to sell, 1-year return vs market, yearly swing, worst drop, beta, how far single sales scatter around value, and a compare toggle on the chart (player index or market index).
+- **Portfolio** (Collection): risk panel (return vs market, swing, beta, worst drop, bad-month loss, value-weighted liquidity, share in thin cards, concentration), realized gains from recorded sales, and CSV export.
+- All of these use sold prices only. eBay asks are never used (eBay API License §9.5).
+
 ## How it runs
 - `site/` is the whole website (static). `engine.js` holds the model; `index.html` the app.
 - GitHub Pages serves it (`.github/workflows/pages.yml`).
