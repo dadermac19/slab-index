@@ -12,7 +12,7 @@ Sports card values built from data: grade multiples (Raw, PSA 6–10 vs PSA 9), 
 - GitHub Pages serves it (`.github/workflows/pages.yml`).
 - A nightly Action (`.github/workflows/nightly.yml`) pulls eBay sold listings for the searches in `config/watchlist.json` and saves them to `site/data/pulled-sales.json`. It does nothing until the repo has `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` secrets and eBay has approved the app for the Marketplace Insights API.
 - You can also paste sold listings on the site's Import page. On Pages those are kept in your browser.
-- `sample-sales.json` is a simulated market of fictional players, used only for the demo mode.
+- The site runs on real sales only (no simulated players). `site/indexes.json` lists each sport index's players; the nightly pull searches all of them.
 
 ## Adding API keys
 Repo Settings → Secrets and variables → Actions → New repository secret. Never commit keys.

@@ -9,6 +9,12 @@ const CATEGORY = '261328'; // Sports Trading Card Singles
 if (!ID || !SECRET) { console.log('No eBay keys set; skipping pull.'); process.exit(0); }
 
 const watch = JSON.parse(await readFile('config/watchlist.json', 'utf8'));
+// Every index constituent (site/indexes.json) is searched too, by player name, across all their cards.
+try {
+  const ix = JSON.parse(await readFile('site/indexes.json', 'utf8'));
+  for (const [sport, list] of Object.entries(ix.sports || {})) for (const c of list) for (const q of c.queries || [c.player])
+    if (!watch.searches.some(w => w.query.toLowerCase() === q.toLowerCase())) watch.searches.push({ player: c.player, sport, query: q, maxResults: 1000, mustContain: c.player.split(' ').slice(-1)[0] });
+} catch (e) { console.log('::warning::Could not read site/indexes.json: ' + e.message); }
 let store = { updatedAt: '', sales: [] };
 try { store = JSON.parse(await readFile(OUT, 'utf8')); } catch {}
 const seen = new Set(store.sales.map(s => s.itemId + '|' + s.date));
@@ -37,8 +43,9 @@ for (const w of watch.searches) {
       const date = (it.lastSoldDate || '').slice(0, 10);
       const key = it.itemId + '|' + date;
       if (!price || !date || seen.has(key) || (it.lastSoldPrice?.currency && it.lastSoldPrice.currency !== 'USD')) continue;
+      if (w.mustContain && !String(it.title || '').toLowerCase().includes(w.mustContain.toLowerCase())) continue;
       seen.add(key); added++;
-      store.sales.push({ itemId: it.itemId, date, price, title: it.title, player: w.player, url: it.itemWebUrl || '', source: 'eBay' });
+      store.sales.push({ itemId: it.itemId, date, price, title: it.title, player: w.player, sport: w.sport || '', url: it.itemWebUrl || '', source: 'eBay' });
     }
     if (items.length < 50) break;
     await new Promise(r => setTimeout(r, 300));

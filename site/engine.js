@@ -440,13 +440,6 @@
 
 
   // ---------- sports: which sport a player plays
-  // Fictional players of the simulated sample market, split across four sports (simulated, like their sales).
-  const SAMPLE_SPORT = {
-    'Luca Bramante': 'Soccer', 'Rafael Imbert': 'Soccer', 'Emeka Nwosu': 'Soccer', 'Silas Mercado': 'Soccer', 'Kai Ostrander': 'Soccer', 'Ruben Castellano': 'Soccer', 'Felix Draven': 'Soccer',
-    'Nico Pavlenko': 'Basketball', 'Malik Dunmore': 'Basketball', 'Devin Okafor': 'Basketball', 'Zion Abernathy': 'Basketball', 'Jalen Ashby': 'Basketball', 'Isaiah Quarles': 'Basketball', 'Andre Whitlow': 'Basketball', 'Darius Holcomb': 'Basketball',
-    'Dorian Kase': 'Football', 'Theo Garrity': 'Football', 'Marcus Vell': 'Football', 'Elijah Stroud': 'Football', 'Corey Mandel': 'Football', 'Trey Faulkner': 'Football', 'Cameron Ivey': 'Football', 'Jordan Cleave': 'Football',
-    'Adrian Moss': 'Baseball', 'Grant Halvorsen': 'Baseball', 'Tobias Rennick': 'Baseball', 'Owen Takahara': 'Baseball', 'Wes Pruitt': 'Baseball', 'Bennett Rook': 'Baseball', 'Xavier Lund': 'Baseball',
-  };
   // A starter list of real players whose cards trade the most. Anyone else is guessed from the set name, or set by hand.
   const KNOWN_SPORT = {
     Soccer: ['Lamine Yamal', 'Kylian Mbappe', 'Erling Haaland', 'Jude Bellingham', 'Lionel Messi', 'Cristiano Ronaldo', 'Vinicius Junior', 'Bukayo Saka', 'Pedri', 'Gavi', 'Jamal Musiala', 'Florian Wirtz', 'Cole Palmer', 'Endrick', 'Mohamed Salah', 'Kevin De Bruyne', 'Christian Pulisic', 'Phil Foden', 'Alejandro Garnacho', 'Pau Cubarsi', 'Arda Guler', 'Kobbie Mainoo', 'Warren Zaire-Emery', 'Rodrygo', 'Harry Kane', 'Neymar', 'Pele', 'Diego Maradona'],
@@ -464,7 +457,6 @@
   /** Best guess at a player's sport: hand override, sample list, known players, then set names / titles. */
   function sportOf(player, hints = [], overrides = {}) {
     if (overrides[player]) return overrides[player];
-    if (SAMPLE_SPORT[player]) return SAMPLE_SPORT[player];
     const k = KNOWN.get(fold(player)); if (k) return k;
     const votes = new Map();
     for (const h of hints) for (const [re, sp] of SET_SPORT) if (re.test(h || '')) votes.set(sp, (votes.get(sp) || 0) + 1);
@@ -519,6 +511,17 @@
    * weight 'price': each sale weighted by its price (expensive sales move it more); 'volume': each sale counts once;
    *   'equal': each card counts once in total, however often it sells.
    */
+  // Card eligibility (Card Ladder's rule): 2+ sales in the last 52 weeks and 1+ in the last 26, as of the week
+  // being indexed. Applied as of the latest week, so a card that stops trading drops out instead of going stale.
+  function eligibleSales(M, sales) {
+    const by = new Map(); for (const s of sales) { const k = s.card + '#' + s.gk; if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
+    const out = [];
+    for (const ss of by.values()) {
+      const yr = ss.filter(s => s.week > M.T - 52).length, recent = ss.some(s => s.week > M.T - 26);
+      if (yr >= 2 && recent) out.push(...ss);
+    }
+    return out.length >= 3 ? out : sales;
+  }
   function salesIndex(M, sales, { method = 'adjusted', weight = 'price' } = {}) {
     const perCard = new Map(); for (const s of sales) { const k = s.card + '#' + s.gk; perCard.set(k, (perCard.get(k) || 0) + 1); }
     const wOf = (s) => weight === 'price' ? s.price : weight === 'equal' ? 1 / perCard.get(s.card + '#' + s.gk) : 1;
@@ -540,6 +543,7 @@
   }
   /** Chain-link players into one index: each week's move is the weighted average of the players' moves,
    *  weights from trailing 13-week dollar volume ('price'), sale count ('volume') or 1 each ('equal'). */
+  const MIN_PLAYER_SALES = 5;
   function chainIndex(M, parts, weight) {
     const T = M.T, out = new Array(T + 1).fill(0), wts = [];
     for (let w = 1; w <= T; w++) {
@@ -547,7 +551,9 @@
       for (const p of parts) {
         if (w <= p.idx.first) continue;
         let a = 0; for (const s of p.sales) if (s.week <= w && s.week > w - 13) a += weight === 'price' ? s.price : 1;
-        const om = weight === 'equal' ? (p.sales.some(s => s.week <= w && s.week > w - 26) ? 1 : 0) : a;
+        let n13 = 0; for (const s of p.sales) if (s.week <= w && s.week > w - 13) n13++;
+        if (n13 < MIN_PLAYER_SALES) continue; // player eligibility: 5+ sales in the trailing 13 weeks
+        const om = weight === 'equal' ? 1 : a;
         if (!om) continue;
         num += om * (p.idx.level[w] - p.idx.level[w - 1]); den += om; row.push([p.name, om]);
       }
@@ -560,7 +566,8 @@
     for (const s of M.sales) { if (!hints.has(s.player)) hints.set(s.player, new Set()); const h = hints.get(s.player); if (h.size < 12) h.add(s.set + ' ' + (s.title || '')); }
     const players = M.players.map(name => {
       const sales = M.byPlayer.get(name);
-      return { name, sport: sportOf(name, [...hints.get(name)], overrides), sales, idx: salesIndex(M, sales, { method, weight }) };
+      const pool = method === 'repeat' ? sales : eligibleSales(M, sales);
+      return { name, sport: sportOf(name, [...hints.get(name)], overrides), sales, idx: salesIndex(M, pool, { method, weight }) };
     }).filter(p => p.idx);
     const sports = SPORTS.map(sp => {
       const parts = players.filter(p => p.sport === sp);

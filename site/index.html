@@ -256,7 +256,7 @@ const cardData = (c, gk) => esc(JSON.stringify({ player: c.player, year: c.year,
 const TABS = ['home', 'scan', 'collection', 'market', 'grades'];
 const LAYERS = ['card', 'search', 'import', 'sources', 'about', 'trade', 'profit', 'pindex'];
 const state = {
-  mode: 'sample', userPickedMode: false, sample: null, imports: [], pulled: [], pulledAt: '', model: { sample: null, real: null },
+  mode: 'real', userPickedMode: true, sample: [], constituents: null, imports: [], pulled: [], pulledAt: '', model: { sample: null, real: null },
   tab: 0, card: null, gk: null, showAllComps: false, setSel: null, preview: null, previewForm: null, db: null, dbNote: '',
   collection: [], collRef: null, collNote: '', homeRange: '3M', cardRange: '1Y', salesRange: '1M', cmp: 'PSA 10|PSA 9', cmpRange: '1Y',
   collSort: 'value', recent: [], scans: [], scanQ: '', scan: null, certs: {}, certQuery: '',
@@ -270,10 +270,19 @@ state.scans = (localGet('slab-scans', []) || []).slice(0, 8);
 const ROW_KEYS = ['date', 'price', 'title', 'player', 'year', 'set', 'parallel', 'run', 'grader', 'grade', 'url', 'source'];
 const packRow = (r) => ROW_KEYS.map(k => r[k] ?? null);
 const unpackRow = (a) => Object.fromEntries(ROW_KEYS.map((k, i) => [k, a[i]]));
-async function loadSample() {
-  const raw = await (await fetch('sample-sales.json')).json();
-  state.sample = raw.map(r => ({ date: r[0], price: r[1], player: r[2], year: r[3], set: r[4], parallel: r[5], run: r[6], grader: r[7], grade: r[8], title: '', source: 'Simulated' }));
+// Index constituents (indexes.json): the players each sport index is built from, and their sports.
+async function loadConstituents() { try { const r = await fetch('indexes.json', { cache: 'no-store' }); if (r.ok) state.constituents = await r.json(); } catch {} }
+const constSports = () => { const o = {}; const c = state.constituents; if (c && c.sports) for (const [sp, list] of Object.entries(c.sports)) for (const x of list) o[x.player] = sp; return o; };
+function lineupHtml(M) {
+  const c = state.constituents; if (!c || !c.sports) return '';
+  const n = (p) => M && M.byPlayer.has(p) ? M.byPlayer.get(p).length : 0;
+  return Object.entries(c.sports).map(([sp, list]) => {
+    const live = list.filter(x => n(x.player) >= 10).length;
+    return `<div class="sec"><div class="sec-h"><h2>${esc(sp)}</h2><span class="more">${live ? `${live} of ${list.length} live` : 'Waiting for sales'}</span></div>
+    ${list.map(x => { const k = n(x.player); return `<div class="row"><span><span class="t">${esc(x.player)}</span><span class="s">${k ? k.toLocaleString('en-US') + ' sale' + (k === 1 ? '' : 's') : 'No sales yet'}</span></span><span class="r ${k >= 10 ? 'up' : 'muted'}" style="font-weight:500;font-size:13px">${k >= 10 ? 'Index live' : 'Collecting'}</span></div>`; }).join('')}</div>`;
+  }).join('');
 }
+const feedLine = () => state.pulledAt ? `eBay feed: last pull ${fmtDate(state.pulledAt)}, ${state.pulled.length.toLocaleString('en-US')} sales.` : 'eBay feed: not connected yet. It starts once the eBay keys work, then runs every night.';
 async function loadCerts() { try { const res = await fetch('data/certs.json', { cache: 'no-store' }); if (res.ok) state.certs = (await res.json()).certs || {}; } catch {} }
 async function loadPulled() {
   try {
@@ -488,7 +497,7 @@ function viewHome(M) {
   ${movers.length ? `<div class="sec"><div class="sec-h"><h2>Movers</h2><span class="more">4 weeks</span></div><div class="hs">${movers.map(m => `<button class="tile" data-player="${esc(m.p)}"><span class="k">${esc(m.p)}</span><span class="k2">${m.n} sales</span><span class="v ${cls(m.ch)}">${pct(m.ch, 1)}</span></button>`).join('')}</div></div>` : ''}
   ${spreads.length ? `<div class="sec"><div class="sec-h"><h2>Grade spreads</h2><button class="more" data-goto="4">All indexes</button></div><div class="hs">${spreads.map(x => `<button class="tile" data-cmp="${esc(x.a + '|' + x.b)}"><span class="k">${esc(x.a)}</span><span class="k2">vs ${esc(x.b)}</span><span class="v">${mult(x.r)}</span><span class="c ${cls(x.ch)}">${pct(x.ch, 1)} 3M</span></button>`).join('')}</div></div>` : ''}
   ${deals.length ? `<div class="sec"><div class="sec-h"><h2>Sold under value</h2></div>${deals.map(x => saleRow(x.s, `<span class="up">${pct(x.s.price / x.v.value - 1, 0)}</span> vs ${money(x.v.value)}`)).join('')}<p class="note">Recent sales well below the model's value. Condition can explain some of the gap.</p></div>` : ''}
-  <div class="sec"><p class="note" style="margin:0">${state.mode === 'sample' ? 'You are looking at a sample market of made-up players, built to show how the app works.' : `Running on ${realCount().toLocaleString('en-US')} real sales.`} <a class="link" href="#import">Import sales</a> · <a class="link" href="#sources">Data sources</a></p></div>`;
+  <div class="sec"><p class="note" style="margin:0">${state.mode === 'sample' ? '' : `Running on ${realCount().toLocaleString('en-US')} real sales.`} <a class="link" href="#import">Import sales</a> · <a class="link" href="#sources">Data sources</a></p></div>`;
 }
 function bindHome(M, root) {
   $$('[data-push]', root).forEach(a => a.addEventListener('click', () => { pushedLayer = true; }));
@@ -625,7 +634,8 @@ function viewAbout() {
     ${p('Two ways to compare a sale. <b>All versions</b> strips out grade, parallel and set with the multiples above, so a 1/1, a /99 and a base PSA 9 of the same player all count toward one number. <b>Same card, past sales</b> only uses pairs of sales of the identical card and grade, so every data point is that exact slab then vs now (a repeat-sales index, the method behind Case-Shiller home prices).')}
     ${p('Three ways to weight. <b>Price</b>: each sale counts in proportion to its price, so the expensive end moves the index most, like a market-cap index. <b>Volume</b>: each sale counts once, so whatever trades most pushes it. <b>Equal</b>: each card counts once however often it sells, and each active player counts once in a sport index.')}
     ${p('The weekly line is fitted with a smoothness penalty, so one odd sale does not spike it and quiet weeks carry the last level forward. In a sport index each week\'s move is the weighted average of its players\' moves, with weights from the last 13 weeks (dollar volume, sale count or one each).')}
-    ${kv([['Start value', '1,000'], ['Smoothing', 'Random-walk penalty (λ = 40 per average sale)'], ['Sport weights', 'Trailing 13 weeks'], ['Tiers', 'Base · /25 and up · /11–/24 · /10 and under incl. 1/1']])}`)}
+    ${p('How this compares with others. Card Ladder\'s player index averages each card\'s last sale price, every card counting equally, and adjusts a divisor when a new card enters so the index does not jump. That goes stale when a card has not sold in months, and it ignores how much more a 1/1 trades for. Alt prices cards from comps adjusted by grade ratios and by how the player index moved since each comp. Slab Index combines the two: every sale is translated by measured grade and parallel multiples, eligibility follows Card Ladder\'s rule, and the sport indexes chain-link like a stock index so a new player entering never makes it jump.')}
+    ${kv([['Start value', '1,000'], ['Smoothing', 'Random-walk penalty (λ = 40 per average sale)'], ['Card eligibility', '2+ sales in 12 months, 1+ in the last 6'], ['Player in a sport index', '5+ sales in the trailing 13 weeks'], ['Sport weights', 'Trailing 13 weeks'], ['Lineup', 'Hand-picked per sport, reviewed quarterly'], ['Tiers', 'Base · /25 and up · /11–/24 · /10 and under incl. 1/1']])}`)}
   ${sec('parallel', 'Parallel multiples', `${p('Within each set we compare the same player\'s parallels sold in the same month, so a Gold /10 is priced against that player\'s Base. Sets with few sales lean on a curve fitted across all sets: rarer print runs sell for more, by a measured amount per halving of the run.')}
     ${kv([['Blend', 'Set\'s own sales ÷ (sales + 25), rest from the curve'], ['Reference', 'Base = 1.00×']])}`)}
   ${sec('value', 'Card values', p('A card\'s value is the base card in PSA 9, times its parallel multiple, times its grade multiple. Every comparable sale is converted into the exact card and grade first, then blended, giving the most weight to the closest and most consistent comps. Scan a card, or open any card, to see the full breakdown.'))}
@@ -1215,14 +1225,14 @@ state.sportOverrides = localGet('slab-sports', {});
 const IX_CACHE = new WeakMap();
 function indexesFor(M, method, weight) {
   if (!IX_CACHE.has(M)) IX_CACHE.set(M, new Map());
-  const c = IX_CACHE.get(M), k = method + '|' + weight + '|' + JSON.stringify(state.sportOverrides);
-  if (!c.has(k)) c.set(k, E.buildIndexes(M, { method, weight, overrides: state.sportOverrides }));
+  const ov = { ...constSports(), ...state.sportOverrides }, c = IX_CACHE.get(M), k = method + '|' + weight + '|' + JSON.stringify(ov);
+  if (!c.has(k)) c.set(k, E.buildIndexes(M, { method, weight, overrides: ov }));
   return c.get(k);
 }
 const lvl = (L, w) => 1000 * Math.exp(L[w]);
 function viewPIndex(M) {
-  const S = state.ix, X = indexesFor(M, S.method, S.weight);
-  if (!X.players.length) return { title: 'Player & sport indexes', body: '<div class="empty">Not enough sales yet.</div>' };
+  const S = state.ix, X = M ? indexesFor(M, S.method, S.weight) : { players: [] };
+  if (!X.players.length) return { title: 'Player & sport indexes', body: `<div class="hero" style="padding-top:4px"><div class="v" style="font-size:28px">Waiting for real sales</div><p class="note" style="font-size:14px">${esc(feedLine())} Each player index goes live at 10 sales, and each sport index moves once its players have 5+ sales in 13 weeks.</p></div>${lineupHtml(M)}` };
   if (!S.sport || !X.sports.find(s => s.name === S.sport)) S.sport = (X.sports.find(s => s.name === 'Soccer') || X.sports[0]).name;
   if (!S.player || !X.players.find(p => p.name === S.player)) S.player = [...X.players].sort((a, b) => b.sales.length - a.sales.length)[0].name;
   const from = Math.max(0, M.T - RANGE_W[state.ixRange]);
@@ -1268,7 +1278,8 @@ function viewPIndex(M) {
       ${cons.map(x => `<button class="row sp" data-ixp="${esc(x.p.name)}"><span><span class="t">${esc(x.p.name)}</span><span class="s">${(x.w * 100).toFixed(1)}% weight · ${x.p.sales.filter(s => s.week > M.T - 13).length} sales in 3 months</span></span>${spark(x.tail)}${pill(pct(x.ch, 1), x.ch)}</button>`).join('')}
       <p class="note">Each week the sport index moves by the weighted average of its players' index moves. Weights come from the last 13 weeks: dollar volume for Price, sale count for Volume, one each for Equal. Players are sorted into sports by name and set; fix any on the player view.</p></div>`;
   }
-  body += `<div class="sec"><p class="note" style="margin:0">${state.mode === 'sample' ? '<b>Sample market:</b> simulated sales for made-up players, assigned to sports for the demo.' : `Built from ${realCount().toLocaleString('en-US')} real sales.`} <a href="#about" data-about="pindex">How these indexes work</a></p></div>`;
+  body += `<div class="sec"><div class="sec-h"><h2>Index lineup</h2></div><p class="note" style="margin-top:0">Hand-picked like Card Ladder's CL50, reviewed quarterly. Players outside it still get a player index from their sales.</p></div>${lineupHtml(M)}
+  <div class="sec"><p class="note" style="margin:0">Built from ${realCount().toLocaleString('en-US')} real sales. ${esc(feedLine())} <a href="#about" data-about="pindex">How these indexes work</a></p></div>`;
   return { title: 'Player & sport indexes', body };
 }
 function bindPIndex(M, root) {
@@ -1290,7 +1301,7 @@ function openDrawer() {
       <a href="#pindex"><span>Player &amp; sport indexes<span class="s" style="display:block">Price-, volume- or equal-weighted</span></span>›</a>
     </nav>
     <div class="dh" style="margin-top:22px"><b>Data</b></div>
-    <div class="seg" role="group" aria-label="Data source"><button data-mode="real" aria-pressed="${state.mode === 'real'}">Real${realCount() ? ' · ' + realCount().toLocaleString('en-US') : ''}</button><button data-mode="sample" aria-pressed="${state.mode === 'sample'}">Sample</button></div>
+    <p class="note" style="margin-top:0">${realCount().toLocaleString('en-US')} real sales. ${esc(feedLine())}</p>
     <nav class="menu"><a href="#import"><span>Import sales</span>›</a><a href="#sources"><span>Data sources</span>›</a><a href="#about"><span>How the indexes work</span>›</a></nav>`;
   d.classList.add('open'); d.setAttribute('aria-hidden', 'false'); $('#scrim').classList.add('open');
   $('#dr-x').onclick = closeDrawer;
@@ -1314,8 +1325,9 @@ function renderLayer() {
   const r = route(), layer = $('#layer');
   if (!LAYERS.includes(r)) { layer.classList.remove('open'); layer.setAttribute('aria-hidden', 'true'); return; }
   const M = ['import', 'sources', 'about'].includes(r) ? null : model();
-  if (!M && !['import', 'sources', 'about'].includes(r)) return;
-  const V = { card: [viewCard, bindCard], search: [viewSearch, bindSearch], import: [viewImport, bindImport], sources: [viewSources, () => {}], about: [viewAbout, () => {}], trade: [viewTrade, bindTrade], profit: [viewProfit, bindProfit], pindex: [viewPIndex, bindPIndex] }[r];
+  const NODATA = [() => ({ title: { trade: 'Trade analyzer', profit: 'Profit scenarios', card: 'Card', search: 'Search' }[r] || '', body: `<div class="empty" style="padding-top:56px"><h2 style="margin:0">No sales yet</h2><p class="note" style="max-width:300px">This needs real sales to price cards. ${esc(feedLine())} You can paste sold listings in the meantime.</p><a class="btn" href="#import">Import sales</a></div>` }), () => {}];
+  const V = !M && !['import', 'sources', 'about', 'pindex'].includes(r) ? NODATA : { card: [viewCard, bindCard], search: [viewSearch, bindSearch], import: [viewImport, bindImport], sources: [viewSources, () => {}], about: [viewAbout, () => {}], trade: [viewTrade, bindTrade], profit: [viewProfit, bindProfit], pindex: [viewPIndex, bindPIndex] }[r];
+  if (!V) return;
   const keep = $('#lbody').scrollTop, same = layer.dataset.r === r && layer.dataset.k === (r === 'card' ? cardKey(state.card || {}) : r);
   const o = V[0](M);
   $('#lbar').innerHTML = o.bar || `<button class="ib" data-back aria-label="Back">${ICON_BACK}</button><h1>${esc(o.title || '')}</h1><span class="sp"></span>`;
@@ -1333,10 +1345,8 @@ let toastT; function toast(t) { const el = $('#toast'); el.textContent = t; el.c
 const realCount = () => state.imports.reduce((a, b) => a + (b.rows || []).length, 0) + state.pulled.length;
 function openMenu() {
   openSheet(`<div class="grab"></div><h2>Data</h2>
-    <div class="seg" role="group" aria-label="Data source"><button data-mode="real" aria-pressed="${state.mode === 'real'}">Real sales${realCount() ? ' · ' + realCount().toLocaleString('en-US') : ''}</button><button data-mode="sample" aria-pressed="${state.mode === 'sample'}">Sample market</button></div>
-    <p class="note">${state.mode === 'sample' ? 'The sample market is simulated sales for made-up players, so you can see how everything works.' : 'Every screen runs on sales you imported or the nightly pull.'}</p>
+    <p class="note">${realCount() ? `Every screen runs on ${realCount().toLocaleString('en-US')} real sales.` : 'No real sales yet.'} ${esc(feedLine())}</p>
     <div class="menu"><a href="#import"><span>Import sales<span class="s" style="display:block">Paste sold listings or upload a CSV</span></span>›</a><a href="#sources"><span>Data sources<span class="s" style="display:block">Where prices come from, and the rules</span></span>›</a></div>`, () => {
-    $$('[data-mode]', $('#sheet')).forEach(b => b.onclick = () => { state.mode = b.dataset.mode; state.userPickedMode = true; closeSheet(); render(); });
     $$('.menu a', $('#sheet')).forEach(a => a.addEventListener('click', () => { pushedLayer = true; closeSheet(); }));
   });
 }
@@ -1367,13 +1377,16 @@ window.addEventListener('resize', () => { pager.scrollLeft = state.tab * pw(); }
 const PANELS = [['home', viewHome, bindHome], ['scan', viewScanPage, bindScanPage], ['collection', viewCollection, bindCollection], ['market', viewMarket, bindMarket], ['grades', viewGrades, bindGrades]];
 function render() {
   const tag = $('#tag');
-  tag.className = 'tag' + (state.mode === 'real' ? ' real' : ''); tag.innerHTML = `<i></i>${state.mode === 'real' ? 'Real' : 'Sample'}`;
-  if (state.mode === 'sample' && !state.sample) return;
+  const nReal = realCount();
+  tag.className = 'tag' + (nReal ? ' real' : ''); tag.innerHTML = `<i></i>${nReal ? 'Live' : 'No data yet'}`;
   const M = model();
   for (const k in CHARTS) delete CHARTS[k];
   if (!M) {
-    $('#p-home').innerHTML = `<div class="empty" style="padding-top:56px"><h2 style="margin:0">No real sales yet</h2><p class="note" style="max-width:300px;margin:0 auto">Paste sold listings from 130point or eBay and every screen runs on them. The nightly eBay pull fills this in once its keys are connected.</p><div class="btns" style="width:100%;max-width:320px"><a class="btn" href="#import">Import sales</a><button class="btn ghost" id="to-sample">Sample market</button></div></div>`;
-    $('#to-sample').onclick = () => { state.mode = 'sample'; state.userPickedMode = true; render(); };
+    $('#p-home').innerHTML = `<div class="hero" style="padding-top:20px"><div class="lbl">Slab Index runs on real sales only</div><div class="v" style="font-size:30px">Collecting sales</div>
+      <p class="note" style="font-size:14px">${esc(feedLine())} Until then you can paste sold listings from 130point or eBay, and every screen runs on them right away.</p>
+      <div class="btns"><a class="btn" href="#import" data-push>Import sales</a><a class="btn ghost" href="#about" data-push>How indexes work</a></div></div>
+      <div class="sec" style="padding-bottom:0"><div class="sec-h"><h2>Index lineup</h2></div><p class="note" style="margin-top:0">The players each sport index is built from. Each one goes live once they have 10 real sales.</p></div>${lineupHtml(null)}`;
+    $$('[data-push]', $('#p-home')).forEach(a => a.addEventListener('click', () => { pushedLayer = true; }));
     for (const id of ['p-scan', 'p-collection', 'p-market', 'p-grades']) $('#' + id).innerHTML = '<div class="empty" style="padding-top:56px">Import some sales to see this page.</div>';
   } else {
     for (const [id, view, bind] of PANELS) {
@@ -1396,7 +1409,7 @@ const r0 = route();
 state.tab = TABS.includes(r0) ? TABS.indexOf(r0) : 0;
 tabBtns.forEach((b, k) => b.setAttribute('aria-selected', String(k === state.tab)));
 requestAnimationFrame(() => { pager.scrollLeft = state.tab * pw(); ind.style.transform = `translateX(${state.tab * 100}%)`; });
-loadSample().then(render).catch(() => { $('#p-home').innerHTML = '<div class="empty">The sample sales did not load. Reload to try again.</div>'; });
+render(); loadConstituents().then(() => { state.model.real = null; render(); });
 connectDb(); loadPulled(); loadCerts();
 if ('serviceWorker' in navigator && location.hostname.endsWith('github.io')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
