@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Slab Index</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -259,7 +260,7 @@ const state = {
   mode: 'real', userPickedMode: true, sample: [], constituents: null, imports: [], pulled: [], pulledAt: '', model: { sample: null, real: null },
   tab: 0, card: null, gk: null, showAllComps: false, setSel: null, preview: null, previewForm: null, db: null, dbNote: '',
   collection: [], collRef: null, collNote: '', homeRange: '3M', cardRange: '1Y', salesRange: '1M', cmp: 'PSA 10|PSA 9', cmpRange: '1Y',
-  collSort: 'value', recent: [], scans: [], scanQ: '', scan: null, certs: {}, certQuery: '',
+  collSort: 'value', recent: [], scans: [], scanQ: '', scan: null, certs: {}, certQuery: '', certGrader: 'PSA', comps: [], compsAt: '', modelExclude: ['CardHobby'], guide: null, lsSrc: 'All', lsAll: false, allSales: null,
 };
 const localGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const localSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -316,10 +317,10 @@ async function saveCollection() {
   localSet('slab-collection', state.collection);
   if (state.collRef) { try { await state.collRef.set({ items: state.collection }); state.collNote = ''; } catch { state.collNote = 'Could not save to your account; kept on this device.'; } }
 }
-const realSales = () => { const out = state.pulled.slice(); for (const b of state.imports) for (const a of (b.rows || [])) out.push(unpackRow(a)); return out; };
+const realSales = () => { const out = [...pulledDeduped(), ...modelComps()]; for (const b of state.imports) for (const a of (b.rows || [])) out.push(unpackRow(a)); return out; };
 function model() {
   const k = state.mode;
-  if (!state.model[k]) { const s = k === 'sample' ? state.sample : realSales(); state.model[k] = s && s.length ? E.buildModel(s) : null; state.cache = new Map(); }
+  if (!state.model[k]) { state.allSales = null; const s = k === 'sample' ? state.sample : realSales(); state.model[k] = s && s.length ? E.buildModel(s) : null; state.cache = new Map(); }
   return state.model[k];
 }
 
@@ -677,9 +678,10 @@ function viewCard(M) {
       <div><span>Range low</span><span>${money(r.lo)}</span></div><div><span>Range high</span><span>${money(r.hi)}</span></div>
       <div><span>${esc(gk)} vs PSA 9</span><span>${mult(grM)}</span></div><div><span>Parallel</span><span>${mult(parM, parM >= 10 ? 0 : 2)}</span></div></div>
       <p class="note">8 in 10 sales should land between the low and the high.</p></div>
+    ${lastSoldSec(c, gk)}
     ${subgradeSec(M, c, gk)}
     ${breakdown(M, c, gk)}
-    <div class="sec"><div class="sec-h"><h2>Comps</h2><span class="more">${r.n} used</span></div>
+    <div class="sec"><div class="sec-h"><h2>How the value uses comps</h2><span class="more">${r.n} used</span></div>
       ${comps.map(compRow).join('')}
       ${r.rows.length > 10 ? `<button class="btn ghost block" id="more-comps" style="margin-top:12px">${state.showAllComps ? 'Show fewer' : `Show all ${r.rows.length}`}</button>` : ''}</div>
     <div class="sec"><div class="sec-h"><h2>Every grade</h2></div>${ladder.map(o => `<button class="row" data-gk="${esc(o.g)}"><span><span class="t">${esc(o.g)}${o.g === gk ? ' <span class="muted" style="font-weight:500">· viewing</span>' : ''}</span><span class="s">${o.n} sold · ${mult(Math.exp(M.gradeNow(o.g)))} PSA 9</span></span><span class="r">${money(o.v.r.value)}</span></button>`).join('')}</div>
@@ -697,6 +699,7 @@ function bindCard(M, root) {
     state.collection = state.collection.filter(x => x.id !== b.dataset.rm); await saveCollection(); toast('Removed from your collection'); render();
   }));
   const add = $('#add-btn'); if (add) add.onclick = () => openAddSheet(M, state.card, state.gk);
+  bindLastSold(root, renderLayer);
   bindSubgrades(M, state.card, root, (g) => { if (g) state.gk = g; renderLayer(); });
 }
 function openAddSheet(M, c, gk) {
@@ -813,6 +816,8 @@ function viewScanPage(M) {
         <div class="btns"><button class="btn trend" id="scan-add">Add to collection</button><button class="btn ghost" data-open-card>Full card page</button></div>` : ''}
         ${s.matches && s.matches.length > 1 ? `<h3>Not this card?</h3><div class="chips">${s.matches.filter(m => cardKey(m) !== cardKey(sel)).map(m => `<button data-alt="${cardData(m, gk)}">${esc(cardName(m))}</button>`).join('')}</div>` : ''}
       </div>
+      ${s.certKey && certRecord(s.certKey) ? `<div class="sec"><p class="note" style="margin:0">${esc(s.certKey.replace(':', ' cert '))}: ${esc(certTitle(certRecord(s.certKey)))}. <a class="link" href="${esc(VERIFY[s.certKey.split(':')[0]](s.certKey.split(':')[1]).url)}" target="_blank" rel="noopener">Verify ›</a></p></div>` : ''}
+      ${lastSoldSec(sel, gk, { cert: s.certKey ? s.certKey.split(':')[1] : '' })}
       ${subgradeSec(M, sel, gk)}
       ${breakdown(M, sel, gk, { comps: 6, more: true })}</div>`;
   }
@@ -824,7 +829,8 @@ function viewScanPage(M) {
       <label class="btn" id="shot-btn">Scan a card<input id="shot" type="file" accept="image/*" capture="environment" hidden></label>
       <p class="note" id="scan-msg" style="margin:0">${esc(s.msg || 'Photograph the slab label. You get the value and exactly how it was worked out.')}</p>
     </div>
-    <label class="search" style="margin-top:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="sq" type="search" autocomplete="off" placeholder="Or type the card, or a PSA cert number" aria-label="Type a card or PSA cert number" value="${esc(state.scanQ || '')}"></label>
+    <label class="search" style="margin-top:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="sq" type="search" autocomplete="off" placeholder="Or type the card, or a cert number" aria-label="Type a card or a PSA, BGS, SGC or CGC cert number" value="${esc(state.scanQ || '')}"></label>
+    <div id="cg-wrap" ${parseCertInput(state.scanQ, state.certGrader) && !parseCertInput(state.scanQ).typed ? '' : 'hidden'}>${graderChips()}</div>
     <div id="sres"></div>
     ${s.fields ? `<p class="note">Label read: ${esc([s.fields.year, s.fields.set, s.fields.player, s.fields.parallel, s.fields.grader, s.fields.grade].filter(Boolean).join(' '))}${s.fields.cert ? ' · cert ' + esc(s.fields.cert) : ''}</p>` : ''}
   </div>
@@ -832,32 +838,25 @@ function viewScanPage(M) {
   ${!sel && scans.length ? `<div class="sec"><div class="sec-h"><h2>Recent scans</h2></div>${scans.map(c => watchRow(M, c, c.gk).replace('data-card=', 'data-rescan=')).join('')}</div>` : ''}
   ${!sel && !scans.length ? `<div class="sec"><div class="sec-h"><h2>Try one</h2></div>${[...M.cards].sort((a, b) => b.n - a.n).slice(0, 3).map(c => watchRow(M, c, defaultGk(M, c)).replace('data-card=', 'data-rescan=')).join('')}</div>` : ''}`;
 }
-function certMatches(M, q) {
-  const c = (state.certs || {})[q];
-  if (!c) return { msg: `Cert ${q} hasn't been checked with PSA yet. New certs are checked once a night; search by name for now.` };
-  if (c.notFound) return { msg: `PSA has no record of cert ${q}.` };
-  const p = E.parseTitle(`${c.year || ''} ${c.brand || ''} ${c.subject || ''} ${c.variety || ''} PSA ${c.grade || ''}`);
-  const gk = E.gradeKey('PSA', parseFloat(String(c.grade).replace(/[^0-9.]/g, '')) || 0);
-  const words = String(c.subject || '').toLowerCase().split(/\s+/).filter(w => w.length > 1);
-  const matches = M.cards.filter(x => words.length && words.every(w => x.player.toLowerCase().includes(w)) && (!p.year || x.year === p.year) && (!p.set || x.set.toLowerCase() === p.set.toLowerCase())).sort((a, b) => (b.parallel === p.parallel) - (a.parallel === p.parallel) || b.n - a.n).slice(0, 5);
-  return { gk, matches, cert: c, msg: matches.length ? '' : `PSA says cert ${q} is ${c.subject} ${c.variety || ''}, but there are no sales of it in the data yet.` };
-}
 function bindScanPage(M, root) {
   const q = $('#sq', root), res = $('#sres', root);
   const show = () => {
     state.scanQ = q.value; const v = q.value.trim();
     if (!v) { res.innerHTML = ''; return; }
-    if (/^\d{7,10}$/.test(v)) {
-      const r = certMatches(M, v);
-      res.innerHTML = r.msg ? `<p class="note">${esc(r.msg)}</p>` : r.matches.map(c => `<button class="row" data-pick="${cardData(c, r.gk)}"><span><span class="t">${esc(c.player)}</span><span class="s">${esc(cardName(c))} · ${esc(r.gk)} · cert ${esc(v)}</span></span><span class="r muted">›</span></button>`).join('');
+    const cq = parseCertInput(v, state.certGrader);
+    $('#cg-wrap', root).hidden = !cq || cq.typed;
+    if (cq) {
+      res.innerHTML = certPanel(M, cq); bindCertPicks(M, res);
     } else {
       const terms = v.toLowerCase().split(/\s+/).filter(Boolean);
       const hits = M.cards.filter(c => { const s = `${c.player} ${c.year} ${c.set} ${c.parallel} ${c.run ? '/' + c.run : ''}`.toLowerCase(); return terms.every(t => s.includes(t)); }).sort((a, b) => b.n - a.n).slice(0, 8);
       res.innerHTML = hits.length ? hits.map(c => `<button class="row" data-pick="${cardData(c)}"><span><span class="t">${esc(c.player)}</span><span class="s">${esc(cardName(c))}</span></span><span class="r">${c.n}<small>sales</small></span></button>`).join('') : '<p class="note">No cards match.</p>';
     }
-    $$('[data-pick]', res).forEach(b => b.addEventListener('click', () => { const c = JSON.parse(b.dataset.pick); state.scan = { matches: [] }; selectScan(M, c, c.gk); }));
+    $$('[data-pick]:not([data-cert])', res).forEach(b => b.addEventListener('click', () => { const c = JSON.parse(b.dataset.pick); state.scan = { matches: [] }; selectScan(M, c, c.gk); }));
   };
   q.addEventListener('input', show); if (q.value) show();
+  $$('[data-cg]', root).forEach(b => b.addEventListener('click', () => { state.certGrader = b.dataset.cg; $$('[data-cg]', root).forEach(x => x.setAttribute('aria-pressed', String(x === b))); show(); }));
+  bindLastSold(root, render);
   $$('[data-sgk]', root).forEach(b => b.addEventListener('click', () => { state.scan.gk = b.dataset.sgk; rememberScan(state.scan.sel, state.scan.gk); render(); }));
   if (state.scan && state.scan.sel) bindSubgrades(M, state.scan.sel, root, (g) => { if (g) { state.scan.gk = g; rememberScan(state.scan.sel, g); } render(); });
   $$('[data-alt]', root).forEach(b => b.addEventListener('click', () => { const c = JSON.parse(b.dataset.alt); selectScan(M, c, c.gk); }));
@@ -867,7 +866,7 @@ function bindScanPage(M, root) {
   const add = $('#scan-add', root); if (add) add.onclick = () => openAddSheet(M, state.scan.sel, state.scan.gk);
   const inp = $('#shot', root);
   getSample().then(sample => {
-    if (!sample) { const m = $('#scan-msg', root); if (m && !(state.scan && state.scan.msg)) m.textContent = 'Photo scanning works in the Claude app version for now. Type the card or a PSA cert number below.'; inp.disabled = true; $('#shot-btn', root).classList.add('ghost'); return; }
+    if (!sample) { const m = $('#scan-msg', root); if (m && !(state.scan && state.scan.msg)) m.textContent = 'Photo scanning works in the Claude app version for now. Type the card or a cert number below.'; inp.disabled = true; $('#shot-btn', root).classList.add('ghost'); return; }
     inp.addEventListener('change', async () => {
       const file = inp.files[0]; if (!file) return;
       const img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); });
@@ -940,18 +939,192 @@ function bindImport() {
   }));
 }
 
+// ---------- MULTI-SOURCE LAST SOLDS + CERT LOOKUP
+// comps-sales.json comes from the nightly comps job (scripts/pull-comps.mjs); certs.json from the Cert lookups job.
+const REPO = 'dadermac19/slab-index';
+const GRADER_LIST = ['PSA', 'BGS', 'SGC', 'CGC'];
+const VERIFY = {
+  PSA: (n) => ({ url: `https://www.psacard.com/cert/${encodeURIComponent(n)}`, label: 'Verify on PSA' }),
+  BGS: (n) => ({ url: `https://www.beckett.com/grading/card-lookup?item_id=${encodeURIComponent(String(n).replace(/^0+/, ''))}&item_type=BGS`, label: 'Verify on Beckett' }),
+  SGC: () => ({ url: 'https://gosgc.com/', label: 'Open SGC to verify (enter the number)' }),
+  CGC: () => ({ url: 'https://www.cgccards.com/certlookup/', label: 'Open CGC cert lookup (enter the number)' }),
+};
+const ebayId = (url) => { const m = String(url || '').match(/ebay\.[a-z.]+\/itm\/(?:[^/?#]*\/)?(\d{9,15})/i); return m ? m[1] : null; };
+async function loadComps() {
+  try {
+    const res = await fetch('data/comps-sales.json', { cache: 'no-store' }); if (!res.ok) return;
+    const j = await res.json();
+    state.comps = E.rowsFromPulled(j.sales || []); state.compsAt = j.updatedAt || ''; state.compsSources = j.sources || {};
+    state.modelExclude = j.modelExclude || ['CardHobby']; state.model.real = null; state.allSales = null; render();
+  } catch {}
+}
+async function loadGuide() { try { const r = await fetch('data/guide-prices.json', { cache: 'no-store' }); if (r.ok) { state.guide = await r.json(); render(); } } catch {} }
+// eBay pull rows that the comps feed also has (same item id) are dropped: the comps row knows the accepted Best Offer.
+function pulledDeduped() {
+  const ids = new Set(); for (const s of state.comps || []) { const id = s.market === 'eBay' ? (ebayId(s.url) || (String(s.id || '').startsWith('ebay:') ? s.id.slice(5) : null)) : null; if (id) ids.add(id); }
+  return ids.size ? state.pulled.filter(s => !ids.has(ebayId(s.url))) : state.pulled;
+}
+// Sales that feed the value model: not from an excluded market, and not a Best Offer whose real price is unknown.
+const inModel = (s) => !(state.modelExclude || []).includes(s.market || s.source) && s.priceNote !== 'best-offer-unknown';
+const modelComps = () => (state.comps || []).filter(inModel);
+function allSales() {
+  if (state.allSales) return state.allSales;
+  const out = [...pulledDeduped(), ...(state.comps || [])];
+  for (const b of state.imports) for (const a of (b.rows || [])) out.push(unpackRow(a));
+  return (state.allSales = out);
+}
+const sameCard = (s, c) => s.player === c.player && String(s.year) === String(c.year) && s.set === c.set && s.parallel === c.parallel;
+const saleKind = (s) => s.saleType === 'auction' ? `Auction${s.bids != null ? ` · ${s.bids} bid${s.bids === 1 ? '' : 's'}` : ''}` : s.saleType === 'best-offer' ? (s.priceNote === 'best-offer-unknown' ? 'Best Offer · real price unknown' : 'Best Offer accepted') : s.saleType === 'fixed' ? 'Buy It Now' : '';
+const median = (a) => { const v = [...a].sort((x, y) => x - y), n = v.length; return !n ? null : n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
+function lastSoldSec(c, gk, opts = {}) {
+  const list = allSales().filter(s => sameCard(s, c) && E.gradeKey(s.grader, s.grade) === gk).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  if (!list.length) return `<div class="sec" id="last-sold"><div class="sec-h"><h2>Last sold</h2></div><p class="note" style="margin-top:0">No ${esc(gk)} sales of this exact card in the data yet. The value above is worked out from related sales.</p></div>`;
+  const mk = (s) => s.market || s.source || 'Other';
+  // Far from the typical price of this card and grade: probably a different card, a lot, or a typo.
+  const ok = list.filter(s => s.priceNote !== 'best-offer-unknown'), lm = median(ok.map(s => Math.log(s.price)));
+  for (const s of list) s._odd = lm != null && ok.length >= 5 && Math.abs(Math.log(s.price) - lm) > Math.log(3);
+  const counts = {}; for (const s of list) counts[mk(s)] = (counts[mk(s)] || 0) + 1;
+  const src = state.lsSrc && counts[state.lsSrc] ? state.lsSrc : 'All';
+  const shown = src === 'All' ? list : list.filter(s => mk(s) === src);
+  const since = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
+  const recent = shown.filter(s => String(s.date) >= since && s.priceNote !== 'best-offer-unknown' && !s._odd && inModel(s));
+  const prices = recent.map(s => s.price), last = shown.find(s => s.priceNote !== 'best-offer-unknown');
+  const certN = opts.cert ? String(opts.cert).replace(/\D/g, '') : '';
+  const rows = (state.lsAll ? shown : shown.slice(0, 25)).map(s => {
+    const exact = certN && s.cert && String(s.cert).replace(/\D/g, '') === certN;
+    const flags = [s._odd ? 'far from the usual price' : '', s.gradeConflict ? 'title says a different grade' : '', !inModel(s) && s.priceNote !== 'best-offer-unknown' ? 'not in value' : ''].filter(Boolean);
+    const sub = [fmtDate(s.date), mk(s), saleKind(s), s.cert ? `cert ${s.cert}` : '', s.seenIn && s.seenIn.length > 1 ? 'also in ' + s.seenIn.filter(x => x !== mk(s)).join(', ') : ''].filter(Boolean).join(' · ');
+    const price = s.priceNote === 'best-offer-unknown' ? `<span class="muted">${money(s.price)} ask</span>` : money(s.price);
+    return `<div class="row"${exact ? ' style="background:var(--fill);margin:0 -10px;padding-left:10px;padding-right:10px;border-radius:8px"' : ''}><span><span class="t">${price}${s.origPrice && s.currency !== 'USD' ? ` <span class="muted" style="font-weight:500">(${esc(s.currency)} ${Math.round(s.origPrice).toLocaleString('en-US')})</span>` : ''}${exact ? ' <span class="up" style="font-weight:600">· this slab</span>' : ''}</span><span class="s" style="white-space:normal">${esc(sub)}${flags.length ? ` · <span class="down">${esc(flags.join(', '))}</span>` : ''}</span></span><span class="r">${s.url ? `<a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">View ›</a>` : ''}</span></div>`;
+  }).join('');
+  const notes = [];
+  if (list.some(s => s.saleType === 'best-offer')) notes.push('Best Offer sales show what the buyer actually paid. When only the asking price is known, the sale is listed but left out of the numbers.');
+  if (list.some(s => !inModel(s) && s.priceNote !== 'best-offer-unknown')) notes.push(`${(state.modelExclude || []).join(', ')} sales are a different market (prices converted to USD at the site's own rate), so they are shown but kept out of the value.`);
+  if (list.some(s => s._odd)) notes.push('Sales over 3× away from the usual price are flagged and left out of the median.');
+  return `<div class="sec" id="last-sold"><div class="sec-h"><h2>Last sold</h2><span class="more">${list.length} sale${list.length === 1 ? '' : 's'} · ${Object.keys(counts).length} source${Object.keys(counts).length === 1 ? '' : 's'}</span></div>
+    <div class="kv"><div><span>Last sale</span><span>${last ? money(last.price) : '–'}</span></div><div><span>Median, 90 days</span><span>${prices.length ? money(median(prices)) : '–'}</span></div>
+      <div><span>Low, 90 days</span><span>${prices.length ? money(Math.min(...prices)) : '–'}</span></div><div><span>High, 90 days</span><span>${prices.length ? money(Math.max(...prices)) : '–'}</span></div></div>
+    ${Object.keys(counts).length > 1 ? `<div class="chips" role="group" aria-label="Source" style="margin-top:12px">${['All', ...Object.keys(counts)].map(k => `<button data-lssrc="${esc(k)}" aria-pressed="${k === src}">${esc(k)} ${k === 'All' ? list.length : counts[k]}</button>`).join('')}</div>` : ''}
+    ${rows}
+    ${shown.length > 25 ? `<button class="btn ghost block" data-lsall style="margin-top:12px">${state.lsAll ? 'Show fewer' : `Show all ${shown.length}`}</button>` : ''}
+    ${guideLine(c, gk)}
+    ${notes.length ? `<p class="note">${esc(notes.join(' '))}</p>` : ''}</div>`;
+}
+function bindLastSold(root, rerender) {
+  $$('[data-lssrc]', root).forEach(b => b.addEventListener('click', () => { state.lsSrc = b.dataset.lssrc; rerender(); }));
+  $$('[data-lsall]', root).forEach(b => b.addEventListener('click', () => { state.lsAll = !state.lsAll; rerender(); }));
+}
+// SportsCardsPro guide value for the same card and grade: a benchmark, never a sale.
+function guideLine(c, gk) {
+  const g = state.guide && state.guide.products; if (!g) return '';
+  const [gr, n] = gk === 'Raw' ? ['Raw', null] : gk.split(' ');
+  const field = gk === 'Raw' ? 'Raw' : (+n === 10 && GRADER_LIST.includes(gr)) ? `${gr} 10` : +n === 9.5 ? 'Grade 9.5' : [7, 8, 9].includes(+n) ? `Grade ${n}` : null;
+  if (!field) return '';
+  const hit = Object.values(g).find(p => { const t = E.parseTitle(`${p.set || ''} ${p.name || ''}`); return p.player === c.player && String(t.year) === String(c.year) && t.set === c.set && t.parallel === c.parallel; });
+  const v = hit && hit.prices && hit.prices[field];
+  return v ? `<p class="note">SportsCardsPro guide for ${esc(field)}: <b>${money(v)}</b> (their estimate, checked ${esc(fmtDate(hit.checkedAt))}; not a sale).</p>` : '';
+}
+// ----- certs
+function parseCertInput(v, fallback) {
+  const m = String(v || '').trim().toUpperCase().match(/^(?:(PSA|BGS|BECKETT|SGC|CGC)\s*[:#\s]?\s*)?([0-9][0-9\- ]{4,14}[0-9])$/);
+  if (!m) return null;
+  const grader = m[1] === 'BECKETT' ? 'BGS' : (m[1] || fallback || 'PSA'), cert = m[2].replace(/\s/g, '');
+  if (grader !== 'SGC' && cert.includes('-')) return null;
+  return { grader, cert, key: `${grader}:${cert}`, typed: !!m[1] };
+}
+const certRecord = (key) => (state.certs || {})[key] || (key.startsWith('PSA:') ? (state.certs || {})[key.slice(4)] : null);
+function certTitle(c) { return c.description || [c.year, c.brand, c.subject, c.variety, c.cardNumber ? '#' + c.cardNumber : ''].filter(Boolean).join(' '); }
+function certCard(c) {
+  const p = E.parseTitle(`${certTitle(c)} ${c.grader} ${c.grade || ''}`);
+  const gn = parseFloat(String(c.grade || '').replace(/[^0-9.]/g, '')) || 0;
+  return { p, gk: E.gradeKey(c.grader, gn), player: c.subject || (c.parsed && c.parsed.player) || '' };
+}
+function certMatches(M, c) {
+  if (!M) return [];
+  const { p } = certCard(c);
+  let { player } = certCard(c);
+  // GemRate gives one description line; find which known player it names.
+  if (!player) { const d = ` ${certTitle(c).toLowerCase()} `; player = M.players.filter(n => n.toLowerCase().split(/\s+/).every(w => d.includes(` ${w} `))).sort((a, b) => b.length - a.length)[0] || ''; }
+  const words = String(player).toLowerCase().split(/\s+/).filter(w => w.length > 1);
+  return M.cards.filter(x => words.length && words.every(w => x.player.toLowerCase().includes(w)) && (!p.year || x.year === p.year) && (!p.set || x.set.toLowerCase() === p.set.toLowerCase()))
+    .sort((a, b) => (b.parallel === p.parallel) - (a.parallel === p.parallel) || b.n - a.n).slice(0, 5);
+}
+function slabSales(grader, cert) { const n = String(cert).replace(/\D/g, ''); return allSales().filter(s => s.cert && String(s.cert).replace(/\D/g, '') === n && (!s.grader || s.grader === grader)).sort((a, b) => String(b.date).localeCompare(String(a.date))); }
+function certPanel(M, q) {
+  const { grader, cert, key } = q, c = certRecord(key), v = VERIFY[grader](cert);
+  const verify = `<a class="btn ghost" href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.label)}</a>`;
+  const slab = slabSales(grader, cert);
+  const slabHtml = slab.length ? `<h3 style="margin-top:18px">This exact slab has sold ${slab.length} time${slab.length === 1 ? '' : 's'}</h3>${slab.map(s => `<div class="row"><span><span class="t">${money(s.price)}</span><span class="s">${esc([fmtDate(s.date), s.market || s.source, saleKind(s)].filter(Boolean).join(' · '))}</span></span><span class="r">${s.url ? `<a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">View ›</a>` : ''}</span></div>`).join('')}` : '';
+  if (!c) {
+    const issue = `https://github.com/${REPO}/issues/new?template=cert-lookup.yml&title=${encodeURIComponent('Cert lookup ' + key)}&grader=${encodeURIComponent(grader)}&cert=${encodeURIComponent(cert)}`;
+    return `<div class="sec" style="padding-left:0;padding-right:0"><div class="t" style="font-weight:700;font-size:17px">${esc(grader)} cert ${esc(cert)}</div>
+      <p class="note">Not looked up yet. Lookups run on our server so no keys sit in this page; a request is answered in a few minutes when the grader's data service is connected, otherwise it waits in the queue.</p>
+      <div class="btns"><a class="btn" href="${esc(issue)}" target="_blank" rel="noopener">Request lookup</a>${verify}</div>${slabHtml}
+      ${slab.length ? `<p class="note">Found by cert number in sales data; open the card from one of these listings to price it.</p>` : ''}</div>`;
+  }
+  if (c.notFound) return `<div class="sec" style="padding-left:0;padding-right:0"><div class="t" style="font-weight:700;font-size:17px">${esc(grader)} cert ${esc(cert)}</div><p class="note">${esc(c.via || grader)} has no record of this cert (checked ${esc(fmtDate(c.checkedAt))}). Check the number on the label; new slabs can take a few days to appear, and it is re-checked after a week.</p><div class="btns">${verify}</div>${slabHtml}</div>`;
+  const { gk } = certCard(c), matches = certMatches(M, c);
+  const subs = c.subgrades && typeof c.subgrades === 'object' ? Object.entries(c.subgrades).filter(([, x]) => x != null && x !== '').map(([k, x]) => `${k[0].toUpperCase() + k.slice(1)} ${x}`).join(' · ') : '';
+  return `<div class="sec" style="padding-left:0;padding-right:0">
+    <div class="lbl muted" style="font-size:13px">${esc(grader)} cert ${esc(cert)} · checked with ${esc(c.via || grader)} ${esc(fmtDate(c.checkedAt))}</div>
+    <div style="font-size:19px;font-weight:700;letter-spacing:-0.01em;margin-top:4px">${esc(certTitle(c))}</div>
+    <div class="kv" style="margin-top:8px"><div><span>Grade</span><span>${esc(gk)}${c.gradeDescription && !/^\d/.test(c.gradeDescription) ? ' · ' + esc(c.gradeDescription) : ''}</span></div>
+      <div><span>Pop at grade</span><span>${c.population != null ? Number(c.population).toLocaleString('en-US') : '–'}</span></div>
+      <div><span>Pop higher</span><span>${c.populationHigher != null ? Number(c.populationHigher).toLocaleString('en-US') : '–'}</span></div>
+      <div><span>Label</span><span>${esc(c.labelType || (c.grader === 'BGS' && subs ? 'Subgraded' : '–'))}</span></div></div>
+    ${subs ? `<p class="note">Subgrades: ${esc(subs)}</p>` : ''}
+    ${matches.length ? `<h3 style="margin-top:16px">Price it</h3>${matches.map(m => `<button class="row" data-pick="${cardData(m, gk)}" data-cert="${esc(key)}"><span><span class="t">${esc(m.player)}</span><span class="s">${esc(cardName(m))} · ${esc(gk)}</span></span><span class="r muted">›</span></button>`).join('')}`
+      : `<p class="note">No sales of this card are in the data yet, so there is nothing to price it from.</p>`}
+    <div class="btns">${verify}</div>${slabHtml}</div>`;
+}
+function bindCertPicks(M, root) {
+  $$('[data-pick][data-cert]', root).forEach(b => b.addEventListener('click', () => {
+    const c = JSON.parse(b.dataset.pick), rec = certRecord(b.dataset.cert);
+    // A BGS cert's subgrades fill in the subgrade section, so the value uses them straight away.
+    const sg = rec && rec.subgrades, subs = sg ? ['centering', 'corners', 'edges', 'surface'].map(k => parseFloat(sg[k] ?? sg[k[0].toUpperCase() + k.slice(1)])) : null;
+    if (subs && subs.every(v => v > 0)) state.subs[cardKey(c)] = subs;
+    state.scan = { matches: [] }; selectScan(M, c, c.gk, { certKey: b.dataset.cert });
+  }));
+}
+const graderChips = () => `<div class="chips" role="group" aria-label="Grader" style="margin-top:10px">${GRADER_LIST.map(g => `<button data-cg="${g}" aria-pressed="${(state.certGrader || 'PSA') === g}">${g}</button>`).join('')}</div>`;
+// Scan tab before any sales exist: cert lookup still works.
+function viewScanLite() {
+  return `<div class="sec" style="padding-top:16px"><div style="font-size:20px;font-weight:700;letter-spacing:-0.02em">Look up a cert</div>
+    <p class="note">Type the cert number from a PSA, BGS, SGC or CGC label. Prices appear once sales of that card are in the data.</p>
+    <label class="search"><input id="sq" type="search" inputmode="numeric" autocomplete="off" placeholder="Cert number" aria-label="Cert number" value="${esc(state.scanQ || '')}"></label>
+    ${graderChips()}<div id="sres"></div></div>`;
+}
+function bindScanLite(root) {
+  const q = $('#sq', root), res = $('#sres', root);
+  const show = () => { state.scanQ = q.value; const c = parseCertInput(q.value, state.certGrader); res.innerHTML = c ? certPanel(null, c) : q.value.trim() ? '<p class="note">Enter just the digits from the label (SGC may include a dash).</p>' : ''; };
+  q.addEventListener('input', show); show();
+  $$('[data-cg]', root).forEach(b => b.addEventListener('click', () => { state.certGrader = b.dataset.cg; $$('[data-cg]', root).forEach(x => x.setAttribute('aria-pressed', String(x === b))); show(); }));
+}
+function openCertRoute() {
+  const m = location.hash.match(/^#cert\/(.+)$/); if (!m) return false;
+  const c = parseCertInput(decodeURIComponent(m[1]).replace(':', ' '));
+  if (c) { state.certGrader = c.grader; state.scanQ = c.cert; state.scan = null; }
+  history.replaceState(null, '', '#scan'); state.tab = 1; return true;
+}
+
 // ---------- SOURCES (layer)
 function viewSources() {
+  // [name, what it gives, status/rules, link]. Checked December 2026; not legal advice.
   const rows = [
-    ['eBay', 'Most card sales happen here.', 'Scrapers are banned without eBay\'s permission. The sold-items API (Marketplace Insights) needs eBay\'s approval; the nightly pull uses it once approved.', 'https://developer.ebay.com/api-docs/buy/marketplace-insights/overview.html'],
-    ['130point', 'Free search over eBay sold prices, including accepted Best Offers.', 'No public API. Copy and paste by hand.', ''],
-    ['Goldin', 'High-end auction results.', 'No public API. Copy and paste by hand.', ''],
-    ['Fanatics Collect', 'Auction and vault results (formerly PWCC).', 'Copy and paste by hand.', ''],
-    ['PSA', 'Cert lookup for scanning; population by grade.', 'Public API covers cert lookup only, and PSA approves each account before it works.', 'https://www.psacard.com/publicapi/documentation'],
-    ['SportsCardsPro', 'Guide values by grade.', 'Paid API. Useful as a benchmark.', 'https://sportscardspro.com/api-documentation'],
-    ['GemRate', 'Population by grade across graders.', 'API key on request.', 'https://docs.gemrate.com/api-reference/cards/get-population-for-a-card.md'],
+    ['eBay (official API)', 'Most card sales happen here.', "Sold prices come from eBay's Marketplace Insights API, which eBay must approve for each app. eBay's User Agreement bans scrapers without permission.", 'https://developer.ebay.com/api-docs/buy/marketplace-insights/overview.html'],
+    ['PSA', 'Cert lookup: card, grade, population.', "Public API covers cert lookup only, and PSA approves each account before the token works. PSA's auction-price pages have no public API.", 'https://www.psacard.com/publicapi/documentation'],
+    ['GemRate', 'One cert lookup for PSA, BGS, SGC and CGC, with population by grade.', 'Partner API with a key from their sales team. This is how BGS, SGC and CGC cert lookups are answered.', 'https://www.gemrate.com/partner'],
+    ['BGS / Beckett, SGC, CGC', 'Cert verification on their own sites.', 'No public developer API found. The app links to their verification pages.', ''],
+    ['SportsCardsPro', 'Guide values by grade (Raw to PSA/BGS/SGC/CGC 10).', 'Official paid API. Shown as a benchmark next to real sales, never mixed in.', 'https://www.sportscardspro.com/api-documentation'],
+    ['SellerComps', 'Completed sales from eBay (with accepted Best Offer prices), CardHobby, Goldin, and PSA sales by grade (eBay, Fanatics Collect, Goldin, Heritage).', 'Third-party paid API that collects this data itself, not licensed by those sites. Built in but switched off until approved.', 'https://sellercomps.com/docs'],
+    ['CardHobby', 'China\'s largest card marketplace; prices in CNY.', 'No public API found. Available through SellerComps when switched on; shown in comps but kept out of values because it is a different market.', ''],
+    ['130point', 'Free search over eBay sold prices, including accepted Best Offers.', 'No public API. Paste results on the Import page.', ''],
+    ['Goldin', 'High-end auction results. Owned by eBay since 2024.', 'No public API. Through SellerComps when switched on, or paste by hand.', ''],
+    ['Fanatics Collect, Heritage, Alt', 'Auction and marketplace results.', 'No public API found. Their sales appear in PSA sales-by-grade data via SellerComps, or paste by hand.', ''],
   ];
-  return { title: 'Data sources', body: `<div class="sec" style="padding-top:8px"><p class="note" style="margin-top:0">Real sales come from your imports and, once its keys are connected, a nightly eBay pull. Checked November 2026; not legal advice.</p>
+  const sc = state.compsSources || {};
+  const live = [state.pulledAt ? `eBay API: last pull ${fmtDate(state.pulledAt)}` : 'eBay API: waiting on eBay approval', sc.sellercomps ? `SellerComps: last run ${fmtDate(sc.sellercomps.at)}` : 'SellerComps: off', sc.sportscardspro ? `SportsCardsPro: last run ${fmtDate(sc.sportscardspro.at)}` : 'SportsCardsPro: no key yet'];
+  return { title: 'Data sources', body: `<div class="sec" style="padding-top:8px"><p class="note" style="margin-top:0">${esc(live.join(' · '))}. Every sale lists where it came from. When two sources report the same sale it is counted once. Checked December 2026; not legal advice.</p>
     ${rows.map(r => `<div class="row" style="grid-template-columns:1fr"><span><span class="t">${r[3] ? `<a href="${r[3]}" target="_blank" rel="noopener">${esc(r[0])}</a>` : esc(r[0])}</span><span class="s" style="white-space:normal">${esc(r[1])} ${esc(r[2])}</span></span></div>`).join('')}</div>` };
 }
 
@@ -1342,7 +1515,7 @@ function openSheet(html, bind) { const s = $('#sheet'); s.innerHTML = html; s.cl
 function closeSheet() { $('#sheet').classList.remove('open'); $('#scrim').classList.remove('open'); }
 $('#scrim').onclick = () => { closeSheet(); closeDrawer(); };
 let toastT; function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
-const realCount = () => state.imports.reduce((a, b) => a + (b.rows || []).length, 0) + state.pulled.length;
+const realCount = () => state.imports.reduce((a, b) => a + (b.rows || []).length, 0) + pulledDeduped().length + (state.comps || []).length;
 function openMenu() {
   openSheet(`<div class="grab"></div><h2>Data</h2>
     <p class="note">${realCount() ? `Every screen runs on ${realCount().toLocaleString('en-US')} real sales.` : 'No real sales yet.'} ${esc(feedLine())}</p>
@@ -1387,7 +1560,8 @@ function render() {
       <div class="btns"><a class="btn" href="#import" data-push>Import sales</a><a class="btn ghost" href="#about" data-push>How indexes work</a></div></div>
       <div class="sec" style="padding-bottom:0"><div class="sec-h"><h2>Index lineup</h2></div><p class="note" style="margin-top:0">The players each sport index is built from. Each one goes live once they have 10 real sales.</p></div>${lineupHtml(null)}`;
     $$('[data-push]', $('#p-home')).forEach(a => a.addEventListener('click', () => { pushedLayer = true; }));
-    for (const id of ['p-scan', 'p-collection', 'p-market', 'p-grades']) $('#' + id).innerHTML = '<div class="empty" style="padding-top:56px">Import some sales to see this page.</div>';
+    for (const id of ['p-collection', 'p-market', 'p-grades']) $('#' + id).innerHTML = '<div class="empty" style="padding-top:56px">Import some sales to see this page.</div>';
+    $('#p-scan').innerHTML = viewScanLite(); bindScanLite($('#p-scan'));
   } else {
     for (const [id, view, bind] of PANELS) {
       const el = $('#p-' + id), top = el.scrollTop;
@@ -1399,18 +1573,20 @@ function render() {
   renderLayer();
 }
 window.addEventListener('hashchange', () => {
+  if (openCertRoute()) { render(); setTab(1); return; }
   const r = route();
   if (TABS.includes(r)) { pushedLayer = false; renderLayer(); if (TABS.indexOf(r) !== state.tab) setTab(TABS.indexOf(r)); }
   else renderLayer();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if ($('#drawer').classList.contains('open')) closeDrawer(); else if ($('#sheet').classList.contains('open')) closeSheet(); else if (LAYERS.includes(route())) closeLayer(); } });
 
+openCertRoute();
 const r0 = route();
 state.tab = TABS.includes(r0) ? TABS.indexOf(r0) : 0;
 tabBtns.forEach((b, k) => b.setAttribute('aria-selected', String(k === state.tab)));
 requestAnimationFrame(() => { pager.scrollLeft = state.tab * pw(); ind.style.transform = `translateX(${state.tab * 100}%)`; });
 render(); loadConstituents().then(() => { state.model.real = null; render(); });
-connectDb(); loadPulled(); loadCerts();
+connectDb(); loadPulled(); loadCerts().then(render); loadComps(); loadGuide();
 if ('serviceWorker' in navigator && location.hostname.endsWith('github.io')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 </script>

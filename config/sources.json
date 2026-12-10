@@ -1,0 +1,12 @@
+{
+  "note": "Which sales sources the nightly comps job uses. Secrets go in repo Settings > Secrets > Actions, never here.",
+  "sellercomps": {
+    "enabled": false,
+    "why_off": "Third-party API that collects eBay, CardHobby, Goldin and PSA data itself (not licensed by those sites). Turn on only with Dade's OK. Needs secret SELLERCOMPS_API_KEY.",
+    "markets": { "ebay": true, "cardhobby": true, "goldin": true, "psaSpecs": true },
+    "maxRequestsPerRun": 3,
+    "ebayCategoryId": "261328"
+  },
+  "sportscardspro": { "note": "Official paid API (guide values, not sales). Runs whenever secret SPORTSCARDSPRO_TOKEN exists.", "maxQueriesPerRun": 40 },
+  "model": { "note": "Sources whose sales feed the valuation model. CardHobby is a different market (China, CNY) so it is shown in comps but kept out of values by default.", "exclude": ["CardHobby"] }
+}
