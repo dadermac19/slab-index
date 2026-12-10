@@ -1,4 +1,6 @@
 {
   "note": "Certs to look up: a bare number is PSA; otherwise GRADER:number, e.g. BGS:0012345678, SGC:1234567, CGC:1234567001. The Cert lookups workflow checks new ones nightly (PSA free tier: 100 calls a day).",
-  "certs": []
+  "certs": [
+    "44592424"
+  ]
 }
