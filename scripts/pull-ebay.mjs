@@ -3,7 +3,11 @@
 // Writes site/data/pulled-sales.json; titles are parsed in the browser by engine.js.
 import { readFile, writeFile } from 'node:fs/promises';
 
-const ID = process.env.EBAY_CLIENT_ID, SECRET = process.env.EBAY_CLIENT_SECRET;
+const ID = (process.env.EBAY_CLIENT_ID || '').trim(), SECRET = (process.env.EBAY_CLIENT_SECRET || '').trim();
+// Shape check only (never prints the keys): Production App IDs look like Name-App-PRD-xxxxxxxx-xxxxxxxx,
+// Production Cert IDs start with PRD-. Sandbox keys contain SBX instead.
+const shape = (v) => `${v.length} chars, ${/PRD/.test(v) ? 'Production' : /SBX/.test(v) ? 'SANDBOX' : 'no PRD/SBX marker'}${/\s/.test(v) ? ', contains spaces' : ''}`;
+if (ID && SECRET) console.log(`eBay keys: client id ${shape(ID)}; client secret ${shape(SECRET)}`);
 const OUT = 'site/data/pulled-sales.json';
 const CATEGORY = '261328'; // Sports Trading Card Singles
 if (!ID || !SECRET) { console.log('No eBay keys set; skipping pull.'); process.exit(0); }
@@ -24,7 +28,17 @@ const tokRes = await fetch('https://api.ebay.com/identity/v1/oauth2/token', {
   headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from(`${ID}:${SECRET}`).toString('base64') },
   body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'https://api.ebay.com/oauth/api_scope/buy.marketplace.insights' }),
 });
-if (!tokRes.ok) { console.log('::warning::eBay token request failed (' + tokRes.status + '): ' + (await tokRes.text()).slice(0, 300)); process.exit(0); }
+if (!tokRes.ok) {
+  console.log('::warning::eBay token request failed (' + tokRes.status + '): ' + (await tokRes.text()).slice(0, 300));
+  // Same keys, basic scope: tells a wrong key pair (fails here too) from a missing Marketplace Insights grant (works here).
+  const basic = await fetch('https://api.ebay.com/identity/v1/oauth2/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from(`${ID}:${SECRET}`).toString('base64') },
+    body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'https://api.ebay.com/oauth/api_scope' }),
+  });
+  console.log(basic.ok ? '::warning::The keys work for eBay\'s basic scope, so the app is missing Marketplace Insights access.' : '::warning::The keys fail even for the basic scope (' + basic.status + '), so the App ID / Cert ID pair is wrong, from Sandbox, or the Production keyset is not enabled yet.');
+  process.exit(0);
+}
 const { access_token } = await tokRes.json();
 
 let added = 0;
