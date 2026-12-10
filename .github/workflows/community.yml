@@ -1,0 +1,41 @@
+name: Community sales
+on:
+  issues:
+    types: [opened, labeled]
+permissions:
+  contents: write
+  issues: write
+concurrency: { group: data-commit, cancel-in-progress: false }
+jobs:
+  add:
+    # Submissions from the repo owner or collaborators go straight in; anyone else's wait until a maintainer adds the "approved" label.
+    if: >-
+      contains(github.event.issue.labels.*.name, 'submit-sales') &&
+      (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) || contains(github.event.issue.labels.*.name, 'approved'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - id: add
+        run: node scripts/community-sales.mjs
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+      - name: Commit
+        run: |
+          git config user.name "slab-index-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A site/data 2>/dev/null || true
+          if ! git diff --cached --quiet; then git commit -m "Community sales (#${{ github.event.issue.number }})" && git pull --rebase -q && git push; fi
+      - name: Reply
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUM: ${{ github.event.issue.number }}
+          PARSED: ${{ steps.add.outputs.parsed }}
+          ADDED: ${{ steps.add.outputs.added }}
+          SKIPPED: ${{ steps.add.outputs.skipped }}
+        run: |
+          printf 'Thanks! Read %s sales: %s new (the rest were already in), %s lines skipped (no date or price, a lot, or a future date). They show up in the app within a few minutes.\n\n---\n_Answered automatically by the Community sales workflow._\n' "$PARSED" "$ADDED" "$SKIPPED" > reply.md
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${NUM}/comments" -F body=@reply.md >/dev/null
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/${NUM}" -f state=closed >/dev/null

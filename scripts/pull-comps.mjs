@@ -7,6 +7,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dedupe } from './lib/sales.mjs';
 import * as SC from './sources/sellercomps.mjs';
 import * as SCP from './sources/sportscardspro.mjs';
+import * as TCA from './sources/thecardapi.mjs';
 
 const OUT = 'site/data/comps-sales.json', GUIDE = 'site/data/guide-prices.json', STATE = 'site/data/comps-state.json';
 const readJson = async (p, d) => { try { return JSON.parse(await readFile(p, 'utf8')); } catch { return d; } };
@@ -62,6 +63,28 @@ if (sc.enabled && SC_KEY) {
 } else {
   console.log(sc.enabled ? 'SellerComps enabled but no SELLERCOMPS_API_KEY secret; skipping.' : 'SellerComps is off in config/sources.json; skipping.');
 }
+
+// ---- The Card API (off unless enabled in config AND a key exists). Rotates through searches within the daily row budget.
+const tc = cfg.thecardapi || {};
+const TCA_KEY = (process.env.THECARDAPI_KEY || '').trim();
+if (tc.enabled && TCA_KEY) {
+  const list = await searches(), budget = tc.maxRowsPerRun || 1800, from = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  let rowsUsed = 0, n = 0, start = (state.tcaCursor || 0) % Math.max(1, list.length);
+  for (; n < list.length && rowsUsed < budget; n++) {
+    const w = list[(start + n) % list.length];
+    let cursor = null, pages = 0, got = 0;
+    do {
+      const r = await TCA.sales(TCA_KEY, w.query, { from, cursor });
+      if (r.error) { console.log(`::warning::The Card API "${w.query}" HTTP ${r.error}: ${r.text}`); if (r.error === 401 || r.error === 403 || r.error === 429) { n = list.length; } break; }
+      if (pages === 0 && n === 0) console.log('The Card API response keys: ' + r.keys.join(', '));
+      const rows = TCA.rows(r.list, w).filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase()));
+      fresh.push(...rows); got += rows.length; rowsUsed += r.list.length; cursor = r.next; pages++;
+    } while (cursor && rowsUsed < budget && pages < 10);
+    console.log(`The Card API "${w.query}": ${got} sales`);
+  }
+  state.tcaCursor = (start + n) % Math.max(1, list.length);
+  ran.thecardapi = { rows: rowsUsed, searches: n, at: new Date().toISOString() };
+} else console.log(tc.enabled ? 'The Card API enabled but no THECARDAPI_KEY secret; skipping.' : 'The Card API is off in config/sources.json; skipping.');
 
 // ---- SportsCardsPro guide values
 const SCP_TOKEN = (process.env.SPORTSCARDSPRO_TOKEN || '').trim();

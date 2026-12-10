@@ -3,8 +3,10 @@ on:
   push:
     branches: [main]
   workflow_run:
-    workflows: [Nightly sales pull, Cert lookups, Comps pull]
+    workflows: [Nightly sales pull, Cert lookups, Comps pull, Community sales]
     types: [completed]
+  schedule:
+    - cron: "10 */3 * * *" # every 3 hours: refreshes live eBay listings (eBay requires listing data under 6 hours old)
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +23,13 @@ jobs:
       - uses: actions/checkout@v4
         with: { ref: main }
       - run: ./scripts/build-site.sh
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      # Live eBay listings go into the deployed copy only, never into git, so ended listings disappear on the next build.
+      - run: node scripts/pull-asks.mjs _site/data/ebay-asks.json
+        env:
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
       - uses: actions/configure-pages@v5
         with: { enablement: true }
       - uses: actions/upload-pages-artifact@v4

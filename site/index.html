@@ -1,4 +1,3 @@
-<meta charset="utf-8">
 <title>Slab Index</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -283,7 +282,7 @@ function lineupHtml(M) {
     ${list.map(x => { const k = n(x.player); return `<div class="row"><span><span class="t">${esc(x.player)}</span><span class="s">${k ? k.toLocaleString('en-US') + ' sale' + (k === 1 ? '' : 's') : 'No sales yet'}</span></span><span class="r ${k >= 10 ? 'up' : 'muted'}" style="font-weight:500;font-size:13px">${k >= 10 ? 'Index live' : 'Collecting'}</span></div>`; }).join('')}</div>`;
   }).join('');
 }
-const feedLine = () => state.pulledAt ? `eBay feed: last pull ${fmtDate(state.pulledAt)}, ${state.pulled.length.toLocaleString('en-US')} sales.` : 'eBay feed: not connected yet. It starts once the eBay keys work, then runs every night.';
+const feedLine = () => state.pulledAt ? `eBay feed: last pull ${fmtDate(state.pulledAt)}, ${state.pulled.length.toLocaleString('en-US')} sales.` : "eBay keeps its sold-data API for large partners, so sold prices come from sales people share and import.";
 async function loadCerts() { try { const res = await fetch('data/certs.json', { cache: 'no-store' }); if (res.ok) state.certs = (await res.json()).certs || {}; } catch {} }
 async function loadPulled() {
   try {
@@ -679,6 +678,7 @@ function viewCard(M) {
       <div><span>${esc(gk)} vs PSA 9</span><span>${mult(grM)}</span></div><div><span>Parallel</span><span>${mult(parM, parM >= 10 ? 0 : 2)}</span></div></div>
       <p class="note">8 in 10 sales should land between the low and the high.</p></div>
     ${lastSoldSec(c, gk)}
+    ${asksSec(c, gk)}
     ${subgradeSec(M, c, gk)}
     ${breakdown(M, c, gk)}
     <div class="sec"><div class="sec-h"><h2>How the value uses comps</h2><span class="more">${r.n} used</span></div>
@@ -818,6 +818,7 @@ function viewScanPage(M) {
       </div>
       ${s.certKey && certRecord(s.certKey) ? `<div class="sec"><p class="note" style="margin:0">${esc(s.certKey.replace(':', ' cert '))}: ${esc(certTitle(certRecord(s.certKey)))}. <a class="link" href="${esc(VERIFY[s.certKey.split(':')[0]](s.certKey.split(':')[1]).url)}" target="_blank" rel="noopener">Verify ›</a></p></div>` : ''}
       ${lastSoldSec(sel, gk, { cert: s.certKey ? s.certKey.split(':')[1] : '' })}
+      ${asksSec(sel, gk)}
       ${subgradeSec(M, sel, gk)}
       ${breakdown(M, sel, gk, { comps: 6, more: true })}</div>`;
   }
@@ -890,12 +891,13 @@ function bindScanPage(M, root) {
 function viewImport() {
   const pv = state.preview;
   return { title: 'Import sales', body: `<div class="sec" style="padding-top:8px">
-    <p class="note" style="margin-top:0">Search a card on 130point or eBay's sold listings, copy the results and paste them here. Each line needs a date, a $ price and the listing title. CSV files work too.</p>
+    <p class="note" style="margin-top:0">Saved sales stay on this device. Tap <b>Share with everyone</b> to add them to the shared data, so they count for every user${state.communityCount ? ` (${state.communityCount.toLocaleString('en-US')} shared so far)` : ''}.</p>
+    <p class="note">Search a card on 130point or eBay's sold listings, copy the results and paste them here. Each line needs a date, a $ price and the listing title. CSV files work too.</p>
     <div class="form2" style="margin-top:12px"><label class="f">Player<input id="imp-player" placeholder="Luka Doncic"></label><label class="f">Source<select id="imp-source"><option>130point</option><option>eBay sold</option><option>Goldin</option><option>Fanatics Collect</option><option>Heritage</option><option>PSA auction prices</option><option>Other</option></select></label>
     <label class="f">Year if missing<input id="imp-year" inputmode="numeric" placeholder="2018"></label><label class="f">Set if missing<input id="imp-set" placeholder="Prizm"></label></div>
     <label class="f" style="margin-top:10px">Sold listings<textarea id="imp-text" spellcheck="false" placeholder="Nov 25, 2026  $412.00  2018 Panini Prizm Luka Doncic #280 Silver PSA 10"></textarea></label>
     <div class="btns"><button class="btn" id="imp-preview">Read sales</button><label class="btn ghost">Upload file<input id="imp-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label></div>
-    ${pv && pv.rows.length ? `<button class="btn trend block trend-up" id="imp-save" style="margin-top:10px">Save ${pv.rows.length} sales</button>` : ''}
+    ${pv && pv.rows.length ? `<button class="btn trend block trend-up" id="imp-save" style="margin-top:10px">Save ${pv.rows.length} sales</button><button class="btn ghost block" id="imp-share" style="margin-top:8px">Share with everyone</button>` : ''}
     <p class="note" id="imp-msg">${esc(state.importMsg || state.dbNote || '')}</p></div>
   ${pv ? `<div class="sec"><div class="sec-h"><h2>${pv.rows.length} read</h2>${pv.skipped.length ? `<span class="more">${pv.skipped.length} skipped</span>` : ''}</div>
     ${pv.rows.slice(0, 100).map(r => `<div class="row"><span><span class="t">${esc(r.player)} · ${esc([r.year, r.set, r.parallel].filter(Boolean).join(' '))}</span><span class="s">${esc(fmtDate(r.date))} · ${esc(E.gradeKey(r.grader, r.grade))}${r.set === 'Unknown set' ? ' · set not found' : ''}</span></span><span class="r">${money(r.price)}</span></div>`).join('')}
@@ -914,6 +916,15 @@ function bindImport() {
   $('#imp-file').addEventListener('change', (e) => loadFile(e.target.files[0]));
   $('#imp-text').addEventListener('dragover', (e) => e.preventDefault());
   $('#imp-text').addEventListener('drop', (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
+  const share = $('#imp-share');
+  if (share) share.onclick = () => {
+    // Opens the "Submit sales" form on GitHub, filled in. Long pastes don't fit in a link, so those are copied for the user to paste.
+    const k = state.previewForm || keep(), src = { '130point': 'eBay', 'eBay sold': 'eBay', 'PSA auction prices': 'Other' }[k.source] || k.source;
+    const base = `https://github.com/${REPO}/issues/new?template=submit-sales.yml&title=${encodeURIComponent('Sales: ' + (k.player || ''))}&player=${encodeURIComponent(k.player || '')}&market=${encodeURIComponent(src)}`;
+    const fits = encodeURIComponent(k.text).length < 6000;
+    if (!fits && navigator.clipboard) navigator.clipboard.writeText(k.text).then(() => toast('Sales copied. Paste them into the Sales box.'), () => {});
+    window.open(fits ? base + '&sales=' + encodeURIComponent(k.text) : base, '_blank', 'noopener');
+  };
   const save = $('#imp-save');
   if (save) save.addEventListener('click', async () => {
     save.disabled = true;
@@ -952,11 +963,36 @@ const VERIFY = {
 const ebayId = (url) => { const m = String(url || '').match(/ebay\.[a-z.]+\/itm\/(?:[^/?#]*\/)?(\d{9,15})/i); return m ? m[1] : null; };
 async function loadComps() {
   try {
-    const res = await fetch('data/comps-sales.json', { cache: 'no-store' }); if (!res.ok) return;
-    const j = await res.json();
-    state.comps = E.rowsFromPulled(j.sales || []); state.compsAt = j.updatedAt || ''; state.compsSources = j.sources || {};
+    const [a, b] = await Promise.all(['data/comps-sales.json', 'data/community-sales.json'].map(u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null)));
+    if (!a && !b) return;
+    const j = a || {};
+    state.communityCount = b && b.sales ? b.sales.length : 0;
+    // One sale shared by the comps feed and a community submission (same eBay item id) is kept once.
+    const seen = new Set((j.sales || []).map(s => s.id).filter(Boolean));
+    state.comps = E.rowsFromPulled([...(j.sales || []), ...((b && b.sales) || []).filter(s => !s.id || !seen.has(s.id))]); state.compsAt = j.updatedAt || ''; state.compsSources = j.sources || {};
     state.modelExclude = j.modelExclude || ['CardHobby']; state.model.real = null; state.allSales = null; render();
   } catch {}
+}
+// Live eBay listings (Browse API). Asking prices, not sales: eBay's API License (§9.5) forbids using them to model prices,
+// and (§8.1) wants them kept apart from other data and no more than 6 hours old. So they get their own section and nothing else.
+async function loadAsks() {
+  try {
+    const r = await fetch('data/ebay-asks.json', { cache: 'no-store' }); if (!r.ok) return;
+    const j = await r.json(); if (!j.fetchedAt) return;
+    state.asksAt = j.fetchedAt;
+    state.asks = (j.items || []).map(it => { const p = E.parseTitle(it.title || ''); return { ...it, year: p.year, set: p.set || 'Unknown set', parallel: p.parallel, gk: E.gradeKey(p.grader === 'Raw' ? 'Raw' : p.grader, p.grade), lot: p.lot }; }).filter(x => !x.lot);
+    render();
+  } catch {}
+}
+function asksSec(c, gk) {
+  if (!state.asks || !state.asksAt || Date.now() - Date.parse(state.asksAt) > 6 * 3600e3) return '';
+  const now = Date.now();
+  const list = state.asks.filter(a => sameCard(a, c) && a.gk === gk && (!a.endsAt || Date.parse(a.endsAt) > now)).sort((a, b) => a.price - b.price);
+  if (!list.length) return '';
+  const left = (t) => { const m = Math.round((Date.parse(t) - now) / 60000); return m < 60 ? `${m}m left` : m < 2880 ? `${Math.round(m / 60)}h left` : `${Math.round(m / 1440)}d left`; };
+  return `<div class="sec" id="ebay-live" style="background:var(--fill);border-radius:14px;margin:12px 12px 0;padding:16px 16px 6px"><div class="sec-h"><h2>Listed on eBay now</h2><span class="more">${list.length}</span></div>
+    <p class="note" style="margin-top:0">Asking prices and current bids, not sales. From eBay, updated ${esc(new Date(state.asksAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))}.</p>
+    ${list.slice(0, 8).map(a => `<a class="row" href="${esc(a.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span><span class="t">${money(a.price)} <span class="muted" style="font-weight:500">${a.kind === 'auction' ? `bid${a.bids != null ? ` · ${a.bids} bid${a.bids === 1 ? '' : 's'}` : ''}` : a.bestOffer ? 'ask · or Best Offer' : 'ask'}</span></span><span class="s">${esc(a.title)}</span></span><span class="r"><small>${a.endsAt ? esc(left(a.endsAt)) : 'Buy It Now'}</small></span></a>`).join('')}</div>`;
 }
 async function loadGuide() { try { const r = await fetch('data/guide-prices.json', { cache: 'no-store' }); if (r.ok) { state.guide = await r.json(); render(); } } catch {} }
 // eBay pull rows that the comps feed also has (same item id) are dropped: the comps row knows the accepted Best Offer.
@@ -1111,19 +1147,22 @@ function openCertRoute() {
 function viewSources() {
   // [name, what it gives, status/rules, link]. Checked December 2026; not legal advice.
   const rows = [
-    ['eBay (official API)', 'Most card sales happen here.', "Sold prices come from eBay's Marketplace Insights API, which eBay must approve for each app. eBay's User Agreement bans scrapers without permission.", 'https://developer.ebay.com/api-docs/buy/marketplace-insights/overview.html'],
+    ['eBay sold data', 'Most card sales happen here.', "eBay's sold-data API (Marketplace Insights) is only for large partners with an eBay account manager. eBay's User Agreement bans scrapers. eBay sales come in through sharing and imports.", 'https://developer.ebay.com/api-docs/buy/marketplace-insights/overview.html'],
     ['PSA', 'Cert lookup: card, grade, population.', "Public API covers cert lookup only, and PSA approves each account before the token works. PSA's auction-price pages have no public API.", 'https://www.psacard.com/publicapi/documentation'],
     ['GemRate', 'One cert lookup for PSA, BGS, SGC and CGC, with population by grade.', 'Partner API with a key from their sales team. This is how BGS, SGC and CGC cert lookups are answered.', 'https://www.gemrate.com/partner'],
     ['BGS / Beckett, SGC, CGC', 'Cert verification on their own sites.', 'No public developer API found. The app links to their verification pages.', ''],
     ['SportsCardsPro', 'Guide values by grade (Raw to PSA/BGS/SGC/CGC 10).', 'Official paid API. Shown as a benchmark next to real sales, never mixed in.', 'https://www.sportscardspro.com/api-documentation'],
     ['SellerComps', 'Completed sales from eBay (with accepted Best Offer prices), CardHobby, Goldin, and PSA sales by grade (eBay, Fanatics Collect, Goldin, Heritage).', 'Third-party paid API that collects this data itself, not licensed by those sites. Built in but switched off until approved.', 'https://sellercomps.com/docs'],
     ['CardHobby', 'China\'s largest card marketplace; prices in CNY.', 'No public API found. Available through SellerComps when switched on; shown in comps but kept out of values because it is a different market.', ''],
+    ['Community', 'Sales people paste in and share from the Import page.', 'Free. Owner and collaborator submissions go in automatically; anyone else\'s once approved.', `https://github.com/${REPO}/issues/new?template=submit-sales.yml`],
+    ['eBay live listings', 'Asking prices and current bids on the card page.', "Browse API, refreshed every 3 hours. eBay's API License doesn't allow these to feed values, or keeping ended listings to capture sold prices.", 'https://developer.ebay.com/products/license'],
+    ['The Card API', 'Sold rows from eBay (with Best Offer prices), Goldin, Fanatics Collect and others. Free tier is 2,000 rows a day, last 30 days.', 'Compiled from public pages, not licensed by the marketplaces; their terms make us responsible. Built in, switched off.', 'https://www.thecardapi.com/docs'],
     ['130point', 'Free search over eBay sold prices, including accepted Best Offers.', 'No public API. Paste results on the Import page.', ''],
     ['Goldin', 'High-end auction results. Owned by eBay since 2024.', 'No public API. Through SellerComps when switched on, or paste by hand.', ''],
-    ['Fanatics Collect, Heritage, Alt', 'Auction and marketplace results.', 'No public API found. Their sales appear in PSA sales-by-grade data via SellerComps, or paste by hand.', ''],
+    ['Fanatics Collect, Heritage, Alt', 'Auction and marketplace results.', 'No public API found. Heritage sued Christie\'s in 2016 for scraping its results, so these only come in by hand or through a data deal.', ''],
   ];
   const sc = state.compsSources || {};
-  const live = [state.pulledAt ? `eBay API: last pull ${fmtDate(state.pulledAt)}` : 'eBay API: waiting on eBay approval', sc.sellercomps ? `SellerComps: last run ${fmtDate(sc.sellercomps.at)}` : 'SellerComps: off', sc.sportscardspro ? `SportsCardsPro: last run ${fmtDate(sc.sportscardspro.at)}` : 'SportsCardsPro: no key yet'];
+  const live = [state.asksAt ? `eBay listings: updated ${new Date(state.asksAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'eBay listings: not loaded', `Community: ${(state.communityCount || 0).toLocaleString('en-US')} sales`, state.pulledAt ? `eBay sold API: last pull ${fmtDate(state.pulledAt)}` : 'eBay sold API: partners only', sc.sellercomps ? `SellerComps: last run ${fmtDate(sc.sellercomps.at)}` : 'SellerComps: off', sc.sportscardspro ? `SportsCardsPro: last run ${fmtDate(sc.sportscardspro.at)}` : 'SportsCardsPro: no key yet'];
   return { title: 'Data sources', body: `<div class="sec" style="padding-top:8px"><p class="note" style="margin-top:0">${esc(live.join(' · '))}. Every sale lists where it came from. When two sources report the same sale it is counted once. Checked December 2026; not legal advice.</p>
     ${rows.map(r => `<div class="row" style="grid-template-columns:1fr"><span><span class="t">${r[3] ? `<a href="${r[3]}" target="_blank" rel="noopener">${esc(r[0])}</a>` : esc(r[0])}</span><span class="s" style="white-space:normal">${esc(r[1])} ${esc(r[2])}</span></span></div>`).join('')}</div>` };
 }
@@ -1586,7 +1625,7 @@ state.tab = TABS.includes(r0) ? TABS.indexOf(r0) : 0;
 tabBtns.forEach((b, k) => b.setAttribute('aria-selected', String(k === state.tab)));
 requestAnimationFrame(() => { pager.scrollLeft = state.tab * pw(); ind.style.transform = `translateX(${state.tab * 100}%)`; });
 render(); loadConstituents().then(() => { state.model.real = null; render(); });
-connectDb(); loadPulled(); loadCerts().then(render); loadComps(); loadGuide();
+connectDb(); loadPulled(); loadCerts().then(render); loadComps(); loadGuide(); loadAsks();
 if ('serviceWorker' in navigator && location.hostname.endsWith('github.io')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 </script>

@@ -20,5 +20,10 @@ Sports card values built from data: grade multiples (Raw, PSA 6–10 vs PSA 9), 
 - **Cert lookup**: type a PSA, BGS, SGC or CGC cert number on Scan (or open `#cert/BGS:0012345678`). Shows the card, grade, population, BGS subgrades (filled into the value), any earlier sales of that exact slab, and a link to the grader's own verification page. Certs not looked up yet get a "Request lookup" button, which opens a GitHub issue that the `Cert lookups` workflow answers.
 - Jobs: `scripts/cert-lookup.mjs` (PSA Public API via `PSA_TOKEN`; all four graders via GemRate `GEMRATE_API_KEY`), `scripts/pull-comps.mjs` (sources in `config/sources.json`: SellerComps for eBay with accepted offers, CardHobby, Goldin and PSA sales-by-grade, off until approved, key `SELLERCOMPS_API_KEY`; SportsCardsPro guide values, key `SPORTSCARDSPRO_TOKEN`). Tests: `node --test test/*.test.mjs`.
 
+## Free sold data (eBay's sold API is partners-only)
+- **Community sales**: Import page → *Share with everyone* opens the `Submit sales` issue form, prefilled. The `Community sales` workflow parses it (same parser as Import), de-duplicates, and adds it to `site/data/community-sales.json`. Owner and collaborator submissions go in automatically; anyone else's once a maintainer adds the `approved` label.
+- **Live eBay listings** (`scripts/pull-asks.mjs`, Browse API): asking prices and current bids, rebuilt at every deploy (every 3 hours) and never committed. eBay's API License forbids using them to model prices (§9.5), wants them kept apart from other data and under 6 hours old (§8.1), and requires deleting ended listings, so ended prices are not captured.
+- **The Card API** (`scripts/sources/thecardapi.mjs`): free tier of sold rows; off in `config/sources.json` until approved; key `THECARDAPI_KEY`.
+
 ## Adding API keys
 Repo Settings → Secrets and variables → Actions → New repository secret. Never commit keys.
