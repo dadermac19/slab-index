@@ -1,0 +1,17 @@
+name: Cert lookup
+description: Look up a PSA, BGS, SGC or CGC cert so Slab Index can show the card and its comps.
+title: "Cert lookup"
+labels: [cert-lookup]
+body:
+  - type: dropdown
+    id: grader
+    attributes:
+      label: Grader
+      options: [PSA, BGS, SGC, CGC]
+    validations: { required: true }
+  - type: input
+    id: cert
+    attributes:
+      label: Cert number
+      description: Digits from the label (SGC may include a dash).
+    validations: { required: true }

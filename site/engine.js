@@ -431,9 +431,17 @@
       if (!r || !r.title || !(r.price > 0) || !r.date || !r.player) continue;
       const p = parseTitle(r.title);
       if (p.lot) continue;
+      // A grader/grade the source reports as data beats what the title says; disagreement is kept as a flag.
+      const sg = r.grader && r.grade ? { grader: r.grader, grade: +r.grade } : null;
+      const tg = { grader: p.grader === 'Raw' ? 'Raw' : p.grader, grade: p.grade };
+      const g = sg || tg;
       out.push({ date: String(r.date).slice(0, 10), price: +r.price, title: r.title, player: r.player, year: p.year || r.year || null,
-        set: p.set || r.set || 'Unknown set', parallel: p.parallel, run: p.run || null, grader: p.grader === 'Raw' ? 'Raw' : p.grader, grade: p.grade,
-        url: /^https:\/\//.test(r.url || '') ? r.url : '', source: r.source || 'eBay API' });
+        set: p.set || r.set || 'Unknown set', parallel: p.parallel, run: p.run || null, grader: g.grader, grade: g.grade,
+        url: /^https:\/\//.test(r.url || '') ? r.url : '', source: r.source || 'eBay API',
+        // comps metadata (absent on older feeds)
+        id: r.id || (r.itemId ? 'ebay:' + r.itemId : null), market: r.market || (r.source === 'eBay' ? 'eBay' : r.source || null), cert: r.cert || null,
+        saleType: r.saleType || null, bids: r.bids ?? null, priceNote: r.priceNote || null, currency: r.currency || 'USD', origPrice: r.origPrice ?? null,
+        seenIn: r.seenIn || null, gradeConflict: !!(sg && tg.grader && tg.grader !== 'Raw' && (tg.grader !== sg.grader || tg.grade !== sg.grade)) });
     }
     return out;
   }

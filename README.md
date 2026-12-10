@@ -14,5 +14,11 @@ Sports card values built from data: grade multiples (Raw, PSA 6–10 vs PSA 9), 
 - You can also paste sold listings on the site's Import page. On Pages those are kept in your browser.
 - The site runs on real sales only (no simulated players). `site/indexes.json` lists each sport index's players; the nightly pull searches all of them.
 
+## Comps and cert lookup
+- **Last sold** (card page and Scan): every real sale of that exact card and grade, from every source, with the market, sale type (auction with bid count, Buy It Now, Best Offer accepted), cert number and a link. Filter by source. The same sale reported by two sources is counted once (matched by eBay item id, or cert + day + price).
+- **Best Offer**: the price is what the buyer paid. If only the asking price is known, the sale is listed but left out of the median and the value.
+- **Cert lookup**: type a PSA, BGS, SGC or CGC cert number on Scan (or open `#cert/BGS:0012345678`). Shows the card, grade, population, BGS subgrades (filled into the value), any earlier sales of that exact slab, and a link to the grader's own verification page. Certs not looked up yet get a "Request lookup" button, which opens a GitHub issue that the `Cert lookups` workflow answers.
+- Jobs: `scripts/cert-lookup.mjs` (PSA Public API via `PSA_TOKEN`; all four graders via GemRate `GEMRATE_API_KEY`), `scripts/pull-comps.mjs` (sources in `config/sources.json`: SellerComps for eBay with accepted offers, CardHobby, Goldin and PSA sales-by-grade, off until approved, key `SELLERCOMPS_API_KEY`; SportsCardsPro guide values, key `SPORTSCARDSPRO_TOKEN`). Tests: `node --test test/*.test.mjs`.
+
 ## Adding API keys
 Repo Settings → Secrets and variables → Actions → New repository secret. Never commit keys.

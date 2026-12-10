@@ -1,0 +1,59 @@
+name: Cert lookups
+on:
+  push:
+    branches: [main]
+    paths: [config/certs.json]
+  schedule:
+    - cron: "45 9 * * *" # 2:45 AM Mountain
+  issues:
+    types: [opened, labeled]
+  workflow_dispatch:
+permissions:
+  contents: write
+  issues: write
+concurrency: { group: data-commit, cancel-in-progress: false }
+jobs:
+  lookup:
+    # Issues only when they carry the cert-lookup label (the app's "Look it up" link adds it).
+    if: github.event_name != 'issues' || contains(github.event.issue.labels.*.name, 'cert-lookup')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - id: req
+        if: github.event_name == 'issues'
+        run: node scripts/cert-request.mjs
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+      - run: node scripts/cert-lookup.mjs
+        env:
+          PSA_TOKEN: ${{ secrets.PSA_TOKEN }}
+          GEMRATE_API_KEY: ${{ secrets.GEMRATE_API_KEY }}
+      - name: Commit results
+        run: |
+          git config user.name "slab-index-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A site/data config/certs.json 2>/dev/null || true
+          if ! git diff --cached --quiet; then git commit -m "Cert lookups" && git pull --rebase -q && git push; fi
+      - name: Answer the request
+        if: github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.req.outputs.key }}
+          NUM: ${{ github.event.issue.number }}
+        run: |
+          node -e '
+            const fs = require("fs"); const key = process.env.KEY;
+            let c = null; try { c = JSON.parse(fs.readFileSync("site/data/certs.json", "utf8")).certs[key]; } catch {}
+            const app = "https://dadermac19.github.io/slab-index/#cert/" + encodeURIComponent(key || "");
+            let msg;
+            if (!key) msg = "I could not find a grader (PSA, BGS, SGC or CGC) and a cert number in this request.";
+            else if (!c) msg = `No lookup service could answer for ${key} yet (PSA needs API approval; BGS, SGC and CGC need a GemRate key). It stays queued and is retried nightly.`;
+            else if (c.notFound) msg = `${key}: the grader has no record of this cert (${c.message || "not found"}). Newly graded cards can take a few days; it is retried in a week.`;
+            else msg = `${key}: ${[c.year, c.brand, c.subject, c.variety, c.cardNumber ? "#" + c.cardNumber : ""].filter(Boolean).join(" ") || c.description} — ${c.grader} ${c.grade}${c.population != null ? ` (pop ${c.population})` : ""}. Open it with comps: ${app} (live within a few minutes, after the site redeploys).`;
+            fs.writeFileSync("reply.md", msg + "\n\n---\n_Answered automatically by the Cert lookups workflow._\n");
+          '
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${NUM}/comments" -F body=@reply.md >/dev/null
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/${NUM}" -f state=closed >/dev/null
