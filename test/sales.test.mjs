@@ -67,3 +67,22 @@ test('outliers', () => {
   flagOutliers(rows, () => 'g');
   assert.deepEqual(rows.filter(r => r.outlier).map(r => r.price), [1000]);
 });
+
+test('community submissions: issue form parsed, junk and future dates dropped', async () => {
+  const { rowsFromIssue } = await import('../scripts/community-sales.mjs');
+  const body = "### Player\n\nLuka Doncic\n\n### Where did they sell?\n\nGoldin\n\n### Sales\n\n```text\nDec 3, 2026  $412.00  2018 Panini Prizm Luka Doncic #280 PSA 10\n2026-11-30 $95.00 2018 Panini Prizm Luka Doncic #280 PSA 9 https://www.ebay.com/itm/256000012345\nhello world\nJan 1, 2099 $50.00 2018 Prizm Luka PSA 9\n```\n\n### Confirm\n\n- [X] These are real completed sales";
+  const { rows, skipped } = rowsFromIssue(body, 7);
+  assert.equal(rows.length, 2); assert.equal(skipped, 2);
+  assert.equal(rows[0].market, 'Goldin'); assert.equal(rows[0].price, 412); assert.equal(rows[0].grader, 'PSA'); assert.equal(rows[0].grade, 10);
+  assert.equal(rows[1].id, 'ebay:256000012345'); assert.equal(rows[1].market, 'eBay');
+});
+
+test('The Card API rows: unconfirmed Best Offer flagged, eBay id kept', async () => {
+  const { rows } = await import('../scripts/sources/thecardapi.mjs');
+  const r = rows([
+    { id: 1, title: 'Luka PSA 10', platform: 'ebay', listing_type: 'Best Offer', sale_price: 500, sale_date: '2026-12-01', listing_url: 'https://www.ebay.com/itm/256000077777', price_confirmed: false, original_price: 500 },
+    { id: 2, title: 'Luka PSA 10', platform: 'goldin', listing_type: 'Auction', sale_price: '612.50', sale_date: '2026-12-02T00:00:00Z' },
+  ], { player: 'Luka Doncic' });
+  assert.equal(r[0].id, 'ebay:256000077777'); assert.equal(r[0].priceNote, 'best-offer-unknown');
+  assert.equal(r[1].market, 'Goldin'); assert.equal(r[1].price, 612.5); assert.equal(r[1].saleType, 'auction');
+});

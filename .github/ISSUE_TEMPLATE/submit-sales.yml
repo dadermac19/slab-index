@@ -1,0 +1,34 @@
+name: Submit sales
+description: Share sold listings so they count for everyone using Slab Index.
+title: "Sales: "
+labels: [submit-sales]
+body:
+  - type: markdown
+    attributes:
+      value: "Paste one sale per line with its date, price and title (or a CSV with date, price, title columns). Your own sales, auction results you copied by hand, and 130point or eBay sold results you looked up yourself are all fine. Please don't paste the output of a scraper."
+  - type: input
+    id: player
+    attributes:
+      label: Player
+      placeholder: Luka Doncic
+    validations: { required: true }
+  - type: dropdown
+    id: market
+    attributes:
+      label: Where did they sell?
+      options: [eBay, Goldin, Fanatics Collect, Heritage, PWCC, Alt, CardHobby, MySlabs, Whatnot, Card show / in person, Other]
+    validations: { required: true }
+  - type: textarea
+    id: sales
+    attributes:
+      label: Sales
+      description: "Example: Dec 3, 2026  $412.00  2018 Panini Prizm Luka Doncic #280 PSA 10"
+      render: text
+    validations: { required: true }
+  - type: checkboxes
+    id: ok
+    attributes:
+      label: Confirm
+      options:
+        - label: These are real completed sales, collected by hand or my own.
+          required: true

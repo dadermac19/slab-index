@@ -18,6 +18,7 @@ jobs:
         env:
           SELLERCOMPS_API_KEY: ${{ secrets.SELLERCOMPS_API_KEY }}
           SPORTSCARDSPRO_TOKEN: ${{ secrets.SPORTSCARDSPRO_TOKEN }}
+          THECARDAPI_KEY: ${{ secrets.THECARDAPI_KEY }}
       - name: Commit new sales
         run: |
           git config user.name "slab-index-bot"
