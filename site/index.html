@@ -260,7 +260,7 @@ const cardKey = (c) => [c.player, c.year, c.set, c.parallel].join('|');
 const cardData = (c, gk) => esc(JSON.stringify({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null, gk: gk || c.gk || null }));
 
 const TABS = ['home', 'scan', 'collection', 'market', 'grades'];
-const LAYERS = ['card', 'search', 'import', 'sources', 'about', 'trade', 'profit', 'pindex', 'watch', 'grading'];
+const LAYERS = ['card', 'search', 'import', 'sources', 'about', 'trade', 'profit', 'pindex', 'watch', 'grading', 'slab'];
 const state = {
   mode: 'real', userPickedMode: true, sample: [], constituents: null, imports: [], pulled: [], pulledAt: '', model: { sample: null, real: null },
   tab: 0, card: null, gk: null, showAllComps: false, setSel: null, preview: null, previewForm: null, db: null, dbNote: '',
@@ -273,7 +273,7 @@ state.recent = (localGet('slab-recent', []) || []).slice(0, 8);
 state.scans = (localGet('slab-scans', []) || []).slice(0, 8);
 
 // ---------- data layer
-const ROW_KEYS = ['date', 'price', 'title', 'player', 'year', 'set', 'parallel', 'run', 'grader', 'grade', 'url', 'source'];
+const ROW_KEYS = ['date', 'price', 'title', 'player', 'year', 'set', 'parallel', 'run', 'grader', 'grade', 'url', 'source', 'cert']; // cert added Dec 2026; older saved rows just lack it
 const packRow = (r) => ROW_KEYS.map(k => r[k] ?? null);
 const unpackRow = (a) => Object.fromEntries(ROW_KEYS.map((k, i) => [k, a[i]]));
 // Index constituents (indexes.json): the players each sport index is built from, and their sports.
@@ -489,7 +489,7 @@ function viewHome(M) {
   const spreads = [sp('PSA 10', 'PSA 9'), sp('PSA 9', 'PSA 8'), sp('PSA 10', 'Raw'), sp('PSA 9', 'Raw'), sp('PSA 9', 'BGS 9'), sp('PSA 10', 'SGC 10')].filter(Boolean);
   const movers = M.players.map(p => { const d = M.d.get(p); return { p, ch: Math.exp(d[M.T] - d[Math.max(0, M.T - 4)]) - 1, n: M.byPlayer.get(p).length }; }).filter(m => m.n >= 10).sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch)).slice(0, 8);
   const deals = [...M.sales].sort((a, b) => b.t - a.t).slice(0, 80).map(s => ({ s, v: M.value({ ...s }) })).filter(x => x.v && x.s.price < x.v.value * 0.85).slice(0, 4);
-  return `<div class="${trend}">${hero}</div>
+  return `<div class="sec" style="padding-top:4px;padding-bottom:0">${slabBox('slab-home')}</div><div class="${trend}">${hero}</div>
   ${rows.length ? `<div class="sec"><div class="sec-h"><h2>Your cards</h2><button class="more" data-goto="2">See all</button></div>${rows.slice(0, 5).map(x => watchRow(M, x.it, x.it.gk)).join('')}</div>` : ''}
   ${state.watch.length ? `<div class="sec"><div class="sec-h"><h2>Watchlist</h2><a class="more" href="#watch" data-push>${unseenAlerts(M).length ? `<span class="down">${unseenAlerts(M).length} new alert${unseenAlerts(M).length === 1 ? '' : 's'}</span>` : 'See all'}</a></div>${watchRows(M, state.watch.slice(0, 4))}</div>` : ''}
   <div class="sec"><div class="sec-h"><h2>${recent.length ? 'Recently viewed' : 'Most traded'}</h2></div>${(recent.length ? recent.slice(0, 5).map(c => watchRow(M, c, c.gk || defaultGk(M, c))) : top.map(c => watchRow(M, c, defaultGk(M, c)))).join('')}</div>
@@ -509,6 +509,7 @@ function viewHome(M) {
   <div class="sec"><p class="note" style="margin:0">${state.mode === 'sample' ? '' : `Running on ${realCount().toLocaleString('en-US')} real sales.`} <a class="link" href="#import">Import sales</a> · <a class="link" href="#sources">Data sources</a></p></div>`;
 }
 function bindHome(M, root) {
+  bindSlabBoxes(root);
   $$('[data-push]', root).forEach(a => a.addEventListener('click', () => { pushedLayer = true; }));
   const ot = $('#open-tools', root); if (ot) ot.onclick = openDrawer;
   $$('[data-cmp]', root).forEach(b => b.addEventListener('click', () => { state.cmp = b.dataset.cmp; goTab(4); }));
@@ -1123,7 +1124,8 @@ function certPanel(M, q) {
   const { grader, cert, key } = q, c = certRecord(key), v = VERIFY[grader](cert);
   const verify = `<a class="btn ghost" href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.label)}</a>`;
   const slab = slabSales(grader, cert);
-  const slabHtml = slab.length ? `<h3 style="margin-top:18px">This exact slab has sold ${slab.length} time${slab.length === 1 ? '' : 's'}</h3>${slab.map(s => `<div class="row"><span><span class="t">${money(s.price)}</span><span class="s">${esc([fmtDate(s.date), s.market || s.source, saleKind(s)].filter(Boolean).join(' · '))}</span></span><span class="r">${s.url ? `<a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">View ›</a>` : ''}</span></div>`).join('')}` : '';
+  const slabLink = `<a class="link" href="#slab/${encodeURIComponent(key)}">Full sale history of this slab ›</a>`;
+  const slabHtml = !slab.length ? `<p class="note" style="margin-top:14px">No public sales of this exact copy found. ${slabLink}</p>` : `<p style="margin-top:14px">${slabLink}</p><h3 style="margin-top:8px">This exact slab has sold ${slab.length} time${slab.length === 1 ? '' : 's'}</h3>${slab.map(s => `<div class="row"><span><span class="t">${money(s.price)}</span><span class="s">${esc([fmtDate(s.date), s.market || s.source, saleKind(s)].filter(Boolean).join(' · '))}</span></span><span class="r">${s.url ? `<a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">View ›</a>` : ''}</span></div>`).join('')}`;
   if (!c) {
     const issue = `https://github.com/${REPO}/issues/new?template=cert-lookup.yml&title=${encodeURIComponent('Cert lookup ' + key)}&grader=${encodeURIComponent(grader)}&cert=${encodeURIComponent(cert)}`;
     return `<div class="sec" style="padding-left:0;padding-right:0"><div class="t" style="font-weight:700;font-size:17px">${esc(grader)} cert ${esc(cert)}</div>
@@ -1174,6 +1176,66 @@ function openCertRoute() {
   const c = parseCertInput(decodeURIComponent(m[1]).replace(':', ' '));
   if (c) { state.certGrader = c.grader; state.scanQ = c.cert; state.scan = null; }
   history.replaceState(null, '', '#scan'); state.tab = 1; return true;
+}
+
+// ---------- SLAB HISTORY: has this exact copy (cert number) sold before?
+// Matches the cert number on every sale we hold: from the source's own data (PSA sales-by-grade, CardHobby),
+// from a cert written in the listing title, or from a "cert" column in shared/imported sales.
+const slabBox = (id) => `<form class="search slabbox" data-slabform style="margin:14px 0 0;border:1.5px solid var(--ink);border-radius:14px;padding:4px 6px 4px 12px;display:flex;align-items:center;gap:8px">
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M9 7h6M9 11h6"/></svg>
+  <input id="${id}" name="q" type="search" inputmode="numeric" autocomplete="off" placeholder="Has this slab sold? Cert #" aria-label="Cert number: see every sale of that exact slab" style="flex:1;border:0;background:none;font-size:16px;padding:10px 0;min-width:0;color:inherit;outline:none">
+  <button class="btn" type="submit" style="padding:9px 14px">Search</button></form>`;
+function bindSlabBoxes(root) {
+  $$('[data-slabform]', root).forEach(f => f.addEventListener('submit', (e) => { e.preventDefault(); const v = f.querySelector('input').value.trim(); if (!v) return; state.slabQ = v; pushedLayer = true; location.hash = 'slab'; }));
+}
+function certCoverage() {
+  const by = {}; let n = 0, total = 0;
+  for (const s of allSales()) { total++; if (!s.cert) continue; n++; const k = s.market || s.source || 'Other'; by[k] = (by[k] || 0) + 1; }
+  return { n, total, by };
+}
+function viewSlab() {
+  const q = parseCertInput(state.slabQ || '', state.slabGrader || 'PSA');
+  const top = `<div class="sec" style="padding-top:8px">
+    <p class="note" style="margin-top:0">Type the cert number from a PSA, BGS, SGC or CGC label to see every public sale of that exact copy, not just other cards in the same grade.</p>
+    <label class="search"><input id="slab-q" type="search" inputmode="numeric" autocomplete="off" placeholder="Cert number" aria-label="Cert number" value="${esc(state.slabQ || '')}"></label>
+    <div class="chips" role="group" aria-label="Grader" style="margin-top:10px">${GRADER_LIST.map(g => `<button data-sg="${g}" aria-pressed="${(q ? q.grader : state.slabGrader || 'PSA') === g}">${g}</button>`).join('')}</div></div>`;
+  if (!q) return { title: 'Slab history', body: top + (state.slabQ ? '<div class="sec"><p class="note">Enter just the digits from the label (SGC may include a dash).</p></div>' : '') };
+  const { grader, cert, key } = q, rec = certRecord(key), v = VERIFY[grader](cert);
+  const sales = slabSales(grader, cert), cov = certCoverage();
+  const id = rec && !rec.notFound ? `<div style="font-size:19px;font-weight:700;letter-spacing:-0.01em;margin-top:2px">${esc(certTitle(rec))}</div><div class="note" style="margin-top:2px">${esc(certCard(rec).gk)}${rec.population != null ? ` · pop ${Number(rec.population).toLocaleString('en-US')}` : ''}${rec.populationHigher != null ? `, ${Number(rec.populationHigher).toLocaleString('en-US')} higher` : ''}</div>`
+    : sales[0] ? `<div style="font-size:19px;font-weight:700;letter-spacing:-0.01em;margin-top:2px">${esc(sales[0].player)} · ${esc(cardName(sales[0]))}</div><div class="note" style="margin-top:2px">${esc(E.gradeKey(sales[0].grader, sales[0].grade))}, from the sale listing</div>` : '';
+  let hist;
+  if (sales.length) {
+    const asc = sales.slice().reverse();
+    hist = `<div class="sec"><div class="sec-h"><h2>Sold ${sales.length} time${sales.length === 1 ? '' : 's'}</h2>${sales.length > 1 ? `<span class="more ${cls(asc[asc.length - 1].price / asc[0].price - 1)}">${pct(asc[asc.length - 1].price / asc[0].price - 1, 0)} since first sale</span>` : ''}</div>
+      ${sales.map((s, i) => { const prev = sales[i + 1]; const ch = prev && s.priceNote !== 'best-offer-unknown' && prev.priceNote !== 'best-offer-unknown' ? s.price / prev.price - 1 : null;
+        return `<div class="row"><span><span class="t">${s.priceNote === 'best-offer-unknown' ? `<span class="muted">${money(s.price)} ask</span>` : money(s.price)}</span><span class="s" style="white-space:normal">${esc([fmtDate(s.date), s.market || s.source, saleKind(s), s.certFrom === 'title' ? 'cert read from the listing title' : ''].filter(Boolean).join(' · '))}</span></span><span class="r">${ch != null ? `<span class="${cls(ch)}">${pct(ch, 0)}</span>` : ''}${s.url ? `<small><a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">View ›</a></small>` : ''}</span></div>`; }).join('')}</div>`;
+  } else {
+    hist = `<div class="sec"><div style="padding:18px 16px;border-radius:14px;background:var(--fill)"><div style="font-size:18px;font-weight:700">No public sales of this copy found</div>
+      <p class="note" style="margin-bottom:0">None of the ${cov.n.toLocaleString('en-US')} sales we hold with a cert number match ${esc(grader)} ${esc(cert)}. That doesn't prove it never sold: see what we can and can't see below.</p></div></div>`;
+  }
+  const now = Date.now(), live = (state.asks && state.asksAt && now - Date.parse(state.asksAt) < 6 * 3600e3) ? state.asks.filter(a => E.certFromTitle(a.title) === cert.replace(/\D/g, '') || E.certFromTitle(a.title) === cert) : [];
+  const liveHtml = live.length ? `<div class="sec" style="background:var(--fill);border-radius:14px;margin:12px 12px 0;padding:16px 16px 6px"><div class="sec-h"><h2>For sale on eBay now</h2></div><p class="note" style="margin-top:0">Asking price, not a sale. From eBay.</p>
+    ${live.map(a => `<a class="row" href="${esc(a.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span><span class="t">${money(a.price)} <span class="muted" style="font-weight:500">${a.kind === 'auction' ? 'current bid' : 'ask'}</span></span><span class="s">${esc(a.title)}</span></span><span class="r muted">›</span></a>`).join('')}</div>` : '';
+  const add = `https://github.com/${REPO}/issues/new?template=submit-sales.yml&title=${encodeURIComponent('Sales: ' + key)}&sales=${encodeURIComponent(`Dec 1, 2026  $0.00  <title>  cert ${cert}`)}`;
+  const srcs = Object.entries(cov.by).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n.toLocaleString('en-US')}`).join(', ');
+  const coverage = `<div class="sec"><div class="sec-h"><h2>What we can see</h2></div>
+    <p class="note" style="margin-top:0">${cov.n ? `${cov.n.toLocaleString('en-US')} of ${cov.total.toLocaleString('en-US')} sales carry a cert number (${esc(srcs)}).` : 'None of the sales we hold carry a cert number yet.'}
+    A sale is matched when the cert is in the source's data, written in the listing title, or included in a shared sale. Most eBay sellers show the cert only in a photo or the item specifics, and eBay doesn't give us sold listings, so many past eBay sales of a slab aren't visible here yet. Goldin results usually leave the cert number out.</p>
+    <div class="btns"><a class="btn ghost" href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.label)}</a><a class="btn ghost" href="${esc(add)}" target="_blank" rel="noopener">Know a sale? Add it</a></div></div>`;
+  const head = `<div class="sec"><div class="lbl muted" style="font-size:13px">${esc(grader)} cert ${esc(cert)}</div>${id}</div>`;
+  return { title: 'Slab history', body: top + head + hist + liveHtml + coverage };
+}
+function bindSlab(M, root) {
+  const q = $('#slab-q', root); let t;
+  q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { state.slabQ = q.value; renderLayer(); const n = $('#slab-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350); });
+  $$('[data-sg]', root).forEach(b => b.addEventListener('click', () => { state.slabGrader = b.dataset.sg; const c = parseCertInput(state.slabQ || ''); if (c && c.typed) state.slabQ = c.cert; renderLayer(); }));
+}
+function openSlabRoute() {
+  const m = location.hash.match(/^#slab\/(.+)$/); if (!m) return false;
+  const c = parseCertInput(decodeURIComponent(m[1]).replace(':', ' '));
+  if (c) { state.slabGrader = c.grader; state.slabQ = c.cert; }
+  history.replaceState(null, '', '#slab'); return true;
 }
 
 // ---------- SOURCES (layer)
@@ -1855,9 +1917,9 @@ function openCard(c, gk) {
 function renderLayer() {
   const r = route(), layer = $('#layer');
   if (!LAYERS.includes(r)) { layer.classList.remove('open'); layer.setAttribute('aria-hidden', 'true'); return; }
-  const M = ['import', 'sources', 'about'].includes(r) ? null : model();
+  const M = ['import', 'sources', 'about', 'slab'].includes(r) ? null : model();
   const NODATA = [() => ({ title: { trade: 'Trade analyzer', profit: 'Profit scenarios', card: 'Card', search: 'Search', watch: 'Watchlist', grading: 'Grading ROI' }[r] || '', body: `<div class="empty" style="padding-top:56px"><h2 style="margin:0">No sales yet</h2><p class="note" style="max-width:300px">This needs real sales to price cards. ${esc(feedLine())} You can paste sold listings in the meantime.</p><a class="btn" href="#import">Import sales</a></div>` }), () => {}];
-  const V = !M && !['import', 'sources', 'about', 'pindex'].includes(r) ? NODATA : { card: [viewCard, bindCard], search: [viewSearch, bindSearch], import: [viewImport, bindImport], sources: [viewSources, () => {}], about: [viewAbout, () => {}], trade: [viewTrade, bindTrade], profit: [viewProfit, bindProfit], pindex: [viewPIndex, bindPIndex], watch: [viewWatch, bindWatch], grading: [viewGrading, bindGrading] }[r];
+  const V = !M && !['import', 'sources', 'about', 'pindex', 'slab'].includes(r) ? NODATA : { slab: [viewSlab, bindSlab], card: [viewCard, bindCard], search: [viewSearch, bindSearch], import: [viewImport, bindImport], sources: [viewSources, () => {}], about: [viewAbout, () => {}], trade: [viewTrade, bindTrade], profit: [viewProfit, bindProfit], pindex: [viewPIndex, bindPIndex], watch: [viewWatch, bindWatch], grading: [viewGrading, bindGrading] }[r];
   if (!V) return;
   const keep = $('#lbody').scrollTop, same = layer.dataset.r === r && layer.dataset.k === (r === 'card' ? cardKey(state.card || {}) : r);
   const o = V[0](M);
@@ -1913,11 +1975,12 @@ function render() {
   const M = model();
   for (const k in CHARTS) delete CHARTS[k];
   if (!M) {
-    $('#p-home').innerHTML = `<div class="hero" style="padding-top:20px"><div class="lbl">Slab Index runs on real sales only</div><div class="v" style="font-size:30px">Collecting sales</div>
+    $('#p-home').innerHTML = `<div class="sec" style="padding-top:4px;padding-bottom:0">${slabBox('slab-home')}</div><div class="hero" style="padding-top:20px"><div class="lbl">Slab Index runs on real sales only</div><div class="v" style="font-size:30px">Collecting sales</div>
       <p class="note" style="font-size:14px">${esc(feedLine())} Until then you can paste sold listings from 130point or eBay, and every screen runs on them right away.</p>
       <div class="btns"><a class="btn" href="#import" data-push>Import sales</a><a class="btn ghost" href="#about" data-push>How indexes work</a></div></div>
       <div class="sec" style="padding-bottom:0"><div class="sec-h"><h2>Index lineup</h2></div><p class="note" style="margin-top:0">The players each sport index is built from. Each one goes live once they have 10 real sales.</p></div>${lineupHtml(null)}`;
     $$('[data-push]', $('#p-home')).forEach(a => a.addEventListener('click', () => { pushedLayer = true; }));
+    bindSlabBoxes($('#p-home'));
     for (const id of ['p-collection', 'p-market', 'p-grades']) $('#' + id).innerHTML = '<div class="empty" style="padding-top:56px">Import some sales to see this page.</div>';
     $('#p-scan').innerHTML = viewScanLite(); bindScanLite($('#p-scan'));
   } else {
@@ -1934,13 +1997,14 @@ function render() {
 window.addEventListener('hashchange', () => {
   if ($('#sheet').classList.contains('open')) closeSheet();
   if (openCertRoute()) { render(); setTab(1); return; }
+  if (openSlabRoute()) { pushedLayer = false; renderLayer(); return; }
   const r = route();
   if (TABS.includes(r)) { pushedLayer = false; renderLayer(); if (TABS.indexOf(r) !== state.tab) setTab(TABS.indexOf(r)); }
   else renderLayer();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if ($('#drawer').classList.contains('open')) closeDrawer(); else if ($('#sheet').classList.contains('open')) closeSheet(); else if (LAYERS.includes(route())) closeLayer(); } });
 
-openCertRoute();
+openCertRoute(); openSlabRoute();
 const r0 = route();
 state.tab = TABS.includes(r0) ? TABS.indexOf(r0) : 0;
 tabBtns.forEach((b, k) => b.setAttribute('aria-selected', String(k === state.tab)));
