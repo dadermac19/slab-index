@@ -86,3 +86,15 @@ test('The Card API rows: unconfirmed Best Offer flagged, eBay id kept', async ()
   assert.equal(r[0].id, 'ebay:256000077777'); assert.equal(r[0].priceNote, 'best-offer-unknown');
   assert.equal(r[1].market, 'Goldin'); assert.equal(r[1].price, 612.5); assert.equal(r[1].saleType, 'auction');
 });
+
+test('cert numbers read from listing titles', async () => {
+  await import('../site/engine.js');
+  const E = globalThis.CardEngine;
+  assert.equal(E.certFromTitle('2018 Prizm Luka Doncic #280 PSA 10 Cert #87654321'), '87654321');
+  assert.equal(E.certFromTitle('2018 Prizm Luka #280 PSA 10 44592424'), '44592424');
+  assert.equal(E.certFromTitle('SGC 9 cert: 1234567-001'), '1234567-001');
+  assert.equal(E.certFromTitle('Luka /99 PSA 9 2018 #280'), null);
+  assert.equal(E.certFromTitle('item 256000012345 PSA 10'), null);
+  assert.equal(E.certFromTitle('2018 Prizm Luka PSA 10 20241201'), null);
+  assert.equal(E.rowsFromPulled([{ date: '2026-12-01', price: 5, title: 'Luka PSA 10 cert 12345678', player: 'Luka Doncic' }])[0].certFrom, 'title');
+});

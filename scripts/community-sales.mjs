@@ -29,7 +29,7 @@ export function rowsFromIssue(body, issueNumber) {
       const eb = ebayItemId(r.url);
       const title = r.title || [r.year, r.set, r.player, r.parallel !== 'Base' ? r.parallel : '', r.run ? '/' + r.run : '', r.grader !== 'Raw' ? `${r.grader} ${r.grade}` : ''].filter(Boolean).join(' ');
       return { id: eb ? 'ebay:' + eb : `community:${issueNumber}-${i}`, source: 'Community', market: eb ? 'eBay' : source, date: r.date, price: r.price, title, player: r.player,
-        year: r.year, set: r.set, url: r.url || '', grader: r.grader !== 'Raw' ? r.grader : null, grade: r.grader !== 'Raw' ? r.grade : null, submittedIn: issueNumber };
+        year: r.year, set: r.set, url: r.url || '', grader: r.grader !== 'Raw' ? r.grader : null, grade: r.grader !== 'Raw' ? r.grade : null, cert: r.cert || null, submittedIn: issueNumber };
     }),
   };
 }

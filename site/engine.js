@@ -389,7 +389,7 @@
       date: col(['date', 'sold date', 'sale date', 'end date']), price: col(['price', 'sale price', 'sold price', 'amount']),
       title: col(['title', 'name', 'listing title', 'item']), player: col(['player']), year: col(['year']),
       set: col(['set', 'product']), parallel: col(['parallel', 'variation']), run: col(['print_run', 'print run', 'serial', 'numbered']),
-      grader: col(['grader', 'company']), grade: col(['grade']), url: col(['url', 'link']), source: col(['source', 'platform']),
+      grader: col(['grader', 'company']), grade: col(['grade']), url: col(['url', 'link']), source: col(['source', 'platform']), cert: col(['cert', 'cert number', 'certification', 'certification number']),
     } : null;
     (hasHeader ? lines.slice(1) : lines).forEach((line, i) => {
       let date, price, title, f = {};
@@ -398,7 +398,7 @@
         const g = (k) => ci[k] >= 0 ? c[ci[k]] : '';
         date = parseDate(g('date') || ''); price = parsePrice(g('price')); title = g('title');
         f = { player: g('player'), year: +g('year') || undefined, set: g('set'), parallel: g('parallel'), run: +g('run') || undefined,
-          grader: g('grader'), grade: g('grade'), url: g('url'), source: g('source') };
+          grader: g('grader'), grade: g('grade'), url: g('url'), source: g('source'), cert: (g('cert') || '').replace(/[^0-9-]/g, '') };
       } else {
         const dm = line.match(/(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}\/\d{2,4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2},? \d{4})/i);
         const pm = line.match(/\$\s?([\d,]+(?:\.\d{1,2})?)/) || line.match(/(?:^|\t|,)\s*([\d,]+\.\d{2})\s*(?:$|\t|,)/);
@@ -416,6 +416,7 @@
         year: f.year || p.year || +defaults.year || null, set: f.set || p.set || defaults.set || 'Unknown set',
         parallel: f.parallel || p.parallel, run, grader: grader.toUpperCase() === 'RAW' ? 'Raw' : grader.toUpperCase(), grade,
         url: f.url && /^https:\/\//.test(f.url) ? f.url : '', source: f.source || defaults.source || 'Imported',
+        cert: f.cert || certFromTitle(title) || null,
       };
       if (!row.player) { skipped.push({ line: i + 1, text: line.slice(0, 120), reason: 'no player (fill in the Player box)' }); return; }
       if (p.lot) { skipped.push({ line: i + 1, text: line.slice(0, 120), reason: 'looks like a lot of several cards' }); return; }
@@ -425,6 +426,15 @@
   }
 
   /** Rows pulled by the nightly job: {date, price, title, player, url, source, itemId}. Titles are parsed here. */
+  /** A grading cert number written in a listing title: after "cert"/"cert #"/"certification", or a lone 8-10 digit number.
+   *  Card numbers (#280), print runs (/99), years and 11+ digit ids (eBay item ids) are not certs. */
+  function certFromTitle(title) {
+    const t = String(title || '');
+    const a = t.match(/\b(?:cert(?:ification)?|serial)\s*(?:no\.?|number|num|#|:)?\s*#?\s*(\d{7,10}(?:-\d{3})?)\b/i);
+    if (a) return a[1];
+    const b = t.match(/(?:^|[\s(#])(\d{8,10})(?=$|[\s),.])/);
+    return b && !/^(19|20)\d{6}$/.test(b[1]) ? b[1] : null; // skip 8-digit dates like 20241201
+  }
   function rowsFromPulled(list) {
     const out = [];
     for (const r of list || []) {
@@ -439,7 +449,8 @@
         set: p.set || r.set || 'Unknown set', parallel: p.parallel, run: p.run || null, grader: g.grader, grade: g.grade,
         url: /^https:\/\//.test(r.url || '') ? r.url : '', source: r.source || 'eBay API',
         // comps metadata (absent on older feeds)
-        id: r.id || (r.itemId ? 'ebay:' + r.itemId : null), market: r.market || (r.source === 'eBay' ? 'eBay' : r.source || null), cert: r.cert || null,
+        id: r.id || (r.itemId ? 'ebay:' + r.itemId : null), market: r.market || (r.source === 'eBay' ? 'eBay' : r.source || null), cert: r.cert || certFromTitle(r.title),
+        certFrom: r.cert ? (r.certFrom || 'data') : certFromTitle(r.title) ? 'title' : null,
         saleType: r.saleType || null, bids: r.bids ?? null, priceNote: r.priceNote || null, currency: r.currency || 'USD', origPrice: r.origPrice ?? null,
         seenIn: r.seenIn || null, gradeConflict: !!(sg && tg.grader && tg.grader !== 'Raw' && (tg.grader !== sg.grader || tg.grade !== sg.grade)) });
     }
@@ -604,5 +615,5 @@
   function mean(a) { const v = a.filter(x => isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; }
   function median(a) { const v = [...a].sort((x, y) => x - y), n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; }
 
-  root.CardEngine = { sportOf, SPORTS, salesIndex, chainIndex, buildIndexes, playerBreakdown, tierOf, buildModel, parseSalesText, parseTitle, rowsFromPulled, gradeKey, gradePos, PRIOR_GRADE, BASE_GRADE };
+  root.CardEngine = { certFromTitle, sportOf, SPORTS, salesIndex, chainIndex, buildIndexes, playerBreakdown, tierOf, buildModel, parseSalesText, parseTitle, rowsFromPulled, gradeKey, gradePos, PRIOR_GRADE, BASE_GRADE };
 })(typeof window !== 'undefined' ? window : globalThis);
