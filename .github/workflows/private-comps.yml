@@ -34,6 +34,12 @@ jobs:
       - name: Check the Cloudflare token (prints only yes/no)
         if: steps.ready.outputs.go == '1'
         run: |
+          # A pasted secret can carry a stray space or line break; strip it (and keep the cleaned value masked).
+          T=$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]'); A=$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')
+          echo "::add-mask::$T"; echo "::add-mask::$A"
+          [ "$T" != "$CLOUDFLARE_API_TOKEN" ] && echo "Token had stray whitespace; stripped."
+          echo "Token length: ${#T}"
+          echo "CLOUDFLARE_API_TOKEN=$T" >> "$GITHUB_ENV"; echo "CLOUDFLARE_ACCOUNT_ID=$A" >> "$GITHUB_ENV"; export CLOUDFLARE_API_TOKEN=$T CLOUDFLARE_ACCOUNT_ID=$A
           ck() { curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(process.argv[1]+": "+(j.success?"ok":"FAILED "+JSON.stringify((j.errors||[]).map(e=>e.code+" "+e.message))))}catch{console.log(process.argv[1]+": unreadable")}})' "$2"; }
           ck user/tokens/verify "token valid"
           ck "accounts/$CLOUDFLARE_ACCOUNT_ID" "account id matches token"
