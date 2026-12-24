@@ -1,10 +1,10 @@
 // Cert lookups for PSA, BGS (Beckett), SGC and CGC. Results go to site/data/certs.json for the app; tokens stay in secrets.
-//   PSA  → PSA Public API (secret PSA_TOKEN; PSA must approve the account). Free tier: 100 calls/day.
+//   PSA  → PSA Public API (secret PSA_TOKEN; PSA must approve the account). Moving to developer.collectors.com ("PSA Cert API", 25 free calls/day); its docs need a sign-in, so the endpoint here is still the old one.
 //   all  → GemRate Partner API (secret GEMRATE_API_KEY), which covers psa, beckett, sgc and cgc certs plus population.
 // Which certs: config/certs.json ("12345678" = PSA, or "BGS:0012345678", "SGC:1234567", "CGC:1234567001"),
 // plus any passed on the command line: node scripts/cert-lookup.mjs BGS:0012345678
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-const OUT = 'site/data/certs.json', MAX = 90;
+const OUT = "site/data/certs.json", MAX = 25; // PSA's new platform (developer.collectors.com) allows 25 free calls a day
 const PSA = (process.env.PSA_TOKEN || '').trim().replace(/^bearer\s+/i, '');
 const GEM = (process.env.GEMRATE_API_KEY || '').trim();
 const GRADERS = ['PSA', 'BGS', 'SGC', 'CGC'];

@@ -6,7 +6,7 @@ on:
     workflows: [Nightly sales pull, Cert lookups, Comps pull, Community sales]
     types: [completed]
   schedule:
-    - cron: "10 */3 * * *" # every 3 hours: refreshes live eBay listings (eBay requires listing data under 6 hours old)
+    - cron: "37 * * * *" # hourly: eBay listing data must be under 6 hours old, and GitHub often skips or delays scheduled runs
   workflow_dispatch:
 permissions:
   contents: read
