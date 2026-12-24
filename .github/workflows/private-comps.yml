@@ -102,6 +102,11 @@ jobs:
         env:
           PRIVATE_COMPS_URL: ${{ steps.url.outputs.url }}
           OWNER_TOKEN: ${{ secrets.OWNER_TOKEN }}
+      - name: Save derived ratios, indexes and card values (counts only in the log)
+        run: node scripts/private-derived.mjs
+        env:
+          PRIVATE_COMPS_URL: ${{ steps.url.outputs.url }}
+          OWNER_TOKEN: ${{ secrets.OWNER_TOKEN }}
   control:
     # Owner switches, run from Actions → Private comps store → Run workflow. Prints only counts and on/off states.
     if: github.event_name == 'workflow_dispatch' && inputs.action != 'deploy'
