@@ -13,9 +13,9 @@
     "ebayCategoryId": "261328"
   },
   "thecardapi": {
-    "enabled": false,
-    "why_off": "Sold rows compiled from public marketplace pages (their terms \u00a77); we carry responsibility for marketplace terms. Turn on only with Dade's OK. Needs secret THECARDAPI_KEY. Free tier: 2,000 rows/day, last 30 days.",
-    "maxRowsPerRun": 1800
+    "enabled": true,
+    "maxRowsPerRun": 1800,
+    "note": "Turned on 2026-12-24 with Dade's OK (free tier, until a licensed feed). Sold rows compiled from public marketplace pages (their terms \u00a77); we carry responsibility for marketplace terms. Needs secret THECARDAPI_KEY."
   },
   "sportscardspro": {
     "note": "Official paid API (guide values, not sales). Runs whenever secret SPORTSCARDSPRO_TOKEN exists.",
