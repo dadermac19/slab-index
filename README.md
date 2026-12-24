@@ -5,7 +5,13 @@ Sports card values built from data: grade multiples (Raw, PSA 6–10 vs PSA 9), 
 ## Tools (right-side menu, three lines in the header)
 - **Trade analyzer**: put cards (any grade, quantity) and cash on both sides; values each card with the comp model and says who wins on value today, with the chance of coming out ahead, plus player trend and liquidity per side.
 - **Profit scenarios**: pick a card and what you paid, then move levers (player performance in units of that player's own price swings, sport market move through the player's beta, award, injury, grade premium, hold time, fees). Shows profit, ROI, annualised return, 80% range and chance of profit.
-- **Player & sport indexes**: one index per player and per sport (Soccer, Basketball, Football, Baseball, Hockey), weighted by price, volume or equally, built either from all versions of a player's cards (grade/parallel adjusted, so 1/1s count) or only from repeat sales of the identical card. Player view splits base vs numbered vs /10-and-under incl. 1/1.
+- **Slab history** (`#slab`): every past sale of one exact slab, by cert number.
+
+## Indexes tab
+Four indexes behind one switch, each with a chart, ranges and a dropdown:
+- **Grades**: any grade vs any other (PSA 10 vs PSA 9, vs Raw, vs other graders).
+- **Parallels**: any version vs any other by print run (/49 vs /149, Silver vs Base), across all sets or one set. Compared inside the same player and set after removing grade and price trend; needs 3+ sales of each version, otherwise it falls back to the print-run curve and says so.
+- **Sports and Players**: one index per player and per sport (Soccer, Basketball, Football, Baseball, Hockey), weighted by price, volume or equally, built either from all versions of a player's cards (grade/parallel adjusted, so 1/1s count) or only from repeat sales of the identical card. Player view splits base vs numbered vs /10-and-under incl. 1/1.
 
 ## Investor tools
 - **Watchlist & price alerts** (star on any card, star in the header): alert when the value goes above or below a price, when a copy sells a set percent under value, or on every new sale. Checked whenever the app opens and new sales load; optional device notifications. Saved with the collection (account or this device).
@@ -13,6 +19,11 @@ Sports card values built from data: grade multiples (Raw, PSA 6–10 vs PSA 9), 
 - **Risk & liquidity** (card page): liquidity score from sales per week, typical wait to sell, 1-year return vs market, yearly swing, worst drop, beta, how far single sales scatter around value, and a compare toggle on the chart (player index or market index).
 - **Portfolio** (Collection): risk panel (return vs market, swing, beta, worst drop, bad-month loss, value-weighted liquidity, share in thin cards, concentration), realized gains from recorded sales, and CSV export.
 - All of these use sold prices only. eBay asks are never used (eBay API License §9.5).
+
+## Where the data comes in
+`site/data.js` is the only file that loads data. The screens in `index.html` call `SlabData.loadSales()` and the other loaders and never fetch anything themselves. To swap or add a sold-price source, edit `SALES_FEEDS` there: give a feed a `url`, or a `load()` function. Rows use the shape documented in `scripts/lib/sales.mjs`. The owner's private store (`site/private.js`) is one of those feeds and stays off without a sign-in (Data sources → Private store).
+
+The Scan tab reads a slab's QR code or barcode from a photo on the device (`vendor/zxing.min.js`, Apache 2.0, loaded only when needed).
 
 ## How it runs
 - `site/` is the whole website (static). `engine.js` holds the model; `index.html` the app.
