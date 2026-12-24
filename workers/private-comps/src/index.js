@@ -232,7 +232,7 @@ export async function handle(req, env) {
     if (r.error) return json({ error: r.error, text: String(r.text || '').replace(/[0-9a-f]{20,}/gi, '…').slice(0, 160) }, 200, env, req);
     const it = r.list[0] || {}, types = Object.fromEntries(Object.entries(it).map(([k, v]) => [k, Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v]));
     const mapped = TCA.rows(r.list, w);
-    return json({ topKeys: r.keys, items: r.list.length, hasNext: !!r.next, itemFields: types, mappedRows: mapped.length, keptAfterFilter: mapped.filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).length }, 200, env, req);
+    return json({ topKeys: r.keys, pagination: r.pagination, meta: r.meta, items: r.list.length, hasNext: !!r.next, itemFields: types, mappedRows: mapped.length, keptAfterFilter: mapped.filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).length }, 200, env, req);
   }
   const lm = path.match(/^\/cert-lookup\/([A-Za-z]+)\/([0-9-]{5,16})$/);
   if (req.method === 'GET' && lm) return json(await certLookup(env, lm[1].toUpperCase(), lm[2]), 200, env, req);
