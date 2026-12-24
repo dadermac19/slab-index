@@ -30,8 +30,8 @@ export function toRow(r, pulledAt) {
   const p = E.parseTitle(r.title || '');
   const grader = r.grader || (p.grader === 'Raw' ? 'Raw' : p.grader), grade = r.grade ?? p.grade;
   return { id: r.id, provider: PROVIDER, pulled_at: pulledAt, source: r.source, market: r.market, date: r.date, price: r.price, price_note: r.priceNote || null,
-    sale_type: r.saleType || null, title: r.title, url: r.url || null, player: r.player, year: p.year || null, set_name: p.set || 'Unknown set', parallel: p.parallel || 'Base',
-    run: p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: E.certFromTitle(r.title) || null, lot: p.lot };
+    sale_type: r.saleType || null, title: r.title, url: r.url || null, player: r.player, year: r.year || p.year || null, set_name: p.set || 'Unknown set', parallel: p.parallel || 'Base',
+    run: r.run || p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: r.cert || E.certFromTitle(r.title) || null, lot: p.lot };
 }
 const COLS = ['id', 'provider', 'pulled_at', 'source', 'market', 'date', 'price', 'price_note', 'sale_type', 'title', 'url', 'player', 'year', 'set_name', 'parallel', 'run', 'grader', 'grade', 'gk', 'cert'];
 async function insertRows(env, rows) {
@@ -255,6 +255,7 @@ export async function handle(req, env) {
     if ('pullEnabled' in body) await kvSet(env, 'pull_enabled', body.pullEnabled ? '1' : '0');
     if ('subscribed' in body) await kvSet(env, 'subscribed', body.subscribed ? '1' : '0');
     if ('keepDerived' in body) await kvSet(env, 'keep_derived', body.keepDerived ? '1' : '0');
+    if (body.restartPass) for (const k of ['cursor', 'page_cursor', 'page_n', 'deep_done_at', 'cycle_done_at']) await kvSet(env, k, k === 'cursor' || k === 'page_n' ? 0 : '');
     return json({ pullEnabled: (await kvGet(env, 'pull_enabled')) === '1', subscribed: (await kvGet(env, 'subscribed')) === '1', keepDerived: (await kvGet(env, 'keep_derived')) === '1' }, 200, env, req);
   }
   if (req.method === 'POST' && path === '/pull') return json(await pullSlice(env, { force: url.searchParams.get('force') === '1' }), 200, env, req);

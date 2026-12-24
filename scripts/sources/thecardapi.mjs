@@ -13,16 +13,21 @@ export async function sales(key, q, { from, cursor } = {}) {
   const list = Array.isArray(j) ? j : j.data || j.sales || j.results || j.items || [];
   return { list, next: j.next_cursor || j.nextCursor || (j.pagination && j.pagination.next_cursor) || null, keys: Object.keys(j || {}) };
 }
+// Field names confirmed against a live response on 2026-12-24 (data[], pagination, meta; 25 sales a page):
+// id, platform, listing_type/sale_type, title, sale_date/sold_at, price, price_usd, currency, listing_url, grade, grader,
+// grading_company, cert, price_confirmed, year, card_number, print_run, ucid (their card id), match_confidence…
 export function rows(list, w) {
   return list.map(it => {
     const market = MARKET[String(it.platform || '').toLowerCase().replace(/\s+/g, '_')] || it.platform || 'Unknown';
     const eb = market === 'eBay' ? (ebayItemId(it.listing_url) || null) : null;
     const confirmed = it.price_confirmed !== false;
-    const type = String(it.listing_type || '').toLowerCase();
+    const type = String(it.sale_type || it.listing_type || '').toLowerCase();
+    const price = num(it.price_usd ?? (String(it.currency || 'USD').toUpperCase() === 'USD' ? it.price : null) ?? it.sale_price);
     return {
-      id: eb ? 'ebay:' + eb : 'tca:' + it.id, source: 'The Card API', market, date: iso(it.sale_date), price: num(it.sale_price),
+      id: eb ? 'ebay:' + eb : 'tca:' + it.id, source: 'The Card API', market, date: iso(it.sale_date || it.sold_at), price,
       priceNote: confirmed ? null : 'best-offer-unknown', saleType: /auction/.test(type) ? 'auction' : /offer/.test(type) ? 'best-offer' : 'fixed',
-      title: it.title, url: it.listing_url || '', player: w.player, sport: w.sport || '', grader: normGrader(it.grader), grade: normGrade(it.grade),
+      title: it.title, url: it.listing_url || '', player: w.player, sport: w.sport || '', grader: normGrader(it.grading_company || it.grader), grade: normGrade(it.grade),
+      cert: it.cert ? String(it.cert).replace(/[^0-9-]/g, '') || null : null, year: it.year || null, run: num(it.print_run) || null, ucid: it.ucid || null,
     };
   }).filter(r => r.price > 0 && r.date && r.title);
 }
