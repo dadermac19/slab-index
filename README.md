@@ -29,8 +29,11 @@ Sports card values built from data: grade multiples (Raw, PSA 6–10 vs PSA 9), 
 
 ## Free sold data (eBay's sold API is partners-only)
 - **Community sales**: Import page → *Share with everyone* opens the `Submit sales` issue form, prefilled. The `Community sales` workflow parses it (same parser as Import), de-duplicates, and adds it to `site/data/community-sales.json`. Owner and collaborator submissions go in automatically; anyone else's once a maintainer adds the `approved` label.
-- **Live eBay listings** (`scripts/pull-asks.mjs`, Browse API): asking prices and current bids, rebuilt at every deploy (every 3 hours) and never committed. eBay's API License forbids using them to model prices (§9.5), wants them kept apart from other data and under 6 hours old (§8.1), and requires deleting ended listings, so ended prices are not captured.
+- **Live eBay listings** (`scripts/pull-asks.mjs`, Browse API): asking prices and current bids, rebuilt at every deploy (hourly) and never committed. eBay's API License forbids using them to model prices (§9.5), wants them kept apart from other data and under 6 hours old (§8.1), and requires deleting ended listings, so ended prices are not captured.
 - **The Card API** (`scripts/sources/thecardapi.mjs`): free tier of sold rows; off in `config/sources.json` until approved; key `THECARDAPI_KEY`.
 
 ## Adding API keys
 Repo Settings → Secrets and variables → Actions → New repository secret. Never commit keys.
+
+## Brand
+Logo files are in `brand/` (`slab-index-logo-light.png`, `slab-index-logo-dark.png`).

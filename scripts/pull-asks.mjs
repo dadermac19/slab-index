@@ -1,6 +1,6 @@
 // Live eBay listings (asking prices, not sales) through the eBay Browse API, written into the deployed site only.
 // eBay API License rules this follows (developer.ebay.com/products/license, checked Dec 2026):
-//   §8.1(c)    listing data shown must be no more than 6 hours older than eBay → refreshed every 3 hours; the app hides it after 6.
+//   §8.1(c)    listing data shown must be no more than 6 hours older than eBay → refreshed hourly; the app hides it after 6.
 //   §8.1(b)(1) delete eBay content once it is no longer on eBay → the file is rebuilt from scratch each run and never committed.
 //   §8.1(b)(2) eBay content kept visually separate from non-eBay content → its own section in the app.
 //   §9.5       no using eBay content to suggest or model prices → never fed into values, indexes or comps.
@@ -43,7 +43,8 @@ for (const w of searches) {
     if (!(price > 0) || (p.currency && p.currency !== 'USD')) continue;
     if (it.itemEndDate && Date.parse(it.itemEndDate) < now) continue;
     items.set(it.itemId, { itemId: it.itemId, title: it.title, player: w.player, price, kind: auction ? 'auction' : 'fixed',
-      bestOffer: (it.buyingOptions || []).includes('BEST_OFFER'), bids: it.bidCount ?? null, endsAt: it.itemEndDate || null, url: it.itemWebUrl || '' });
+      bestOffer: (it.buyingOptions || []).includes('BEST_OFFER'), bids: it.bidCount ?? null, endsAt: it.itemEndDate || null, url: it.itemWebUrl || '',
+      image: (it.thumbnailImages && it.thumbnailImages[0] && it.thumbnailImages[0].imageUrl) || (it.image && it.image.imageUrl) || '' });
   }
   await new Promise(r => setTimeout(r, 150));
 }

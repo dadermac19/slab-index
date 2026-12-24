@@ -39,7 +39,7 @@ a { color: inherit; }
 /* shell */
 .app { position: fixed; inset: 0; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; padding-top: var(--sat); }
 .top { height: var(--top); flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 20px; }
-.word { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; letter-spacing: -0.02em; }
+.word { flex: 1; min-width: 0; white-space: nowrap; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; letter-spacing: -0.02em; }
 .word .m { width: 13px; height: 18px; border: 2px solid var(--ink); border-radius: 3px; position: relative; flex: none; }
 .word .m::after { content: ""; position: absolute; left: 1px; right: 1px; top: 1px; height: 4px; background: var(--ink); border-radius: 1px; }
 .ib { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--ink); }
@@ -53,6 +53,15 @@ a { color: inherit; }
 .tag { font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; margin-right: 4px; white-space: nowrap; }
 .tag i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); margin-right: 6px; vertical-align: 1px; }
 .tag.real i { background: var(--up); }
+@media (max-width: 374px) { .tag { display: none; } }
+/* live eBay listings: kept in their own filled box, apart from sold data */
+.live { background: var(--fill); border-radius: 14px; margin: 12px 12px 0; padding: 16px 16px 6px; }
+.live .search { background: var(--bg); margin: 10px 0; }
+.live .chips { margin: 0 -16px; padding: 2px 16px; }
+.live .seg { background: var(--bg); } .live .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); box-shadow: none; }
+.live .row { grid-template-columns: 44px minmax(0, 1fr) auto; text-decoration: none; color: inherit; }
+.live .row .s { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.live .th { width: 44px; height: 58px; border-radius: 6px; background: var(--line); object-fit: contain; display: block; }
 .tabs { height: var(--tabs); flex: none; display: grid; grid-template-columns: repeat(5, 1fr); position: relative; border-bottom: 1px solid var(--line); }
 .tabs button { font-size: 14.5px; letter-spacing: -0.01em; font-weight: 600; color: var(--muted); transition: color .15s; }
 .tabs button[aria-selected="true"] { color: var(--ink); }
@@ -765,6 +774,10 @@ function bindSearch(M, root) {
     const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = (terms.length ? M.cards.filter(c => { const s = `${c.player} ${c.year} ${c.set} ${c.parallel} ${c.run ? '/' + c.run : ''}`.toLowerCase(); return terms.every(t => s.includes(t)); }) : [...M.cards].sort((a, b) => b.n - a.n)).slice(0, 30);
     res.innerHTML = `<div class="sec-h"><h2>${terms.length ? hits.length + (hits.length === 30 ? '+' : '') + ' cards' : 'Most traded'}</h2></div>` + (hits.length ? hits.map(c => cardRow(c, null, `<span class="r">${money(c.last.price)}<small>${c.n} sales</small></span>`)).join('') : '<div class="empty">No cards match. Try a player or a set name.</div>');
+    if (terms.length && asksFresh()) {
+      const live = state.asks.filter(a => (!a.endsAt || Date.parse(a.endsAt) > Date.now()) && terms.every(t => (a.player + ' ' + a.title).toLowerCase().includes(t)));
+      if (live.length) res.insertAdjacentHTML('beforeend', `<div class="live" style="margin:20px 0 0"><div class="sec-h"><h2>Live on eBay</h2><span class="more">${live.length.toLocaleString('en-US')}</span></div><p class="note" style="margin-top:0">${asksStamp()}</p>${live.slice(0, 15).map(listingRow).join('')}</div>`);
+    }
     bindCardLinks(res);
   };
   q.addEventListener('input', show); show(); bindCardLinks($('#recent') || document.createElement('div'));
@@ -1018,6 +1031,46 @@ async function loadAsks() {
     render();
   } catch {}
 }
+const asksFresh = () => !!(state.asks && state.asks.length && state.asksAt && Date.now() - Date.parse(state.asksAt) < 6 * 3600e3);
+const endsIn = (t) => { const m = Math.max(0, Math.round((Date.parse(t) - Date.now()) / 60000)); return m < 60 ? `${m}m left` : m < 2880 ? `${Math.round(m / 60)}h left` : `${Math.round(m / 1440)}d left`; };
+const listingRow = (a) => `<a class="row" href="${esc(a.url)}" target="_blank" rel="noopener">${a.image ? `<img class="th" src="${esc(a.image)}" alt="" loading="lazy" decoding="async">` : '<span class="th"></span>'}<span><span class="t">${esc(a.player)}</span><span class="s">${esc(a.title)}</span></span><span class="r">${money(a.price)}<small>${a.kind === 'auction' ? `bid${a.bids != null ? ` · ${a.bids}` : ''}` : a.bestOffer ? 'or offer' : 'Buy It Now'}</small>${a.kind === 'auction' && a.endsAt ? `<small>${esc(endsIn(a.endsAt))}</small>` : ''}</span></a>`;
+const asksStamp = () => `Asking prices and current bids, not sales, and never used in our values. From eBay, updated ${esc(new Date(state.asksAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))}.`;
+state.live = { q: '', player: '', kind: 'all', n: 30 };
+function liveHits() {
+  const L = state.live, now = Date.now(), terms = L.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const out = state.asks.filter(a => (!L.player || a.player === L.player) && (L.kind === 'all' || a.kind === L.kind) && (!a.endsAt || Date.parse(a.endsAt) > now) && terms.every(t => (a.player + ' ' + a.title).toLowerCase().includes(t)));
+  // Auctions first, soonest ending on top; fixed prices after them, high to low.
+  return out.sort((a, b) => (a.kind === b.kind ? (a.kind === 'auction' ? Date.parse(a.endsAt || 0) - Date.parse(b.endsAt || 0) : b.price - a.price) : a.kind === 'auction' ? -1 : 1));
+}
+// Browse and search every live listing. Works with no sold data at all.
+function liveBox() {
+  if (!asksFresh()) return '';
+  const L = state.live, players = [...new Set(state.asks.map(a => a.player))].sort();
+  return `<div class="live" data-live><div class="sec-h"><h2>Live on eBay</h2><span class="more" data-ln></span></div><p class="note" style="margin-top:0">${asksStamp()}</p>
+    <label class="search"><input type="search" data-lq placeholder="Player, year, set, grade" autocomplete="off" aria-label="Search live eBay listings" value="${esc(L.q)}"></label>
+    <div class="chips"><button data-lp="" aria-pressed="${!L.player}">All</button>${players.map(p => `<button data-lp="${esc(p)}" aria-pressed="${L.player === p}">${esc(p)}</button>`).join('')}</div>
+    <div class="seg">${[['all', 'All'], ['auction', 'Auctions'], ['fixed', 'Buy It Now']].map(([k, t]) => `<button data-lk="${k}" aria-pressed="${L.kind === k}">${t}</button>`).join('')}</div>
+    <div data-lr></div></div>`;
+}
+function bindLiveBox(root) {
+  const box = $('[data-live]', root); if (!box) return;
+  const L = state.live, q = $('[data-lq]', box), out = $('[data-lr]', box);
+  const show = () => {
+    const hits = liveHits(); $('[data-ln]', box).textContent = `${hits.length.toLocaleString('en-US')} listings`;
+    out.innerHTML = hits.length ? hits.slice(0, L.n).map(listingRow).join('') + (hits.length > L.n ? '<div class="btns" style="padding:12px 0"><button class="btn ghost" data-lm>Show more</button></div>' : '') : '<div class="empty">No live listings match. We track the players in the index lineup.</div>';
+    const m = $('[data-lm]', out); if (m) m.onclick = () => { L.n += 60; show(); };
+  };
+  const pick = (attr, key) => $$(`[${attr}]`, box).forEach(b => b.addEventListener('click', () => { L[key] = b.getAttribute(attr); L.n = 30; $$(`[${attr}]`, box).forEach(x => x.setAttribute('aria-pressed', String(x === b))); show(); }));
+  pick('data-lp', 'player'); pick('data-lk', 'kind');
+  let t; q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { L.q = q.value; L.n = 30; show(); }, 120); });
+  show();
+}
+// Home teaser: the next auctions to end.
+function liveTeaser() {
+  if (!asksFresh()) return '';
+  const now = Date.now(), next = state.asks.filter(a => a.kind === 'auction' && a.endsAt && Date.parse(a.endsAt) > now).sort((a, b) => Date.parse(a.endsAt) - Date.parse(b.endsAt)).slice(0, 5);
+  return `<div class="live"><div class="sec-h"><h2>Ending soon on eBay</h2><button class="more" data-goto="3">All ${state.asks.length.toLocaleString('en-US')}</button></div><p class="note" style="margin-top:0">${asksStamp()}</p>${next.map(listingRow).join('')}</div>`;
+}
 function asksSec(c, gk) {
   if (!state.asks || !state.asksAt || Date.now() - Date.parse(state.asksAt) > 6 * 3600e3) return '';
   const now = Date.now();
@@ -1250,7 +1303,7 @@ function viewSources() {
     ['SellerComps', 'Completed sales from eBay (with accepted Best Offer prices), CardHobby, Goldin, and PSA sales by grade (eBay, Fanatics Collect, Goldin, Heritage).', 'Third-party paid API that collects this data itself, not licensed by those sites. Built in but switched off until approved.', 'https://sellercomps.com/docs'],
     ['CardHobby', 'China\'s largest card marketplace; prices in CNY.', 'No public API found. Available through SellerComps when switched on; shown in comps but kept out of values because it is a different market.', ''],
     ['Community', 'Sales people paste in and share from the Import page.', 'Free. Owner and collaborator submissions go in automatically; anyone else\'s once approved.', `https://github.com/${REPO}/issues/new?template=submit-sales.yml`],
-    ['eBay live listings', 'Asking prices and current bids on the card page.', "Browse API, refreshed every 3 hours. eBay's API License doesn't allow these to feed values, or keeping ended listings to capture sold prices.", 'https://developer.ebay.com/products/license'],
+    ['eBay live listings', 'Asking prices and current bids in Market, Search and the card page.', "Browse API, refreshed hourly. eBay's API License doesn't allow these to feed values, or keeping ended listings to capture sold prices.", 'https://developer.ebay.com/products/license'],
     ['The Card API', 'Sold rows from eBay (with Best Offer prices), Goldin, Fanatics Collect and others. Free tier is 2,000 rows a day, last 30 days.', 'Compiled from public pages, not licensed by the marketplaces; their terms make us responsible. Built in, switched off.', 'https://www.thecardapi.com/docs'],
     ['130point', 'Free search over eBay sold prices, including accepted Best Offers.', 'No public API. Paste results on the Import page.', ''],
     ['Goldin', 'High-end auction results. Owned by eBay since 2024.', 'No public API. Through SellerComps when switched on, or paste by hand.', ''],
@@ -1919,6 +1972,7 @@ function renderLayer() {
   if (!LAYERS.includes(r)) { layer.classList.remove('open'); layer.setAttribute('aria-hidden', 'true'); return; }
   const M = ['import', 'sources', 'about', 'slab'].includes(r) ? null : model();
   const NODATA = [() => ({ title: { trade: 'Trade analyzer', profit: 'Profit scenarios', card: 'Card', search: 'Search', watch: 'Watchlist', grading: 'Grading ROI' }[r] || '', body: `<div class="empty" style="padding-top:56px"><h2 style="margin:0">No sales yet</h2><p class="note" style="max-width:300px">This needs real sales to price cards. ${esc(feedLine())} You can paste sold listings in the meantime.</p><a class="btn" href="#import">Import sales</a></div>` }), () => {}];
+  if (r === 'search' && !M && asksFresh()) NODATA.splice(0, 2, () => ({ title: 'Search', body: liveBox() }), (_, root) => { bindLiveBox(root); setTimeout(() => { const q = $('[data-lq]', root); if (q && route() === 'search') q.focus(); }, 300); });
   const V = !M && !['import', 'sources', 'about', 'pindex', 'slab'].includes(r) ? NODATA : { slab: [viewSlab, bindSlab], card: [viewCard, bindCard], search: [viewSearch, bindSearch], import: [viewImport, bindImport], sources: [viewSources, () => {}], about: [viewAbout, () => {}], trade: [viewTrade, bindTrade], profit: [viewProfit, bindProfit], pindex: [viewPIndex, bindPIndex], watch: [viewWatch, bindWatch], grading: [viewGrading, bindGrading] }[r];
   if (!V) return;
   const keep = $('#lbody').scrollTop, same = layer.dataset.r === r && layer.dataset.k === (r === 'card' ? cardKey(state.card || {}) : r);
@@ -1971,22 +2025,26 @@ const PANELS = [['home', viewHome, bindHome], ['scan', viewScanPage, bindScanPag
 function render() {
   const tag = $('#tag');
   const nReal = realCount();
-  tag.className = 'tag' + (nReal ? ' real' : ''); tag.innerHTML = `<i></i>${nReal ? 'Live' : 'No data yet'}`;
+  tag.className = 'tag' + (nReal || asksFresh() ? ' real' : ''); tag.innerHTML = `<i></i>${nReal ? 'Live' : asksFresh() ? 'eBay live' : 'No data'}`;
   const M = model();
   for (const k in CHARTS) delete CHARTS[k];
   if (!M) {
-    $('#p-home').innerHTML = `<div class="sec" style="padding-top:4px;padding-bottom:0">${slabBox('slab-home')}</div><div class="hero" style="padding-top:20px"><div class="lbl">Slab Index runs on real sales only</div><div class="v" style="font-size:30px">Collecting sales</div>
+    $('#p-home').innerHTML = `<div class="sec" style="padding-top:4px;padding-bottom:0">${slabBox('slab-home')}</div><div class="hero" style="padding-top:20px"><div class="lbl">Values, indexes and comps</div><div class="v" style="font-size:30px">Waiting on sold data</div>
       <p class="note" style="font-size:14px">${esc(feedLine())} Until then you can paste sold listings from 130point or eBay, and every screen runs on them right away.</p>
-      <div class="btns"><a class="btn" href="#import" data-push>Import sales</a><a class="btn ghost" href="#about" data-push>How indexes work</a></div></div>
+      <div class="btns"><a class="btn" href="#import" data-push>Import sales</a><a class="btn ghost" href="#about" data-push>How it works</a></div></div>
+      ${liveTeaser()}
       <div class="sec" style="padding-bottom:0"><div class="sec-h"><h2>Index lineup</h2></div><p class="note" style="margin-top:0">The players each sport index is built from. Each one goes live once they have 10 real sales.</p></div>${lineupHtml(null)}`;
     $$('[data-push]', $('#p-home')).forEach(a => a.addEventListener('click', () => { pushedLayer = true; }));
     bindSlabBoxes($('#p-home'));
-    for (const id of ['p-collection', 'p-market', 'p-grades']) $('#' + id).innerHTML = '<div class="empty" style="padding-top:56px">Import some sales to see this page.</div>';
+    $$('[data-goto]', $('#p-home')).forEach(b => b.addEventListener('click', () => goTab(+b.dataset.goto)));
+    for (const [id, what] of [['p-collection', 'Your collection is valued from sold prices.'], ['p-market', 'Sales volume and movers come from sold prices.'], ['p-grades', 'Grade indexes such as PSA 10 vs PSA 9 come from sold prices.']]) $('#' + id).innerHTML = (id === 'p-market' ? liveBox() : '') + `<div class="empty" style="padding-top:${id === 'p-market' ? 28 : 56}px"><span>${what} None are loaded yet.</span><a class="btn ghost" href="#import">Import sales</a></div>`;
+    bindLiveBox($('#p-market'));
     $('#p-scan').innerHTML = viewScanLite(); bindScanLite($('#p-scan'));
   } else {
     for (const [id, view, bind] of PANELS) {
       const el = $('#p-' + id), top = el.scrollTop;
-      el.innerHTML = view(M); el.scrollTop = top;
+      el.innerHTML = view(M) + (id === 'market' ? liveBox() : ''); el.scrollTop = top;
+      if (id === 'market') bindLiveBox(el);
       bindCardLinks(el); bindRanges(el); bindCharts(el); bind(M, el);
       $$('[data-goto]', el).forEach(b => b.addEventListener('click', () => goTab(+b.dataset.goto)));
     }
