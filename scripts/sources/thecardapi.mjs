@@ -26,7 +26,7 @@ export function rows(list, w) {
     const price = num(it.price_usd ?? (String(it.currency || 'USD').toUpperCase() === 'USD' ? it.price : null) ?? it.sale_price);
     return {
       id: eb ? 'ebay:' + eb : 'tca:' + it.id, source: 'The Card API', market, date: iso(it.sale_date || it.sold_at), price,
-      priceNote: confirmed ? null : 'best-offer-unknown', saleType: /auction/.test(type) ? 'auction' : /offer/.test(type) ? 'best-offer' : 'fixed',
+      priceNote: confirmed ? null : 'best-offer-unknown', saleType: /auction/.test(type) ? 'auction' : /offer/.test(type) ? 'best-offer' : /fixed|buy.?it.?now|bin|store/.test(type) ? 'fixed' : null,
       title: it.title, url: it.listing_url || '', player: w.player, sport: w.sport || '', grader: normGrader(it.grading_company || it.grader), grade: normGrade(it.grade),
       cert: it.cert ? String(it.cert).replace(/[^0-9-]/g, '') || null : null, year: it.year || null, run: num(it.print_run) || null, ucid: it.ucid || null, cardNumber: it.card_number || null, manufacturer: it.manufacturer || null,
     };
