@@ -272,6 +272,7 @@ input.rng::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; bac
 <script src="data.js" charset="utf-8"></script>
 <script src="insights.js" charset="utf-8"></script>
 <script src="offer.js" charset="utf-8"></script>
+<script src="visitor.js" charset="utf-8"></script>
 <script src="accuracy.js" charset="utf-8"></script>
 <script>
 (() => {
@@ -327,7 +328,7 @@ function lineupHtml(M) {
 const NO_SALES = "Sold prices aren't live yet.";
 const sharedCount = () => ((state.feeds || []).find(f => f.id === 'community') || {}).count || 0;
 const feedsOn = () => (state.feeds || []).filter(f => f.count);
-const feedLine = () => { const on = feedsOn().filter(f => f.updatedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]; return on ? `Last updated ${fmtDate(on.updatedAt)}.` : realCount() ? '' : NO_SALES; };
+const feedLine = () => { if (!realCount() && SlabVisitor.on()) return SlabVisitor.stamp(); const on = feedsOn().filter(f => f.updatedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]; return on ? `Last updated ${fmtDate(on.updatedAt)}.` : realCount() ? '' : NO_SALES; };
 // Every read goes through SlabData (data.js). Nothing else in this file fetches data.
 async function loadAllSales(refresh = false) {
   const r = await SlabData.loadSales().catch(() => ({ sales: [], exclude: [], feeds: [], failed: true }));
@@ -336,8 +337,14 @@ async function loadAllSales(refresh = false) {
     const mark = (fs) => fs.map(f => [f.id, f.count, f.updatedAt].join(':')).join('|'), lost = r.failed || r.feeds.some(f => f.status === 'error' && state.feeds.some(o => o.id === f.id && o.count));
     if (lost || mark(r.feeds) === mark(state.feeds) || refreshBusy()) return;
   }
-  state.feedSales = r.sales; state.modelExclude = r.exclude; state.feeds = r.feeds; state.loadFailed = r.failed; state.loading = false;
-  state.model = null; render();
+  state.feedSales = r.sales; state.modelExclude = r.exclude; state.feeds = r.feeds; state.loadFailed = r.failed;
+  state.model = null;
+  // No sales on this device: visitors get the finished results instead. Waits a moment for them, so the empty state doesn't flash first.
+  if (!r.sales.length && !SlabData.privateOn() && !SlabVisitor.on()) {
+    const go = SlabVisitor.start(visitorHelp).then(on => { if (on) { state.loadFailed = false; if (!state.loading) render(); } });
+    if (state.loading) await Promise.race([go, new Promise(ok => setTimeout(ok, 1500))]);
+  }
+  state.loading = false; render();
 }
 // New sales arrive on their own: checked every half hour while the app is open, and when someone comes back to it.
 const REFRESH_MS = 30 * 60e3;
@@ -557,6 +564,7 @@ const gradeOrder = (a, b) => (E.gradePos(b) - E.gradePos(a)) || ((GRADER_RANK[a.
 function centreChips(root) { $$('.chips', root).forEach(c => { const on = $('[aria-pressed="true"]', c); if (on && on.offsetLeft + on.offsetWidth > c.clientWidth - 30) c.scrollLeft = on.offsetLeft - c.offsetLeft - (c.clientWidth - on.offsetWidth) / 2; }); }
 // Shown wherever a screen is waiting for sold prices.
 const setupBox = (what) => state.loadFailed ? `<div class="setup"><b>Couldn't load sales</b><p class="note">Check your connection and try again.</p><button class="link" data-retry>Try again</button></div>`
+  : SlabVisitor.on() ? `<div class="setup"><b>This part opens soon</b><p class="note">Card values, search, your collection and every index already work.</p></div>`
   : `<div class="setup"><b>${NO_SALES}</b><p class="note">${what} They load here by themselves, so there's nothing to set up.</p></div>`;
 const bindSetup0 = (root) => { $$('[data-retry]', root).forEach(b => b.onclick = () => { state.loading = true; state.loadFailed = false; render(); loadAllSales(); }); $$('[data-push]', root).forEach(a => a.addEventListener('click', () => { pushedLayer = true; })); };
 function bindSetup(root) {
@@ -573,17 +581,30 @@ function toolTiles() {
 }
 const cardWord = (n) => `${n} card${n === 1 ? '' : 's'}`;
 const paidTotal = () => state.collection.reduce((a, it) => a + (it.cost || 0), 0);
-const unpricedRow = (it) => cardRow(it, it.gk, `<span class="r">${it.cost ? money(it.cost) : '–'}<small>${it.cost ? 'paid' : 'no cost'}</small></span>`);
+// Cards with no model behind them, priced by the store one at a time. v: undefined while loading, null when we have no price.
+const visitorTotal = (screen) => { const rows = state.collection.map(it => ({ it, v: SlabVisitor.price(it, it.gk, screen) })), ok = rows.filter(r => r.v), paid = ok.filter(r => r.it.cost); return { rows, n: ok.length, loading: rows.some(r => r.v === undefined), value: ok.reduce((a, r) => a + r.v, 0), cost: paid.reduce((a, r) => a + r.it.cost, 0), now: paid.reduce((a, r) => a + r.v, 0) }; };
+const visitorHero = (t) => `<div class="hero"><div class="lbl">Your collection · ${cardWord(t.rows.length)}</div><div class="v">${money(t.value)}</div><div class="sub">${t.cost ? changeLine(t.now, t.cost, 'total gain') : ''}<span class="muted">${t.loading ? ' Pricing your cards…' : t.n < t.rows.length ? `${t.cost ? ' · ' : ''}${t.n} of ${t.rows.length} priced` : ''}</span></div></div>`;
+const unpricedRow = (it, i, l, screen = 'collection') => { const v = SlabVisitor.on() ? SlabVisitor.price(it, it.gk, screen) : null; return v ? cardRow(it, it.gk, `<span class="r">${money(v)}<small class="${it.cost ? cls(v - it.cost) : ''}">${it.cost ? `${signMoney(v - it.cost)} · ${pct(v / it.cost - 1, 0)}` : 'our value'}</small></span>`) : cardRow(it, it.gk, `<span class="r">${it.cost ? money(it.cost) : '–'}<small>${it.cost ? 'paid' : 'no cost'}</small></span>`); };
+function visitorMarket() {
+  const all = SlabVisitor.market(), end = all[all.length - 1].x, cut = all.filter(p => p.x >= end - RANGE_W[state.homeRange]), pts = cut.length > 1 ? cut : all, f = pts[0], l = pts[pts.length - 1];
+  return `<div class="${trendOf(l.y, f.y)}"><div class="hero"><div class="lbl">Card market index ${infoBtn('market')}</div><div class="v" id="hc-v">${idxNum(l.y)}</div><div class="sub" id="hc-s"><span class="${cls(l.y - f.y)}">${pct(l.y / f.y - 1)}</span> <span class="muted">since ${esc(fmtDate(f.date))}</span></div></div>
+    ${lineChart('hc', pts, { fmt: idxNum, sub: (p, f0) => `<span class="${cls(p.y - f0.y)}">${pct(p.y / f0.y - 1)}</span> <span class="muted">${esc(p.label)}</span>`, label: 'Card market index over time' })}${ranges('homeRange', ['3M', '6M', '1Y', 'All'])}</div>`;
+}
+const HOME_SPREADS = [['PSA 10', 'PSA 9'], ['PSA 9', 'PSA 8'], ['PSA 10', 'Raw'], ['PSA 9', 'Raw'], ['PSA 9', 'BGS 9'], ['PSA 10', 'SGC 10']];
+function spreadTiles(M) {
+  const list = HOME_SPREADS.map(([a, b]) => { const n = M.ratioNow(a, b); if (!n || n.assumed) return null; const then = M.ratioSeries(a, b).find(p => p.week >= M.T - 13); return { a, b, r: n.ratio, ch: then ? n.ratio / then.ratio - 1 : NaN }; }).filter(Boolean);
+  return list.length ? `<div class="sec"><div class="sec-h"><h2>Grade spreads</h2><button class="more" data-goto="4">All indexes</button></div><div class="hs">${list.map(x => `<button class="tile" data-cmp="${esc(x.a + '|' + x.b)}"><span class="k">${esc(x.a)}</span><span class="k2">vs ${esc(x.b)}</span><span class="v">${mult(x.r)}</span><span class="c ${cls(x.ch)}">${isFinite(x.ch) ? pct(x.ch, 1) + ' 3M' : '&nbsp;'}</span></button>`).join('')}</div></div>` : '';
+}
 function viewHomeEmpty() {
-  const n = state.collection.length, paid = paidTotal();
+  const n = state.collection.length, paid = paidTotal(), on = SlabVisitor.on(), vt = n && on ? visitorTotal('home') : null, G = on && SlabVisitor.model('grades');
   return `<div class="sec" style="padding-top:4px;padding-bottom:0">${slabBox('slab-home')}</div>
-    ${n ? `<div class="hero"><div class="lbl">Your collection · ${cardWord(n)}</div><div class="v">${money(paid)}</div><div class="sub muted">what you paid</div></div>`
-      : `<div class="hero" style="padding-top:22px"><div class="v" style="font-size:30px">Know what your cards are worth</div><p class="note" style="font-size:15px">Add the cards you own, or watch the ones you want.</p></div>`}
+    ${n && SlabVisitor.on() && vt.n ? visitorHero(vt) : n ? `<div class="hero"><div class="lbl">Your collection · ${cardWord(n)}</div><div class="v">${money(paid)}</div><div class="sub muted">what you paid</div></div>`
+      : on && SlabVisitor.market() ? visitorMarket() : `<div class="hero" style="padding-top:22px"><div class="v" style="font-size:30px">Know what your cards are worth</div><p class="note" style="font-size:15px">Add the cards you own, or watch the ones you want.</p></div>`}
     <div class="btns" style="padding:0 20px"><button class="btn" data-manual>Add a card</button><button class="btn ghost" data-goto="1">Scan a slab</button></div>
-    ${setupBox('Values, comps and indexes start as soon as sold prices are live.')}
-    ${n ? `<div class="sec"><div class="sec-h"><h2>Your cards</h2><button class="more" data-goto="2">See all</button></div>${state.collection.slice(0, 5).map(unpricedRow).join('')}</div>` : ''}
+    ${on ? '' : setupBox('Values, comps and indexes start as soon as sold prices are live.')}
+    ${n ? `<div class="sec"><div class="sec-h"><h2>Your cards</h2><button class="more" data-goto="2">See all</button></div>${state.collection.slice(0, 5).map((it, i, l) => unpricedRow(it, i, l, 'home')).join('')}</div>` : ''}
     ${state.watch.length ? `<div class="sec"><div class="sec-h"><h2>Watchlist</h2><a class="more" href="#watch" data-push>See all</a></div>${watchRows(null, state.watch.slice(0, 4))}</div>` : ''}
-    ${liveTeaser()}${toolTiles()}`;
+    ${G ? spreadTiles(G) : ''}${liveTeaser()}${toolTiles()}`;
 }
 const skeleton = () => `<div role="status" aria-label="Loading sales" style="padding-top:20px">${[40, 62, 30, 88, 88, 88, 70].map((w, i) => `<div class="skel" style="width:${w}%;${i === 1 ? 'height:38px' : ''}"></div>`).join('')}</div>`;
 function viewHome(M) {
@@ -611,8 +632,6 @@ function viewHome(M) {
   const last = M.daily[M.daily.length - 1], prev30 = M.daily.slice(-31, -1);
   const avg30 = prev30.reduce((a, d) => a + d.total, 0) / Math.max(prev30.length, 1);
   const daySales = M.sales.filter(s => s.date.slice(0, 10) === last.date).sort((a, b) => b.price - a.price);
-  const sp = (a, b) => { const n = M.ratioNow(a, b); if (!n || n.assumed) return null; const s = M.ratioSeries(a, b); const then = s.find(p => p.week >= M.T - 13); return { a, b, r: n.ratio, ch: then ? n.ratio / then.ratio - 1 : NaN }; };
-  const spreads = [sp('PSA 10', 'PSA 9'), sp('PSA 9', 'PSA 8'), sp('PSA 10', 'Raw'), sp('PSA 9', 'Raw'), sp('PSA 9', 'BGS 9'), sp('PSA 10', 'SGC 10')].filter(Boolean);
   const movers = M.players.map(p => { const d = M.d.get(p); return { p, ch: Math.exp(d[M.T] - d[Math.max(0, M.T - 4)]) - 1, n: M.byPlayer.get(p).length }; }).filter(m => m.n >= 10).sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch)).slice(0, 8);
   const deals = [...M.sales].sort((a, b) => b.t - a.t).slice(0, 80).map(s => ({ s, v: M.value({ ...s }) })).filter(x => x.v && x.s.price < x.v.value * 0.85).slice(0, 4);
   return `<div class="sec" style="padding-top:4px;padding-bottom:0">${slabBox('slab-home')}</div><div class="${trend}">${hero}</div>
@@ -625,14 +644,15 @@ function viewHome(M) {
     <div><span>vs 30-day avg</span><span class="${cls(last.total - avg30)}">${pct(last.total / avg30 - 1, 0)}</span></div><div><span>Top sale</span><span>${daySales[0] ? moneyShort(daySales[0].price) : '–'}</span></div></div>
     ${daySales.slice(0, 3).map(s => saleRow(s, esc(s.gk))).join('')}</div>
   ${movers.length ? `<div class="sec"><div class="sec-h"><h2>Movers</h2><span class="more">4 weeks</span></div><div class="hs">${movers.map(m => `<button class="tile" data-player="${esc(m.p)}"><span class="k">${esc(m.p)}</span><span class="k2">${m.n} sales</span><span class="v ${cls(m.ch)}">${pct(m.ch, 1)}</span></button>`).join('')}</div></div>` : ''}
-  ${spreads.length ? `<div class="sec"><div class="sec-h"><h2>Grade spreads</h2><button class="more" data-goto="4">All indexes</button></div><div class="hs">${spreads.map(x => `<button class="tile" data-cmp="${esc(x.a + '|' + x.b)}"><span class="k">${esc(x.a)}</span><span class="k2">vs ${esc(x.b)}</span><span class="v">${mult(x.r)}</span><span class="c ${cls(x.ch)}">${pct(x.ch, 1)} 3M</span></button>`).join('')}</div></div>` : ''}
+  ${spreadTiles(M)}
   ${deals.length ? `<div class="sec"><div class="sec-h"><h2>Sold under value</h2></div>${deals.map(x => saleRow(x.s, `<span class="up">${pct(x.s.price / x.v.value - 1, 0)}</span> vs ${money(x.v.value)}`)).join('')}<p class="note">Recent sales well below the model's value. Condition can explain some of the gap.</p></div>` : ''}
   <div class="sec"><p class="note" style="margin:0">Running on ${realCount().toLocaleString('en-US')} real sales. ${esc(feedLine())} <a class="link" href="#sources" data-push>About the data</a></p></div>`;
 }
+const bindSpreads = (root) => $$('[data-cmp]', root).forEach(b => b.addEventListener('click', () => { state.cmp = b.dataset.cmp; openIndexTab('grades'); goTab(4); }));
 function bindHome(M, root) {
   bindSlabBoxes(root);
   $$('[data-push]', root).forEach(a => a.addEventListener('click', () => { pushedLayer = true; }));
-  $$('[data-cmp]', root).forEach(b => b.addEventListener('click', () => { state.cmp = b.dataset.cmp; openIndexTab('grades'); goTab(4); }));
+  bindSpreads(root);
   $$('[data-player]', root).forEach(b => b.addEventListener('click', () => { const c = [...M.cards].filter(c => c.player === b.dataset.player).sort((a, b) => b.n - a.n)[0]; if (c) openCard(c); }));
 }
 
@@ -643,10 +663,10 @@ function viewCollection(M) {
   if (!rows.length) return `<div class="empty" style="padding-top:56px"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="1.4" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="1.5"/><path d="M6 8h12"/></svg><h2 style="margin:0">Start your collection</h2><p class="note" style="max-width:300px;margin:0 auto">Add the cards you own with what you paid. Their values update with every new sale, and you'll see your gain or loss at a glance.</p><div class="btns" style="width:100%;max-width:320px"><button class="btn" data-manual>Add a card</button><button class="btn ghost" data-goto="1">Scan a slab</button></div></div>${state.sold.length ? soldSec() + '<div class="sec"><button class="btn ghost block" id="coll-csv">Export CSV for taxes</button></div>' : ''}`;
   const priced = rows.filter(r => r.p);
   if (!priced.length) {
-    const paid = paidTotal(), real1 = state.sold.reduce((a, s) => a + s.realized, 0);
-    return `<div class="hero"><div class="lbl">What you paid · ${cardWord(rows.length)}</div><div class="v">${money(paid)}</div>${state.sold.length ? `<div class="sub"><span class="${cls(real1)}">${signMoney(real1)}</span> <span class="muted">realized from sales</span></div>` : ''}</div>
-      ${M ? '<div class="setup"><b>No prices for these cards yet</b><p class="note">None of the sales we have are for these players.</p></div>' : setupBox('Each card gets a value and a gain or loss once sold prices are live.')}
-      <div class="sec"><div class="sec-h"><h2>Cards</h2><button class="more" data-manual>Add</button></div>${rows.map(x => unpricedRow(x.it)).join('')}
+    const vt = !M && SlabVisitor.on() ? visitorTotal('collection') : null, paid = paidTotal(), real1 = state.sold.reduce((a, s) => a + s.realized, 0);
+    return `${vt && (vt.n || vt.loading) ? visitorHero(vt) + (state.sold.length ? `<div class="hero" style="padding-top:4px"><div class="sub"><span class="${cls(real1)}">${signMoney(real1)}</span> <span class="muted">realized from sales</span></div></div>` : '') : `<div class="hero"><div class="lbl">What you paid · ${cardWord(rows.length)}</div><div class="v">${money(paid)}</div>${state.sold.length ? `<div class="sub"><span class="${cls(real1)}">${signMoney(real1)}</span> <span class="muted">realized from sales</span></div>` : ''}</div>`}
+      ${vt ? (vt.loading || vt.n ? '' : '<div class="setup"><b>No prices for these cards yet</b><p class="note">Each one gets a value when it, or a close version of it, sells.</p></div>') : M ? '<div class="setup"><b>No prices for these cards yet</b><p class="note">None of the sales we have are for these players.</p></div>' : setupBox('Each card gets a value and a gain or loss once sold prices are live.')}
+      <div class="sec"><div class="sec-h"><h2>Cards</h2><button class="more" data-manual>Add</button></div>${rows.map((x, i, l) => unpricedRow(x.it, i, l)).join('')}
         <p class="note">${state.collRef ? 'Saved to your account.' : 'Saved on this device.'} ${esc(state.collNote)} To book a sale, open the card and tap Record a sale.</p>
         <button class="btn ghost block" id="coll-csv" style="margin-top:6px">Export CSV for taxes</button></div>${soldSec()}`;
   }
@@ -723,14 +743,20 @@ const IX_TABS = [['grades', 'Grades'], ['parallels', 'Parallels'], ['sport', 'Sp
 state.ixTab = localGet('slab-ixtab', 'grades');
 const ixSeg = () => `<div class="sec" style="padding:12px 20px 0"><div class="seg" role="group" aria-label="Index type" style="margin:0">${IX_TABS.map(([k, t]) => `<button data-ixtab="${k}" aria-pressed="${state.ixTab === k}">${t}</button>`).join('')}</div></div>`;
 function viewIndexes(M) {
-  if (!M) return ixSeg() + viewIndexesEmpty();
+  if (!M) {
+    const t = state.ixTab, V = SlabVisitor.model(t, state.parSet);
+    if (V) return ixSeg() + (t === 'grades' ? viewGrades(V) : viewParallels(V));
+    return ixSeg() + (SlabVisitor.viewIndex(t) || viewIndexesEmpty());
+  }
   if (state.ixTab === 'grades') return ixSeg() + viewGrades(M);
   if (state.ixTab === 'parallels') return ixSeg() + viewParallels(M);
   state.ix.kind = state.ixTab; return ixSeg() + viewPIndex(M);
 }
 function bindIndexes(M, root) {
   $$('[data-ixtab]', root).forEach(b => b.onclick = () => openIndexTab(b.dataset.ixtab));
+  if (!M && $('#cmp-a, #pc-a', root)) return state.ixTab === 'grades' ? bindGrades(M, root) : bindParallels(M, root);
   if (!M) {
+    SlabVisitor.bindIndex(root);
     const A = $('#ec-a', root), B = $('#ec-b', root), k = state.ixTab === 'grades' ? 'cmp' : 'pcmp';
     if (A) {
       const set = (a, b) => { state[k] = a + '|' + b; paint('grades'); }, [a0, b0] = state[k].split('|');
@@ -762,7 +788,7 @@ const PAR_PRESETS = [['/49', '/149'], ['/25', '/99'], ['/10', '/25'], ['/99', '/
 state.pcmp = '/49|/149'; state.parSet = ''; state.parRange = '1Y';
 function viewParallels(M) {
   const sets = Object.keys(M.parallel).sort(); if (state.parSet && !M.parallel[state.parSet]) state.parSet = '';
-  const inSet = (k) => !state.parSet || M.sales.some(s => s.setKey === state.parSet && M.versionOf(s) === k);
+  const inSet = (k) => !state.parSet || M.inSet ? true : M.sales.some(s => s.setKey === state.parSet && M.versionOf(s) === k);
   const vs = M.versions.filter(v => v.n >= 3 && inSet(v.key)), has = (k) => vs.some(v => v.key === k);
   if (vs.length < 2) return `<div class="empty">No set here has two versions to compare yet.</div>`;
   let [a, b] = state.pcmp.split('|');
@@ -779,13 +805,13 @@ function viewParallels(M) {
       <span class="selbox"><select id="pc-b" aria-label="Second version">${opts(b)}</select></span>${infoBtn('parallel')}</div>
     <div class="pair" style="margin-top:8px"><span class="selbox"><select id="pc-set" aria-label="Set"><option value="">All sets</option>${sets.map(x => `<option ${x === state.parSet ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></span></div>
     <div class="v" id="pc-v" style="margin-top:12px">${now ? mult(now.ratio) : '–'}</div>
-    <div class="sub" id="pc-s">${!now ? '' : now.src === 'curve' ? '<span class="muted">' + (M.pooled.fitted ? 'Estimated from print runs, too few direct sales' : 'Assumed until there are more sales') + '</span>' : `${cs.length > 1 ? `<span class="${cls(l.y - f.y)}">${pct(l.y / f.y - 1, 1)}</span> <span class="muted">${esc((M.T < RANGE_W[state.parRange] ? 'since ' + l0(cs[0].x, M) : RANGE_TXT[state.parRange]))} · ` : '<span class="muted">'}±${(now.se * 100).toFixed(1)}%</span>`}</div></div>
-    ${cs.length > 1 ? lineChart('pc', cs, { fmt: (v) => mult(v), sub: (p, f0) => `<span class="${cls(p.y - f0.y)}">${pct(p.y / f0.y - 1, 1)}</span> <span class="muted">${esc(p.label)}</span>`, label: `${a} vs ${b} over time` }) : `<div class="ghostchart">Not enough cards sold in both versions to draw a history${state.parRange === 'All' ? '' : ' for this period'}</div>`}${ranges('parRange', ['3M', '6M', '1Y', 'All'])}</div>
+    <div class="sub" id="pc-s">${!now ? '' : now.src === 'curve' ? '<span class="muted">' + (M.pooled && M.pooled.fitted ? 'Estimated from print runs, too few direct sales' : 'Assumed until there are more sales') + '</span>' : `${cs.length > 1 ? `<span class="${cls(l.y - f.y)}">${pct(l.y / f.y - 1, 1)}</span> <span class="muted">${esc((M.T < RANGE_W[state.parRange] ? 'since ' + l0(cs[0].x, M) : RANGE_TXT[state.parRange]))} · ` : '<span class="muted">'}±${(now.se * 100).toFixed(1)}%</span>`}</div></div>
+    ${cs.length > 1 ? lineChart('pc', cs, { fmt: (v) => mult(v), sub: (p, f0) => `<span class="${cls(p.y - f0.y)}">${pct(p.y / f0.y - 1, 1)}</span> <span class="muted">${esc(p.label)}</span>`, label: `${a} vs ${b} over time` }) : `<div class="ghostchart">${M.loading ? 'Loading…' : 'Not enough cards sold in both versions to draw a history'}${M.loading || state.parRange === 'All' ? '' : ' for this period'}</div>`}${ranges('parRange', ['3M', '6M', '1Y', 'All'])}</div>
   <div class="sec" style="padding-top:12px"><p class="note" style="margin:0">${now ? `${/^\//.test(a) ? 'A card numbered ' + esc(ver(a)) : 'A ' + esc(a)} sells for ${mult(now.ratio)} the price of ${/^\//.test(b) ? 'one numbered ' + esc(ver(b)) : esc(b)}, same player, set and grade${now.src === 'sales' ? `. Measured on ${now.n.toLocaleString('en-US')} sales in the past year` : ''}.` : ''}</p>
     ${quick.length ? `<div class="chips" style="margin-top:12px">${quick.map(([x, y]) => `<button data-pcmp="${esc(x + '|' + y)}" aria-pressed="${state.pcmp === x + '|' + y}">${esc(x)} / ${esc(y)}</button>`).join('')}</div>` : ''}</div>
-  <div class="sec"><div class="sec-h"><h2>Every version vs ${esc(base)}</h2><span class="more">${esc(state.parSet || 'All sets')}</span></div>
-    ${ladder.map(({ v, r }) => `<button class="row" data-pcmp="${esc(v.key + '|' + base)}"><span><span class="t">${esc(ver(v.key))}</span><span class="s">${r.src === 'curve' ? (M.pooled.fitted ? 'Estimated from print runs' : 'Assumed until there are more sales') : `${r.n.toLocaleString('en-US')} sales compared · ±${(r.se * 100).toFixed(1)}%`}</span></span><span class="r">${mult(r.ratio, r.ratio >= 10 ? 1 : 2)}</span><span class="hbar"><i style="width:${Math.max(2, Math.log(Math.max(r.ratio, 1.01)) / mx * 100).toFixed(1)}%;${r.src === 'curve' ? 'opacity:.35' : ''}"></i></span></button>`).join('')}
-    <p class="note">Halving the print run multiplies the price by about ${mult(Math.pow(2, M.pooled.slope))}${M.pooled.fitted ? '' : ' (assumed until there is more data)'}.</p></div>`;
+  <div class="sec" ${ladder.length ? '' : 'hidden'}><div class="sec-h"><h2>Every version vs ${esc(base)}</h2><span class="more">${esc(state.parSet || 'All sets')}</span></div>
+    ${ladder.map(({ v, r }) => `<button class="row" data-pcmp="${esc(v.key + '|' + base)}"><span><span class="t">${esc(ver(v.key))}</span><span class="s">${r.src === 'curve' ? (M.pooled && M.pooled.fitted ? 'Estimated from print runs' : 'Assumed until there are more sales') : `${r.n.toLocaleString('en-US')} sales compared · ±${(r.se * 100).toFixed(1)}%`}</span></span><span class="r">${mult(r.ratio, r.ratio >= 10 ? 1 : 2)}</span><span class="hbar"><i style="width:${Math.max(2, Math.log(Math.max(r.ratio, 1.01)) / mx * 100).toFixed(1)}%;${r.src === 'curve' ? 'opacity:.35' : ''}"></i></span></button>`).join('')}
+    ${M.pooled ? `<p class="note">Halving the print run multiplies the price by about ${mult(Math.pow(2, M.pooled.slope))}${M.pooled.fitted ? '' : ' (assumed until there is more data)'}.</p>` : ''}</div>`;
 }
 function bindParallels(M, root) {
   const top = () => $('#p-grades').scrollTo({ top: 0, behavior: 'smooth' }), set = (a, b) => { state.pcmp = a + '|' + b; paint('grades'); };
@@ -875,13 +901,16 @@ function positionRow(M, it) {
 const starBtn = (c, gk) => `<button class="ib star" id="watch-btn" aria-pressed="${!!findWatch(c, gk)}" aria-label="${findWatch(c, gk) ? 'Edit price alerts' : 'Add to watchlist'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg></button>`;
 function viewCardUnpriced(M, c) {
   if (!state.gk) state.gk = defaultGk(M, c);
-  const gk = state.gk, owned = state.collection.filter(it => cardKey(it) === cardKey(c)), sold = allSales().some(s => sameCard(s, c) && E.gradeKey(s.grader, s.grade) === gk);
+  const gk = state.gk, owned = state.collection.filter(it => cardKey(it) === cardKey(c));
+  if (!M && SlabVisitor.on()) return { title: c.player, body: SlabVisitor.viewCard(c, gk, { asks: asksSec(c, gk), owned: owned.length ? `<div class="sec"><div class="sec-h"><h2>Your position</h2></div>${owned.map(it => positionRow(M, it)).join('')}</div>` : '' }), dock: unpricedDock(c, gk, owned) };
+  const sold = allSales().some(s => sameCard(s, c) && E.gradeKey(s.grader, s.grade) === gk);
   return { title: c.player, body: `<div class="hero" style="padding-top:8px"><div class="lbl">${esc(cardName(c))} · ${esc(gk)}</div><div class="v muted">No value yet</div></div>
     ${M ? `<div class="setup"><b>No sales of ${esc(c.player)} yet</b><p class="note">This card gets a value once one of their cards shows up in the sales.</p></div>` : setupBox('This card gets a value, a price chart and its comps once sold prices are live.')}
     ${owned.length ? `<div class="sec"><div class="sec-h"><h2>Your position</h2></div>${owned.map(it => positionRow(M, it)).join('')}</div>` : ''}
     ${sold ? lastSoldSec(c, gk) : ''}${asksSec(c, gk)}`,
-    dock: `<div class="dock trend-up"><div class="info"><b>${esc(gk)}</b>${owned.length ? `You own ${owned.length}` : 'Not in your collection'}</div>${starBtn(c, gk)}<button class="btn" id="add-btn">${owned.length ? 'Add another' : 'Add to collection'}</button></div>` };
+    dock: unpricedDock(c, gk, owned) };
 }
+const unpricedDock = (c, gk, owned) => `<div class="dock trend-up"><div class="info"><b>${esc(gk)}</b>${owned.length ? `You own ${owned.length}` : 'Not in your collection'}</div>${starBtn(c, gk)}<button class="btn" id="add-btn">${owned.length ? 'Add another' : 'Add to collection'}</button></div>`;
 // Every sale of one card in one grade, newest first. `_odd`: far from its usual price, so probably another card, a lot or a typo.
 function cardSales(c, gk) {
   const list = allSales().filter(s => sameCard(s, c) && E.gradeKey(s.grader, s.grade) === gk).sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -1113,7 +1142,7 @@ function openManualAdd(pre = {}) {
       const gk = E.gradeKey(v('#man-gr'), parseFloat($('#man-g').value)), M = model();
       closeSheet();
       if (mine) { state.collection.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...c, gk, cost: parseFloat(v('#man-cost').replace(/[^0-9.]/g, '')) || 0, date: v('#man-date'), ...(cq ? { cert: cq.cert } : {}) }); await saveCollection(); if (cq) openCard(c, gk, `${v('#man-gr')}:${cq.cert}`); }
-      else if (!findWatch(c, gk)) { const p1 = valuePath(M, { ...c, gk }); state.watch.unshift({ ...c, gk, added: new Date().toISOString(), v0: p1 ? p1.r.value : null, above: null, below: null, deal: 15, anySale: false }); await saveWatch(); }
+      else if (!findWatch(c, gk)) { const p1 = valuePath(M, { ...c, gk }); state.watch.unshift({ ...c, gk, added: new Date().toISOString(), v0: p1 ? p1.r.value : !M && SlabVisitor.price(c, gk, 'home') || null, above: null, below: null, deal: 15, anySale: false }); await saveWatch(); }
       toast(mine ? 'Added to your collection' : 'Added to your watchlist'); render();
     };
   });
@@ -1122,14 +1151,14 @@ function openManualAdd(pre = {}) {
 // ---------- SEARCH (layer)
 const manualRow = '<button class="row" data-manual><span><span class="t">Can\'t find it?</span><span class="s">Add the card by hand</span></span><span class="r">＋</span></button>';
 function viewSearch(M) {
-  if (!M) return { title: 'Search', body: `${liveBox() || setupBox('Search covers every card with a sale.')}<div class="sec">${manualRow}</div>` };
-  const recent = state.recent.filter(c => M.byPlayer.has(c.player));
+  if (!M && !SlabVisitor.on()) return { title: 'Search', body: `${liveBox() || setupBox('Search covers every card with a sale.')}<div class="sec">${manualRow}</div>` };
+  const recent = state.recent.filter(c => !M || M.byPlayer.has(c.player));
   return { bar: `<button class="ib" data-back aria-label="Back">${ICON_BACK}</button><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="q" type="search" placeholder="Player, set or cert number" autocomplete="off" aria-label="Search cards" value="${esc(state.q || '')}"></label>`,
     body: `<div class="sec" style="padding-top:8px"><div id="res"></div>${manualRow}</div>${recent.length ? `<div class="sec" id="recent"><div class="sec-h"><h2>Recently viewed</h2><button class="more" id="clear-recent">Clear</button></div>${recent.map(c => cardRow(c, c.gk, '<span class="r muted">›</span>')).join('')}</div>` : ''}` };
 }
 function bindSearch(M, root) {
   bindSetup(root);
-  if (!M) { bindLiveBox(root); setTimeout(() => { const q = $('[data-lq]', root); if (q && route() === 'search') q.focus(); }, 300); return; }
+  if (!M && !SlabVisitor.on()) { bindLiveBox(root); setTimeout(() => { const q = $('[data-lq]', root); if (q && route() === 'search') q.focus(); }, 300); return; }
   const q = $('#q'), res = $('#res');
   const show = () => {
     state.q = q.value;
@@ -1139,15 +1168,23 @@ function bindSearch(M, root) {
       $$('[data-cadd]', res).forEach(b => b.onclick = () => openManualAdd(JSON.parse(b.dataset.cadd))); return;
     }
     const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!M) { // visitors search the store's list, once they pause typing
+      const text = terms.join(' '), hits = text.length > 1 ? SlabVisitor.search(text, 'search') : [];
+      res.innerHTML = text.length < 2 ? '<p class="note" style="margin:0">Type a player, then a year, set or parallel to narrow it down.</p>' : hits === undefined ? '<p class="note" role="status" style="margin:0">Searching…</p>'
+        : `<div class="sec-h"><h2>${hits.length === 30 ? '30+' : hits.length} card${hits.length === 1 ? '' : 's'}</h2></div>` + (hits.map(c => cardRow(c, null, `<span class="r muted" style="font-weight:500">${c.n.toLocaleString('en-US')} sale${c.n === 1 ? '' : 's'}</span>`)).join('') || '<div class="empty">No cards match. Start with the player\'s name.</div>');
+      liveMatches(terms); bindCardLinks(res); return;
+    }
     const hits = (terms.length ? M.cards.filter(c => { const s = `${c.player} ${c.year} ${c.set} ${c.parallel} ${c.run ? '/' + c.run : ''}`.toLowerCase(); return terms.every(t => s.includes(t)); }) : [...M.cards].sort((a, b) => b.n - a.n)).slice(0, 30);
     res.innerHTML = `<div class="sec-h"><h2>${terms.length ? hits.length + (hits.length === 30 ? '+' : '') + ' cards' : 'Most traded'}</h2></div>` + (hits.length ? hits.map(c => cardRow(c, null, `<span class="r">${money(c.last.price)}<small>${c.n} sales</small></span>`)).join('') : '<div class="empty">No cards match. Try a player or a set name.</div>');
+    liveMatches(terms); bindCardLinks(res);
+  };
+  const liveMatches = (terms) => {
     if (terms.length && asksFresh()) {
       const live = state.asks.filter(a => (!a.endsAt || Date.parse(a.endsAt) > Date.now()) && terms.every(t => (a.player + ' ' + a.title).toLowerCase().includes(t)));
       if (live.length) res.insertAdjacentHTML('beforeend', `<div class="live" style="margin:20px 0 0"><div class="sec-h"><h2>Live on eBay</h2><span class="more">${live.length.toLocaleString('en-US')}</span></div><p class="note" style="margin-top:0">${asksStamp()}</p>${live.slice(0, 15).map(listingRow).join('')}</div>`);
     }
-    bindCardLinks(res);
   };
-  q.addEventListener('input', show); show(); bindCardLinks($('#recent') || document.createElement('div'));
+  let typed; q.addEventListener('input', () => { clearTimeout(typed); if (M) show(); else typed = setTimeout(show, 300); }); state.searchShow = show; show(); bindCardLinks($('#recent') || document.createElement('div'));
   const cr = $('#clear-recent'); if (cr) cr.onclick = () => { state.recent = []; localSet('slab-recent', []); renderLayer(); };
   setTimeout(() => { if (route() === 'search') q.focus(); }, 300);
 }
@@ -2217,7 +2254,8 @@ function openWatchSheet(M, c, gk) {
 }
 function watchRows(M, list) {
   return list.map(w => {
-    const p = valuePath(M, w); if (!p) return cardRow(w, w.gk, '<span class="r muted" style="font-weight:500">No price yet</span>');
+    const p = valuePath(M, w);
+    if (!p) { const v = !M && SlabVisitor.on() ? SlabVisitor.price(w, w.gk, route() === 'watch' ? 'layer' : 'home') : null, ch = v && w.v0 ? v / w.v0 - 1 : NaN; return cardRow(w, w.gk, v ? `<span class="r">${money(v)}<small class="${cls(ch)}">${isFinite(ch) ? pct(ch, 1) + ' since added' : 'our value'}</small></span>` : `<span class="r muted" style="font-weight:500">${v === undefined ? 'Loading…' : 'No price yet'}</span>`); }
     const v = p.r.value, ch = w.v0 ? v / w.v0 - 1 : NaN, k = riskStats(M, w, w.gk), [ll] = liqLabel(k ? k.score : 0);
     const rules = [w.above && '↑ ' + moneyShort(w.above), w.below && '↓ ' + moneyShort(w.below), w.deal && `${w.deal}% deal`, w.anySale && 'every sale'].filter(Boolean).join(' · ');
     return `<button class="row sp" data-card="${cardData(w, w.gk)}"><span><span class="t">${esc(w.player)}</span><span class="s">${esc(cardName(w))} · ${nb(w.gk)}</span></span>${spark(p.ys.slice(-13))}${pill(money(v), p.ys[M.T] / p.ys[Math.max(0, M.T - 4)] - 1)}<span class="s wide">${isFinite(ch) ? `<span class="${cls(ch)}">${pct(ch, 1)}</span> since added · ` : ''}${esc(ll)}${rules ? ' · alerts: ' + esc(rules) : ''}</span></button>`;
@@ -2232,7 +2270,7 @@ function viewWatch(M) {
     ${al.length ? `<div class="sec" style="padding-top:8px"><div class="sec-h"><h2>Alerts</h2><span class="more">${al.filter(a => !state.alertSeen[a.id]).length} new</span></div>
       ${al.map(a => `<button class="row" data-card="${cardData(a.w, a.w.gk)}"><span><span class="t"><span class="${a.kind}">${state.alertSeen[a.id] ? '' : '● '}</span>${esc(a.title)}</span><span class="s">${esc(a.name)}${a.when ? ' · ' + esc(fmtDate(a.when)) : ''}</span></span><span class="r muted">›</span></button>`).join('')}</div>` : ''}
     <div class="sec" ${al.length ? '' : 'style="padding-top:8px"'}><div class="sec-h"><h2>Watching</h2><span class="more">${state.watch.length}</span></div>${watchRows(M, state.watch)}
-      <p class="note">Tap a card, then its star, to change alerts.${noM ? '' : ' The percent is the value change since you added it.'}</p></div>${noM ? setupBox('Alerts start once sold prices are live.') : ''}
+      <p class="note">Tap a card, then its star, to change alerts.${noM ? '' : ' The percent is the value change since you added it.'}</p></div>${noM && !SlabVisitor.on() ? setupBox('Alerts start once sold prices are live.') : ''}
     <div class="sec"><h3 style="margin-top:0">Notifications</h3>
       ${perm === 'granted' ? '<p class="note">On for this device. You get a notification when an alert fires and Slab Index is open or opening.</p>' : perm === 'denied' ? '<p class="note">Blocked in this browser\'s settings. Alerts still show here and on the star in the header.</p>' : perm === 'unsupported' ? '<p class="note">This browser cannot show notifications. On iPhone, add Slab Index to your Home Screen first.</p>' : '<button class="btn ghost block" id="w-notify">Turn on notifications</button><p class="note">Alerts are checked whenever Slab Index opens and new sales load.</p>'}</div>` };
 }
@@ -2427,6 +2465,9 @@ const TOOL_INTRO = {
 };
 // Owner-only curves, mispriced list and scorecard live in insights.js; these are the helpers it draws with.
 const offerHelp = { esc, money, cardName, cardData, pickCard, localGet, localSet, refresh: () => { if (route() === 'offer') renderLayer(); } };
+const visitorHelp = { esc, money, fmtDate, pct, cls, cardName, idxNum, trendOf, infoBtn, lineChart, ranges, gradeOrder, confidence, lineup: () => `<div class="sec" style="padding-bottom:0"><div class="sec-h"><h2>Lineup</h2></div><p class="note" style="margin-top:0">The players each sport index is built from.</p></div>${lineupHtml(null)}`,
+  rangeWeeks: () => RANGE_W[state.ixRange], rangeTxt: () => RANGE_TXT[state.ixRange], cardWeeks: () => RANGE_W[state.cardRange],
+  redraw: (screen) => { if (model()) return; if (screen === 'search') { if (route() === 'search' && state.searchShow && $('#res')) state.searchShow(); } else if (screen === 'layer') { if (LAYERS.includes(route()) && !$('#sheet').classList.contains('open')) renderLayer(); } else paint(screen); } };
 const insightsHelp = { esc, money, fmtDate, nb, cardName, cardData, openCard, openSheet, closeSheet, refresh: (top) => { if (!['insights', 'selling'].includes(route())) return; renderLayer(); if (top) $('#lbody').scrollTop = 0; } };
 function renderLayer() {
   const r = route(), layer = $('#layer');
@@ -2504,7 +2545,7 @@ function paint(id) {
   if (!M && state.loading && id !== 'scan') { el.innerHTML = skeleton(); return; }
   el.innerHTML = !M && EMPTY[id] ? EMPTY[id]() : PANELS[id][0](M) + (id === 'market' ? liveBox() : '');
   bindCardLinks(el); bindRanges(el); bindCharts(el); bindLiveBox(el);
-  if (!M && EMPTY[id]) bindSlabBoxes(el); else PANELS[id][1](M, el);
+  if (!M && EMPTY[id]) { bindSlabBoxes(el); if (id === 'home') bindSpreads(el); } else PANELS[id][1](M, el);
   bindSetup(el); centreChips(el); el.scrollTop = top;
   $$('[data-goto]', el).forEach(b => b.addEventListener('click', () => goTab(+b.dataset.goto)));
 }
