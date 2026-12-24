@@ -51,6 +51,7 @@ jobs:
         env:
           OWNER_TOKEN: ${{ secrets.OWNER_TOKEN }}
           THECARDAPI_KEY: ${{ secrets.THECARDAPI_KEY }}
+          PSA_API_KEY: ${{ secrets.PSA_API_KEY }}
         run: |
           set -euo pipefail
           (cd ../.. && node scripts/private-searches.mjs)
@@ -67,6 +68,7 @@ jobs:
           $W deploy
           if [ -n "$OWNER_TOKEN" ]; then printf '%s' "$OWNER_TOKEN" | $W secret put OWNER_TOKEN >/dev/null; else echo "::warning::No OWNER_TOKEN secret: every route answers 401 until it is set."; fi
           if [ -n "$THECARDAPI_KEY" ]; then printf '%s' "$THECARDAPI_KEY" | $W secret put THECARDAPI_KEY >/dev/null; fi
+          if [ -n "$PSA_API_KEY" ]; then printf '%s' "$PSA_API_KEY" | tr -d '[:space:]' | $W secret put PSA_API_KEY >/dev/null; fi
           echo "Deployed. Pulling stays OFF until the owner switches it on (POST /settings)."
   backtest:
     needs: [deploy]
