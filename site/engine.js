@@ -18,8 +18,12 @@
   };
   const Z80 = 1.2816;
 
-  const gradeKey = (grader, grade) => (!grader || grader === 'Raw' || !grade) ? 'Raw' : `${grader} ${grade}`;
-  const gradePos = (k) => k === 'Raw' ? 5 : parseFloat(k.split(' ')[1]);
+  // Suppliers write graders in full ("Professional Sports Authenticator"). One short name each, or one grade splits into two.
+  const GRADER_NAMES = [[/^(psa|professional sports auth\w*)\b/i, 'PSA'], [/^(bgs|bvg|beckett)\b/i, 'BGS'], [/^(sgc|sports\s?card guarant\w*)\b/i, 'SGC'],
+    [/^(cgc|csg|certified (sports )?(collectibles |guarant)\w*)\b/i, 'CGC'], [/^(tag|technical authentication)\b/i, 'TAG'], [/^hga\b|^hybrid grading/i, 'HGA'], [/^gma\b/i, 'GMA'], [/^(raw|ungraded|none|n\/a)$/i, 'Raw']];
+  const graderCode = (g) => { const t = String(g || '').trim(), hit = GRADER_NAMES.find(([re]) => re.test(t)); return hit ? hit[1] : t.toUpperCase(); };
+  const gradeKey = (grader, grade) => { const g = graderCode(grader); return !g || g === 'Raw' || !grade ? 'Raw' : `${g} ${grade}`; };
+  const gradePos = (k) => k === 'Raw' ? 5 : parseFloat(k.slice(k.lastIndexOf(' ') + 1)) || 5;
   const setKeyOf = (s) => `${s.year} ${s.set}`;
   const cardKeyOf = (s) => `${s.player}|${setKeyOf(s)}|${s.parallel}`;
 
@@ -508,19 +512,19 @@
       const p = parseTitle(r.title);
       if (p.lot) continue;
       // A grader/grade the source reports as data beats what the title says; disagreement is kept as a flag.
-      const sg = r.grader && r.grade ? { grader: r.grader, grade: +r.grade } : null;
+      const sg = r.grader && r.grade ? { grader: graderCode(r.grader), grade: +r.grade } : null;
       const tg = { grader: p.grader === 'Raw' ? 'Raw' : p.grader, grade: p.grade };
       const g = sg || tg;
       // Archived sales keep the details they were saved with (the owner may have typed them in); others are read from the title.
       const kept = r.archived ? r : {};
       out.push({ date: String(r.date).slice(0, 10), price: +r.price, title: r.title, player: r.player, year: kept.year || p.year || r.year || null,
-        set: kept.set || p.set || r.set || 'Unknown set', parallel: kept.parallel || p.parallel, run: kept.run || p.run || null, grader: g.grader, grade: g.grade,
+        set: kept.set || p.set || r.set || 'Unknown set', parallel: kept.parallel || p.parallel, run: kept.run || p.run || +r.run || null, grader: g.grader, grade: g.grade,
         url: /^https:\/\//.test(r.url || '') ? r.url : '', source: r.source || 'eBay API',
         // comps metadata (absent on older feeds)
         id: r.id || (r.itemId ? 'ebay:' + r.itemId : null), market: r.market || (r.source === 'eBay' ? 'eBay' : r.source || null), cert: r.cert || certFromTitle(r.title),
         certFrom: r.cert ? (r.certFrom || 'data') : certFromTitle(r.title) ? 'title' : null,
         saleType: r.saleType || null, bids: r.bids ?? null, priceNote: r.priceNote || null, currency: r.currency || 'USD', origPrice: r.origPrice ?? null,
-        seenIn: r.seenIn || null, gradeConflict: !!(sg && tg.grader && tg.grader !== 'Raw' && (tg.grader !== sg.grader || tg.grade !== sg.grade)) });
+        seenIn: r.seenIn || null, ucid: r.ucid || null, cardNumber: r.cardNumber || null, gradeConflict: !!(sg && tg.grader && tg.grader !== 'Raw' && (tg.grader !== sg.grader || tg.grade !== sg.grade)) });
     }
     return out;
   }
@@ -683,5 +687,5 @@
   function mean(a) { const v = a.filter(x => isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; }
   function median(a) { const v = [...a].sort((x, y) => x - y), n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; }
 
-  root.CardEngine = { certFromTitle, certFromCode, sportOf, SPORTS, salesIndex, chainIndex, buildIndexes, playerBreakdown, tierOf, buildModel, parseSalesText, parseTitle, rowsFromPulled, gradeKey, gradePos, PRIOR_GRADE, BASE_GRADE };
+  root.CardEngine = { graderCode, certFromTitle, certFromCode, sportOf, SPORTS, salesIndex, chainIndex, buildIndexes, playerBreakdown, tierOf, buildModel, parseSalesText, parseTitle, rowsFromPulled, gradeKey, gradePos, PRIOR_GRADE, BASE_GRADE };
 })(typeof window !== 'undefined' ? window : globalThis);
