@@ -737,7 +737,7 @@ const PAR_PRESETS = [['/49', '/149'], ['/25', '/99'], ['/10', '/25'], ['/99', '/
 state.pcmp = '/49|/149'; state.parSet = ''; state.parRange = '1Y';
 function viewParallels(M) {
   const sets = Object.keys(M.parallel).sort(); if (state.parSet && !M.parallel[state.parSet]) state.parSet = '';
-  const inSet = (k) => !state.parSet || M.sales.some(s => s.setKey === state.parSet && (s.run ? '/' + s.run : s.parallel) === k);
+  const inSet = (k) => !state.parSet || M.sales.some(s => s.setKey === state.parSet && M.versionOf(s) === k);
   const vs = M.versions.filter(v => v.n >= 3 && inSet(v.key)), has = (k) => vs.some(v => v.key === k);
   if (vs.length < 2) return `<div class="empty">No set here has two versions to compare yet.</div>`;
   let [a, b] = state.pcmp.split('|');
