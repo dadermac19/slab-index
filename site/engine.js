@@ -382,7 +382,11 @@
     'X-Fractor', 'Xfractor', 'Prism', 'Speckle', 'Lava', 'Atomic', 'Raywave', 'Mini-Diamond', 'Geometric', 'Pulsar', 'Nebula', 'Galactic',
     'Magenta', 'Yellow', 'Fuchsia', 'Rose Gold', 'Padparadscha'];
   const COLORS_LONGEST_FIRST = [...COLORS].sort((a, b) => b.length - a.length);
-  const INSERTS = ['Downtown', 'Uptowns', 'Kaboom', 'Color Blast', 'Stained Glass', 'Case Hit', 'Emergent', 'Instant Impact', 'Fireworks', 'Luck of the Lottery', 'Sensational Swatches', 'Manga', 'Night Moves', 'Thunderbirds', 'Prizmatic', 'Widescreen', 'Groovy', 'Micro Mosaic', 'My House', 'Rookie Signatures', 'Dominance'];
+  const INSERTS = ['Downtown', 'Uptowns', 'Kaboom', 'Color Blast', 'Stained Glass', 'Case Hit', 'Emergent', 'Instant Impact', 'Fireworks', 'Luck of the Lottery', 'Sensational Swatches', 'Manga', 'Night Moves', 'Thunderbirds', 'Prizmatic', 'Widescreen', 'Groovy', 'Micro Mosaic', 'My House', 'Rookie Signatures', 'Dominance',
+    'Freshman Phenoms', 'Get Hyped', 'Go Hard or Go Home', "That's Savage", 'Sensational Signatures', 'Rookie Penmanship', 'Penmanship', 'Global Reach', 'Deep Space', 'Far Out', 'Color Wheel', 'Numbers Game',
+    'Artistic Selections', 'En Fuego', 'Turbo Charged', 'Snapshots', 'Phenomenon', 'Will to Win', 'Give and Go', 'Overdrive', 'Montage', 'Stare Masters', 'International Men of Mastery', 'Jam Masters', 'Center Stage',
+    'Fantasy Stars', 'Elite Dominators', 'Winner Stays', 'Express Lane', 'T-Minus', 'Rainmakers', 'Lights Out', 'Star Gazing', 'Splash', 'Future Stars', 'Youthquake', 'Helix', 'Rookie Class',
+    'Concourse', 'Premier Level', 'Club Level', 'Field Level', 'Mezzanine']; // the last five are Select's levels: different cards at different prices
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // One compiled whole-word pattern per name, tried only on titles that contain the name at all: titles are parsed by the 100,000.
   const words = (names) => names.map(s => ({ s, low: s.toLowerCase(), re: new RegExp('\\b' + reEsc(s) + '\\b', 'i') }));
