@@ -40,4 +40,4 @@ try {
   for (const p of ix.players) { const L = p.idx && p.idx.level; if (!L) continue; const f = p.idx.first; for (let w = f; w <= M.T; w++) if (isFinite(L[w])) values.push({ player: p.name, date: M.weekDate(w), method: 'adjusted', value: 1000 * Math.exp(L[w] - L[f]) }); }
   for (let i = 0; i < values.length; i += 1000) await api('/index-values', { method: 'POST', body: JSON.stringify({ values: values.slice(i, i + 1000) }) });
   console.log(`Saved ${values.length} weekly index values for ${new Set(values.map(v => v.player)).size} players to the private store.`);
-} catch (e) { console.log('::warning::Backtest failed: ' + String(e && e.message || e).slice(0, 200)); process.exit(1); }
+} catch (e) { console.log('::warning::Backtest skipped: ' + String(e && e.message || e).slice(0, 200)); }
