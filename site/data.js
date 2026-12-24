@@ -137,7 +137,16 @@
     const P = root.SlabPrivate; if (!P || !P.insights || !P.configured()) return { error: 'off' };
     try { return await P.insights(kind, key); } catch { return { error: 'unreachable' }; }
   }
+  /** Finished results anyone may see, no sign-in: 'ratios', 'indexes', 'index', 'card' or 'cards'. → { data } or { error }.
+   *  Answers with empty shapes while the store's public switch is off. */
+  async function publicData(path, params = {}) {
+    const stop = new AbortController(), late = setTimeout(() => stop.abort(), 10000);
+    try {
+      const r = await fetch(PRIVATE_STORE + '/public/' + path + '?' + new URLSearchParams(params), { signal: stop.signal });
+      return r.status === 429 ? { error: 'slow down' } : r.ok ? { data: await r.json() } : { error: 'HTTP ' + r.status };
+    } catch { return { error: 'unreachable' }; } finally { clearTimeout(late); }
+  }
   const privateOn = () => !!(root.SlabPrivate && root.SlabPrivate.configured());
 
-  root.SlabData = { insights, privateSignIn, privateOn, archiveImports, archiveInfo, unarchive, PRIVATE_STORE, loadSales, withImports, loadListings, loadCerts, lookupCert, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
+  root.SlabData = { insights, publicData, privateSignIn, privateOn, archiveImports, archiveInfo, unarchive, PRIVATE_STORE, loadSales, withImports, loadListings, loadCerts, lookupCert, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
 })(typeof window !== 'undefined' ? window : globalThis);

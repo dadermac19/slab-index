@@ -24,11 +24,12 @@ try {
   const vs = M.versions.filter(v => v.n >= 10);
   const setCounts = new Map(); for (const s of M.sales) setCounts.set(s.setKey, (setCounts.get(s.setKey) || 0) + 1);
   const sets = [...setCounts].filter(([, n]) => n >= 30).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([key, n]) => ({ key, n }));
-  await put('parallel-list', { versions: vs, sets });
+  await put('parallel-list', { versions: vs, sets, pooled: { slope: M.pooled.slope, fitted: M.pooled.fitted } });
   let pairCount = 0;
   for (const setKey of [null, ...sets.slice(0, 15).map(s => s.key)]) {
-    const inSet = setKey ? [...new Map(M.sales.filter(s => s.setKey === setKey).map(s => [s.run ? '/' + (+s.run) : s.parallel, 1])).keys()] : null;
-    const keys = vs.filter(v => !inSet || inSet.includes(v.key)).slice(0, setKey ? 8 : 14).map(v => v.key), pairs = {};
+    const inSet = setKey ? [...new Map(M.sales.filter(s => s.setKey === setKey).map(s => [M.versionOf(s), 1])).keys()] : null;
+    const keys = vs.filter(v => !inSet || inSet.includes(v.key)).sort((x, y) => y.n - x.n).slice(0, setKey ? 8 : 14) // the most traded, so Base and Silver are in
+      .map(v => v.key), pairs = {};
     for (let i = 0; i < keys.length; i++) for (let j = 0; j < keys.length; j++) if (i !== j) {
       const now = M.versionNow(keys[i], keys[j], setKey); if (!now) continue;
       pairs[keys[i] + '|' + keys[j]] = { now, series: i < j ? M.versionSeries(keys[i], keys[j], setKey) : null }; pairCount++;
