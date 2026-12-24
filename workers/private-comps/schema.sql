@@ -1,0 +1,16 @@
+-- Private store for licensed sold data (The Card API trial). Never copied to the public repo or site.
+CREATE TABLE IF NOT EXISTS sales (
+  id TEXT PRIMARY KEY, provider TEXT NOT NULL, pulled_at TEXT NOT NULL,
+  source TEXT, market TEXT, date TEXT NOT NULL, price REAL NOT NULL, price_note TEXT, sale_type TEXT,
+  title TEXT, url TEXT, player TEXT, year INTEGER, set_name TEXT, parallel TEXT, run INTEGER,
+  grader TEXT, grade REAL, gk TEXT, cert TEXT
+);
+CREATE INDEX IF NOT EXISTS sales_card ON sales (player, year, set_name, parallel, gk);
+CREATE INDEX IF NOT EXISTS sales_cert ON sales (cert);
+CREATE INDEX IF NOT EXISTS sales_provider ON sales (provider, pulled_at);
+-- Values derived from the private sales (indexes). Deletable with the sales.
+CREATE TABLE IF NOT EXISTS index_values (
+  provider TEXT NOT NULL, player TEXT NOT NULL, date TEXT NOT NULL, method TEXT NOT NULL, value REAL NOT NULL, computed_at TEXT NOT NULL,
+  PRIMARY KEY (provider, player, date, method)
+);
+CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);

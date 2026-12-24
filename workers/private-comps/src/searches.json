@@ -1,0 +1,230 @@
+[
+ {
+  "player": "Luka Doncic",
+  "sport": "",
+  "query": "2018 Prizm Luka Doncic",
+  "mustContain": ""
+ },
+ {
+  "player": "Patrick Mahomes",
+  "sport": "",
+  "query": "2017 Prizm Patrick Mahomes",
+  "mustContain": ""
+ },
+ {
+  "player": "Patrick Mahomes",
+  "sport": "",
+  "query": "2017 Optic Patrick Mahomes",
+  "mustContain": ""
+ },
+ {
+  "player": "Victor Wembanyama",
+  "sport": "",
+  "query": "2023 Prizm Victor Wembanyama",
+  "mustContain": ""
+ },
+ {
+  "player": "Lionel Messi",
+  "sport": "",
+  "query": "Messi Mega Cracks",
+  "mustContain": ""
+ },
+ {
+  "player": "Luka Doncic",
+  "sport": "Basketball",
+  "query": "Luka Doncic",
+  "mustContain": "Doncic"
+ },
+ {
+  "player": "Victor Wembanyama",
+  "sport": "Basketball",
+  "query": "Victor Wembanyama",
+  "mustContain": "Wembanyama"
+ },
+ {
+  "player": "LeBron James",
+  "sport": "Basketball",
+  "query": "LeBron James",
+  "mustContain": "James"
+ },
+ {
+  "player": "Stephen Curry",
+  "sport": "Basketball",
+  "query": "Stephen Curry",
+  "mustContain": "Curry"
+ },
+ {
+  "player": "Anthony Edwards",
+  "sport": "Basketball",
+  "query": "Anthony Edwards",
+  "mustContain": "Edwards"
+ },
+ {
+  "player": "Cooper Flagg",
+  "sport": "Basketball",
+  "query": "Cooper Flagg",
+  "mustContain": "Flagg"
+ },
+ {
+  "player": "Caitlin Clark",
+  "sport": "Basketball",
+  "query": "Caitlin Clark",
+  "mustContain": "Clark"
+ },
+ {
+  "player": "Michael Jordan",
+  "sport": "Basketball",
+  "query": "Michael Jordan",
+  "mustContain": "Jordan"
+ },
+ {
+  "player": "Patrick Mahomes",
+  "sport": "Football",
+  "query": "Patrick Mahomes",
+  "mustContain": "Mahomes"
+ },
+ {
+  "player": "Josh Allen",
+  "sport": "Football",
+  "query": "Josh Allen Bills",
+  "mustContain": "Allen"
+ },
+ {
+  "player": "Joe Burrow",
+  "sport": "Football",
+  "query": "Joe Burrow",
+  "mustContain": "Burrow"
+ },
+ {
+  "player": "Jayden Daniels",
+  "sport": "Football",
+  "query": "Jayden Daniels",
+  "mustContain": "Daniels"
+ },
+ {
+  "player": "Caleb Williams",
+  "sport": "Football",
+  "query": "Caleb Williams Bears",
+  "mustContain": "Williams"
+ },
+ {
+  "player": "Justin Jefferson",
+  "sport": "Football",
+  "query": "Justin Jefferson",
+  "mustContain": "Jefferson"
+ },
+ {
+  "player": "Tom Brady",
+  "sport": "Football",
+  "query": "Tom Brady",
+  "mustContain": "Brady"
+ },
+ {
+  "player": "Shohei Ohtani",
+  "sport": "Baseball",
+  "query": "Shohei Ohtani",
+  "mustContain": "Ohtani"
+ },
+ {
+  "player": "Aaron Judge",
+  "sport": "Baseball",
+  "query": "Aaron Judge",
+  "mustContain": "Judge"
+ },
+ {
+  "player": "Paul Skenes",
+  "sport": "Baseball",
+  "query": "Paul Skenes",
+  "mustContain": "Skenes"
+ },
+ {
+  "player": "Elly De La Cruz",
+  "sport": "Baseball",
+  "query": "Elly De La Cruz",
+  "mustContain": "Cruz"
+ },
+ {
+  "player": "Juan Soto",
+  "sport": "Baseball",
+  "query": "Juan Soto",
+  "mustContain": "Soto"
+ },
+ {
+  "player": "Mike Trout",
+  "sport": "Baseball",
+  "query": "Mike Trout",
+  "mustContain": "Trout"
+ },
+ {
+  "player": "Ken Griffey Jr",
+  "sport": "Baseball",
+  "query": "Ken Griffey Jr",
+  "mustContain": "Jr"
+ },
+ {
+  "player": "Lamine Yamal",
+  "sport": "Soccer",
+  "query": "Lamine Yamal",
+  "mustContain": "Yamal"
+ },
+ {
+  "player": "Lionel Messi",
+  "sport": "Soccer",
+  "query": "Lionel Messi",
+  "mustContain": "Messi"
+ },
+ {
+  "player": "Cristiano Ronaldo",
+  "sport": "Soccer",
+  "query": "Cristiano Ronaldo",
+  "mustContain": "Ronaldo"
+ },
+ {
+  "player": "Kylian Mbappe",
+  "sport": "Soccer",
+  "query": "Kylian Mbappe",
+  "mustContain": "Mbappe"
+ },
+ {
+  "player": "Erling Haaland",
+  "sport": "Soccer",
+  "query": "Erling Haaland",
+  "mustContain": "Haaland"
+ },
+ {
+  "player": "Jude Bellingham",
+  "sport": "Soccer",
+  "query": "Jude Bellingham",
+  "mustContain": "Bellingham"
+ },
+ {
+  "player": "Cole Palmer",
+  "sport": "Soccer",
+  "query": "Cole Palmer",
+  "mustContain": "Palmer"
+ },
+ {
+  "player": "Connor McDavid",
+  "sport": "Hockey",
+  "query": "Connor McDavid",
+  "mustContain": "McDavid"
+ },
+ {
+  "player": "Connor Bedard",
+  "sport": "Hockey",
+  "query": "Connor Bedard",
+  "mustContain": "Bedard"
+ },
+ {
+  "player": "Macklin Celebrini",
+  "sport": "Hockey",
+  "query": "Macklin Celebrini",
+  "mustContain": "Celebrini"
+ },
+ {
+  "player": "Wayne Gretzky",
+  "sport": "Hockey",
+  "query": "Wayne Gretzky",
+  "mustContain": "Gretzky"
+ }
+]

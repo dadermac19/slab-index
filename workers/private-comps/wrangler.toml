@@ -1,0 +1,21 @@
+# Private comps store. Deployed by .github/workflows/private-comps.yml, which fills in database_id.
+name = "slab-private-comps"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "slab-private"
+database_id = "REPLACED_AT_DEPLOY"
+
+[vars]
+ALLOWED_ORIGIN = "https://dadermac19.github.io"
+# The Card API Builder trial: key created ~2026-12-24 05:03 UTC, 14 days. Pulling stops a few hours before it ends.
+# Unless the owner marks a paid plan (POST /settings {"subscribed": true}), all Card API rows and derived values are
+# deleted automatically on PURGE_AFTER, inside the 30 days the terms allow after the trial (§6a).
+TRIAL_END = "2027-01-07T00:00:00Z"
+PURGE_AFTER = "2027-02-01T00:00:00Z"
