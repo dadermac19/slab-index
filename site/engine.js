@@ -19,7 +19,9 @@
   const Z80 = 1.2816;
 
   const gradeKey = (grader, grade) => (!grader || grader === 'Raw' || !grade) ? 'Raw' : `${grader} ${grade}`;
-  const gradePos = (k) => k === 'Raw' ? 5 : parseFloat(k.split(' ')[1]);
+  // The grade is the last word: some graders have a space in their name ("BECKETT VINTAGE 8"). One unreadable label must not
+  // turn every value of that player into NaN, so it counts as a middle grade.
+  const gradePos = (k) => { const g = k === 'Raw' ? 5 : parseFloat(k.slice(k.lastIndexOf(' ') + 1)); return isFinite(g) ? g : 5; };
   const setKeyOf = (s) => `${s.year} ${s.set}`;
   const cardKeyOf = (s) => `${s.player}|${setKeyOf(s)}|${s.parallel}`;
 
