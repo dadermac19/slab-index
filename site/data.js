@@ -33,6 +33,8 @@
   // 6 hours old, and never used to model prices, so they have their own loader and never enter loadSales().
   const LISTINGS_URL = 'data/ebay-asks.json';
   const LISTINGS_MAX_AGE = 6 * 3600e3;
+  // The owner's private store. The address is no secret: every route needs the owner's token.
+  const PRIVATE_STORE = 'https://slab-private-comps.slabindex.workers.dev';
   const DEFAULT_EXCLUDE = ['CardHobby'];
 
   const EBAY_ITEM = /ebay\.[a-z.]+\/itm\/(?:[^/?#]*\/)?(\d{9,15})/i;
@@ -113,10 +115,16 @@
     if (st && st.error) { P.setConfig(null); return st.error === 'wrong token' ? 'That token was not accepted.' : 'Could not reach that address.'; }
     return '';
   }
-  /** Copy imported sales to the owner's permanent archive. null when signed out, else { added, duplicates, refused, error? }. */
+  /** Copy imported sales to the owner's permanent archive. null when signed out, else { added, duplicates, refused, newIds, error? }. */
   async function archiveImports(rows) {
     const P = root.SlabPrivate; if (!P || !P.archiveAdd || !P.configured()) return null;
     try { return await P.archiveAdd(rows, 'owner-import'); } catch { return { error: 'unreachable' }; }
+  }
+  /** Take sales back out of the archive by the ids archiveImports returned. Returns '' when it worked, else what went wrong. */
+  async function unarchive(ids) {
+    const P = root.SlabPrivate; if (!P || !P.archiveDelete || !P.configured()) return 'not signed in';
+    for (let i = 0; i < ids.length; i += 500) { const r = await P.archiveDelete(ids.slice(i, i + 500)); if (!r || r.error) return (r && r.error) || 'unreachable'; }
+    return '';
   }
   /** What the archive holds: { n, oldest, newest } or null (signed out, unreachable or not set up). */
   async function archiveInfo() {
@@ -131,5 +139,5 @@
   }
   const privateOn = () => !!(root.SlabPrivate && root.SlabPrivate.configured());
 
-  root.SlabData = { insights, privateSignIn, privateOn, archiveImports, archiveInfo, loadSales, withImports, loadListings, loadCerts, lookupCert, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
+  root.SlabData = { insights, privateSignIn, privateOn, archiveImports, archiveInfo, unarchive, PRIVATE_STORE, loadSales, withImports, loadListings, loadCerts, lookupCert, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
 })(typeof window !== 'undefined' ? window : globalThis);
