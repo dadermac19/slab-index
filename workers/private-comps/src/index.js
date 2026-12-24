@@ -13,10 +13,12 @@ const PROVIDER = 'thecardapi';
 // Cloudflare D1 free tier (enforced since 2026-09-01): 100,000 rows written and 5,000,000 read a day, 500 MB a database.
 // A stored sale writes ~3 rows (table, its text key, the card index; the cert index only when a cert exists), so at most
 // DAILY_STORE_CAP new sales a day leaves room for kv, derived results and the app; status counts come from kv.
+// The pull also stops once its own measured D1 row writes (meta.rows_written) reach PULL_WRITE_BUDGET for the UTC day,
+// leaving ~35k for re-parses, migrations, the nightly derived results and the pricing job.
 // Builder trial (thecardapi.com/pricing, 2026-12-24): 50,000 sales rows a day, 1 year of history.
 // Cloudflare's free plan allows 50 outbound requests per run, so a run makes at most FETCHES_PER_RUN calls and
 // resumes a search's paging on the next run.
-const PAGE_SIZE = 100, FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 28000, LOOKBACK_DAYS = 365;
+const PAGE_SIZE = 100, FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 28000, PULL_WRITE_BUDGET = 65000, LOOKBACK_DAYS = 365;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
 const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', Vary: 'Origin' } : {}; };
@@ -39,8 +41,9 @@ const COLS = ['id', 'provider', 'pulled_at', 'source', 'market', 'date', 'price'
 async function insertRows(env, rows) {
   const stmt = env.DB.prepare(`INSERT OR IGNORE INTO sales (${COLS.join(',')}) VALUES (${COLS.map(() => '?').join(',')})`);
   const batch = rows.filter(r => !r.lot && r.id && r.player).map(r => stmt.bind(...COLS.map(c => r[c] ?? null)));
-  let added = 0;
-  for (let i = 0; i < batch.length; i += 100) { const r = await env.DB.batch(batch.slice(i, i + 100)); added += r.reduce((a, x) => a + (x.meta.changes || 0), 0); }
+  let added = 0, written = 0;
+  for (let i = 0; i < batch.length; i += 100) { const r = await env.DB.batch(batch.slice(i, i + 100)); added += r.reduce((a, x) => a + (x.meta.changes || 0), 0); written += r.reduce((a, x) => a + (x.meta.rows_written || 0), 0); }
+  insertRows.written = (insertRows.written || 0) + written;
   return added;
 }
 // Counters for /status, written once per run (not per page: every kv write is a D1 row write).
@@ -63,6 +66,9 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   if (used >= DAILY_ROW_CAP) return { skipped: 'daily row cap reached' };
   let storedToday = (await kvGet(env, 'store_day')) === today ? +(await kvGet(env, 'stored_today', 0)) : 0;
   if (storedToday >= DAILY_STORE_CAP) return { skipped: 'daily database write cap reached' };
+  const writesToday = (await kvGet(env, 'store_day')) === today ? +(await kvGet(env, 'writes_today', 0)) : 0;
+  if (writesToday >= PULL_WRITE_BUDGET) return { skipped: 'daily write budget reached' };
+  insertRows.written = 0;
   let cur = +(await kvGet(env, 'cursor', 0)) % SEARCHES.length, stored = 0, done = 0, fetches = 0, errors = [];
   let cursor = (await kvGet(env, 'page_cursor', '')) || null, pages = +(await kvGet(env, 'page_n', 0));
   // After a full pass over every search, wait 6 hours before the next pass (new sales trickle in; rows count against the daily limit).
@@ -75,7 +81,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   if (fetchImpl) globalThis.fetch = fetchImpl;
   let stop = false, runOldest = '', runNewest = '', skipped = 0, dropped = 0;
   try {
-  while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP) {
+  while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP && writesToday + (insertRows.written || 0) < PULL_WRITE_BUDGET) {
     const idx = cur % SEARCHES.length, w = SEARCHES[idx];
     // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
     // numbered parallel of the same card is what the grade and serial indexes learn from.
@@ -102,7 +108,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   try {
     await bumpCounts(env, stored, runOldest, runNewest);
     await kvSet(env, 'cursor', cur); await kvSet(env, 'page_cursor', cursor || ''); await kvSet(env, 'page_n', pages);
-    await kvSet(env, 'store_day', today); await kvSet(env, 'stored_today', storedToday + stored);
+    await kvSet(env, 'store_day', today); await kvSet(env, 'stored_today', storedToday + stored); await kvSet(env, 'writes_today', writesToday + (insertRows.written || 0) + 12);
   } catch {}
   await kvSet(env, 'rows_day', today); await kvSet(env, 'rows_used', used);
   await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, fetches, stored, dropped, nextSearch: cur, of: SEARCHES.length, deep, errors: errors.slice(0, 5) }));
@@ -321,7 +327,7 @@ export async function handle(req, env) {
     else c = { n: +(await kvGet(env, 'n_sales', 0)), oldest: await kvGet(env, 'oldest', null), newest: await kvGet(env, 'newest', null) };
     c.last = await kvGet(env, 'updated_at', null);
     const iv = await env.DB.prepare('SELECT COUNT(*) n FROM index_values WHERE provider = ?').bind(PROVIDER).first(); // small table
-    return json({ provider: PROVIDER, trialEnd: env.TRIAL_END || null, purgeAfter: env.PURGE_AFTER || null, subscribed: (await kvGet(env, 'subscribed')) === '1', sales: c, indexValues: iv.n, pullEnabled: (await kvGet(env, 'pull_enabled')) === '1', lastPull: JSON.parse(await kvGet(env, 'last_pull', 'null')), searches: SEARCHES.length }, 200, env, req);
+    return json({ provider: PROVIDER, trialEnd: env.TRIAL_END || null, purgeAfter: env.PURGE_AFTER || null, subscribed: (await kvGet(env, 'subscribed')) === '1', sales: c, indexValues: iv.n, pullEnabled: (await kvGet(env, 'pull_enabled')) === '1', lastPull: JSON.parse(await kvGet(env, 'last_pull', 'null')), searches: SEARCHES.length, today: { day: await kvGet(env, 'store_day', null), apiRows: +(await kvGet(env, 'rows_used', 0)), stored: +(await kvGet(env, 'stored_today', 0)), pullWrites: +(await kvGet(env, 'writes_today', 0)) } }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/sales') {
     const player = q('player'); if (!player) return json({ error: 'player required' }, 400, env, req);
