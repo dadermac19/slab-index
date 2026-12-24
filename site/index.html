@@ -53,9 +53,11 @@ a { color: inherit; }
 .tag { font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; margin-right: 4px; white-space: nowrap; }
 .tag i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); margin-right: 6px; vertical-align: 1px; }
 .tag.real i { background: var(--up); }
-@media (max-width: 374px) { .tag { display: none; } }
+@media (max-width: 430px) { .top .ib { width: 36px; } }
+@media (max-width: 384px) { .tag { display: none; } }
 /* live eBay listings: kept in their own filled box, apart from sold data */
 .live { background: var(--fill); border-radius: 14px; margin: 12px 12px 0; padding: 16px 16px 6px; }
+.live h2 { margin: 0; }
 .live .search { background: var(--bg); margin: 10px 0; }
 .live .chips { margin: 0 -16px; padding: 2px 16px; }
 .live .seg { background: var(--bg); } .live .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); box-shadow: none; }
