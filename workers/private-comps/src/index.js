@@ -10,11 +10,12 @@ import { parseCert, psaLookup } from '../../../scripts/lib/certs.mjs';
 const E = globalThis.CardEngine;
 const PROVIDER = 'thecardapi';
 // Cloudflare D1 free tier (enforced since 2026-09-01): 100,000 rows written and 5,000,000 read a day, 500 MB a database.
-// A stored sale writes ~5 rows (table + 3 indexes), so at most DAILY_STORE_CAP new sales a day; status counts come from kv.
+// A stored sale writes ~3 rows (table, its text key, the card index; the cert index only when a cert exists), so at most
+// DAILY_STORE_CAP new sales a day leaves room for kv, derived results and the app; status counts come from kv.
 // Builder trial (thecardapi.com/pricing, 2026-12-24): 50,000 sales rows a day, 1 year of history.
 // Cloudflare's free plan allows 50 outbound requests per run, so a run makes at most FETCHES_PER_RUN calls and
 // resumes a search's paging on the next run.
-const FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 18000, LOOKBACK_DAYS = 365;
+const FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 28000, LOOKBACK_DAYS = 365;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
 const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', Vary: 'Origin' } : {}; };
@@ -37,16 +38,17 @@ const COLS = ['id', 'provider', 'pulled_at', 'source', 'market', 'date', 'price'
 async function insertRows(env, rows) {
   const stmt = env.DB.prepare(`INSERT OR IGNORE INTO sales (${COLS.join(',')}) VALUES (${COLS.map(() => '?').join(',')})`);
   const batch = rows.filter(r => !r.lot && r.id && r.player).map(r => stmt.bind(...COLS.map(c => r[c] ?? null)));
-  let added = 0, newest = '', oldest = '';
+  let added = 0;
   for (let i = 0; i < batch.length; i += 100) { const r = await env.DB.batch(batch.slice(i, i + 100)); added += r.reduce((a, x) => a + (x.meta.changes || 0), 0); }
-  for (const r of rows) if (r.date) { if (r.date > newest) newest = r.date; if (!oldest || r.date < oldest) oldest = r.date; }
-  if (added) {
-    await kvSet(env, 'n_sales', +(await kvGet(env, 'n_sales', 0)) + added);
-    const o = await kvGet(env, 'oldest', ''), n = await kvGet(env, 'newest', '');
-    if (oldest && (!o || oldest < o)) await kvSet(env, 'oldest', oldest); if (newest > n) await kvSet(env, 'newest', newest);
-    await kvSet(env, 'updated_at', new Date().toISOString());
-  }
   return added;
+}
+// Counters for /status, written once per run (not per page: every kv write is a D1 row write).
+async function bumpCounts(env, added, oldest, newest) {
+  if (!added) return;
+  await kvSet(env, 'n_sales', +(await kvGet(env, 'n_sales', 0)) + added);
+  const o = await kvGet(env, 'oldest', ''), n = await kvGet(env, 'newest', '');
+  if (oldest && (!o || oldest < o)) await kvSet(env, 'oldest', oldest); if (newest > n) await kvSet(env, 'newest', newest);
+  await kvSet(env, 'updated_at', new Date().toISOString());
 }
 
 export async function pullSlice(env, { force = false, fetchImpl } = {}) {
@@ -70,7 +72,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   const from = new Date(Date.now() - (deep ? LOOKBACK_DAYS : 14) * 864e5).toISOString().slice(0, 10);
   const pulledAt = new Date().toISOString();
   if (fetchImpl) globalThis.fetch = fetchImpl;
-  let stop = false;
+  let stop = false, runOldest = '', runNewest = '';
   try {
   while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP) {
     const idx = cur % SEARCHES.length, w = SEARCHES[idx];
@@ -83,6 +85,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
       used += r.list.length;
       const rows = TCA.rows(r.list, w).filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).map(x => toRow(x, pulledAt));
       stored += await insertRows(env, rows);
+      for (const x of rows) if (x.date && !x.lot) { if (x.date > runNewest) runNewest = x.date; if (!runOldest || x.date < runOldest) runOldest = x.date; }
       if (!rows.length && r.list.length && !errors.includes('rows dropped')) errors.push('rows dropped: check field mapping');
       cursor = r.next || null; pages++;
     }
@@ -94,6 +97,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   } catch (e) { errors.push('store: ' + String(e && e.message || e).slice(0, 120)); stop = true; }
   // Saved even after a failure, so the next run doesn't refetch (and pay for) the same pages.
   try {
+    await bumpCounts(env, stored, runOldest, runNewest);
     await kvSet(env, 'cursor', cur); await kvSet(env, 'page_cursor', cursor || ''); await kvSet(env, 'page_n', pages);
     await kvSet(env, 'store_day', today); await kvSet(env, 'stored_today', storedToday + stored);
   } catch {}
@@ -118,11 +122,17 @@ async function purge(env, opts = {}) {
   return { deletedSales: a.meta.changes, deletedIndexValues: b.meta.changes, pullEnabled: false };
 }
 // ---------- Migrations + re-parse (parser improvements reach rows already stored; a few hundred rows a tick, inside D1 limits)
-const SCHEMA_V = 2, PARSER_V = 3; // 3: autographs, season years, slab grades and inserts read correctly
+const SCHEMA_V = 3, PARSER_V = 3; // 3: autographs, season years, slab grades and inserts read correctly
 async function migrate(env) {
   if (+(await kvGet(env, 'schema_v', 1)) < 2) {
     for (const c of ['ucid TEXT', 'card_number TEXT', 'manufacturer TEXT']) { try { await env.DB.prepare('ALTER TABLE sales ADD COLUMN ' + c).run(); } catch {} }
     try { await env.DB.prepare('CREATE INDEX IF NOT EXISTS sales_ucid ON sales (ucid)').run(); } catch {}
+    await kvSet(env, 'schema_v', 2);
+  }
+  if (+(await kvGet(env, 'schema_v', 1)) < 3) {
+    // Fewer index writes per stored sale (D1 free tier: 100k row writes a day). Cert index only where a cert exists.
+    for (const q of ['DROP INDEX IF EXISTS sales_provider', 'DROP INDEX IF EXISTS sales_ucid', 'DROP INDEX IF EXISTS sales_cert', 'CREATE INDEX IF NOT EXISTS sales_cert ON sales (cert) WHERE cert IS NOT NULL'])
+      { try { await env.DB.prepare(q).run(); } catch {} }
     await kvSet(env, 'schema_v', SCHEMA_V);
   }
 }
@@ -243,6 +253,10 @@ async function publicRoute(req, env, path, q) {
     if (!derived) return empty;
     if (kind === 'grade') { const d = await getDerived(env, 'grade'); return d ? { ...d.data, updatedAt: d.updatedAt } : empty; }
     if (kind === 'parallel-list') { const d = await getDerived(env, 'parallel-list'); return d ? { ...d.data, updatedAt: d.updatedAt } : empty; }
+    if (kind === 'parallel-now') { // every precomputed pair's current ratio in one scope (no series), one request per screen
+      const d = await getDerived(env, 'parallel:' + (q('set') || '*')); if (!d) return { now: {}, updatedAt: null };
+      return { now: Object.fromEntries(Object.entries(d.data.pairs).map(([k, v]) => [k, v.now])), updatedAt: d.updatedAt };
+    }
     if (kind === 'parallel') {
       const d = await getDerived(env, 'parallel:' + (q('set') || '*')); const p = d && d.data.pairs[(q('a') || '') + '|' + (q('b') || '')];
       return p ? { now: p.now, series: p.series, updatedAt: d.updatedAt } : empty;
@@ -306,6 +320,10 @@ export async function handle(req, env) {
     const r = await env.DB.prepare(sql + ' ORDER BY date DESC LIMIT ?').bind(...args, lim).all();
     return json({ sales: r.results.map(pickRow) }, 200, env, req);
   }
+  if (req.method === 'GET' && path === '/debug/count') { // how many sales the API has for a query and date window (counts only)
+    const r = await TCA.sales(env.THECARDAPI_KEY, q('q') || 'Topps Chrome', { from: q('from') || undefined, to: q('to') || undefined, limit: q('limit') || undefined });
+    return json(r.error ? { error: r.error } : { q: q('q'), from: q('from'), to: q('to'), pagination: r.pagination, items: r.list.length, oldest: r.list.reduce((a, x) => !a || (x.sale_date || '') < a ? x.sale_date : a, ''), newest: r.list.reduce((a, x) => (x.sale_date || '') > a ? x.sale_date : a, '') }, 200, env, req);
+  }
   if (req.method === 'GET' && path === '/debug/shape') { // field NAMES and types only, never values: safe for public logs
     const w = SEARCHES[0], r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10) });
     if (r.error) return json({ error: r.error, text: String(r.text || '').replace(/[0-9a-f]{20,}/gi, '…').slice(0, 160) }, 200, env, req);
@@ -321,9 +339,17 @@ export async function handle(req, env) {
     return json({ sales: r.results.map(pickRow) }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/export') { // owner-only, for the private backtest job
-    const after = q('after') || '', since = q('since') || '', lim = Math.min(2000, +q('limit') || 1000);
+    const since = q('since') || '', lim = Math.min(2000, +q('limit') || 1000);
+    // epoch changes when stored rows are deleted (purge) or rewritten (re-parse): a client's saved copy is then stale.
+    const epoch = `${await kvGet(env, 'last_purge', '')}|${await kvGet(env, 'parser_v', 1)}`, updatedAt = await kvGet(env, 'updated_at', null);
+    if (q('afterRow') != null) { // incremental: rows stored after a given row number (the table's insert order)
+      const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND date >= ? ORDER BY rowid LIMIT ?').bind(+q('afterRow') || 0, since, lim).all();
+      const last = r.results.length ? r.results[r.results.length - 1].seq : +q('afterRow') || 0;
+      return json({ sales: r.results.map(pickRow), lastRow: last, more: r.results.length === lim, epoch, updatedAt }, 200, env, req);
+    }
+    const after = q('after') || '';
     const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
-    return json({ sales: r.results.map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, updatedAt: await kvGet(env, 'updated_at', null) }, 200, env, req);
+    return json({ sales: r.results.map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, epoch, updatedAt }, 200, env, req);
   }
   if (path === '/insights' || path.startsWith('/insights/')) return handleInsights(req, env, path, url, (body, status, text) => text == null ? json(body, status, env, req) : new Response(text, { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } }));
   if (path.startsWith('/archive')) {

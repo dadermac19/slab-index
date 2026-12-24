@@ -15,11 +15,17 @@
     } catch (e) { return { error: 'unreachable' }; }
   }
   const cache = new Map();
+  // Tiny IndexedDB wrapper for the saved copy of private sales (one record per store address).
+  const idb = () => new Promise((res, rej) => { if (typeof indexedDB === 'undefined') return rej(new Error('no idb')); const o = indexedDB.open('slab-private', 1); o.onupgradeneeded = () => o.result.createObjectStore('copies'); o.onsuccess = () => res(o.result); o.onerror = () => rej(o.error); });
+  const idbReq = (mode, f) => idb().then(db => new Promise((res, rej) => { const t = db.transaction('copies', mode), r = f(t.objectStore('copies')); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }));
+  const idbGet = (k) => idbReq('readonly', s => s.get(k));
+  const idbPut = (k, v) => idbReq('readwrite', s => s.put(v, k));
+  const idbClear = () => idbReq('readwrite', s => s.clear());
   async function cached(path) { if (!cache.has(path)) cache.set(path, call(path)); const r = await cache.get(path); if (r.error) cache.delete(path); return r; }
   root.SlabPrivate = {
     configured,
     /** Save the private store address and owner token (or clear with null). */
-    setConfig(url, token) { cache.clear(); if (!url) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify({ url: String(url).trim(), token: String(token).trim() })); },
+    setConfig(url, token) { cache.clear(); idbClear().catch(() => {}); if (!url) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify({ url: String(url).trim(), token: String(token).trim() })); },
     status: () => call('/status'),
     /** Recent private sales of one exact card and grade: card = {player, year, set, parallel}, gk like "PSA 10". */
     async salesFor(card, gk, limit = 50) {
@@ -31,13 +37,26 @@
     /** Every stored private sale (for the owner's in-browser indexes), sale date >= since (YYYY-MM-DD). → {sales, updatedAt} */
     async allSales({ since = '' } = {}) {
       if (!configured()) return { sales: [], updatedAt: null };
-      const sales = []; let after = '', updatedAt = null;
-      for (let i = 0; i < 500; i++) {
-        const r = await call(`/export?limit=2000&since=${encodeURIComponent(since)}&after=${encodeURIComponent(after)}`);
-        if (r.error) return { sales, updatedAt, error: r.error };
-        sales.push(...r.sales); updatedAt = r.updatedAt; if (!r.next) break; after = r.next;
+      // Incremental: the copy saved in this browser (IndexedDB) is topped up with rows stored since last time.
+      // It is thrown away on sign-out, after a purge or re-parse (epoch changes), or if the store reports fewer rows.
+      const c = cfg(), scope = c.url;
+      let saved = await idbGet(scope).catch(() => null);
+      if (saved && saved.since !== since) saved = null;
+      let rows = saved ? saved.rows : [], lastRow = saved ? saved.lastRow : 0, epoch = saved ? saved.epoch : null, updatedAt = saved ? saved.updatedAt : null;
+      for (let i = 0; i < 1000; i++) {
+        const r = await call(`/export?limit=2000&since=${encodeURIComponent(since)}&afterRow=${lastRow}`);
+        if (r.error) return { sales: rows, updatedAt, error: r.error };
+        if (epoch !== null && r.epoch !== epoch) { rows = []; lastRow = 0; epoch = r.epoch; i = -1; continue; } // stale copy: start over
+        epoch = r.epoch; updatedAt = r.updatedAt;
+        if (r.lastRow == null) { // older store without incremental export: fall back to a full read
+          const full = []; let after = '';
+          for (let k = 0; k < 500; k++) { const f = await call(`/export?limit=2000&since=${encodeURIComponent(since)}&after=${encodeURIComponent(after)}`); if (f.error) return { sales: full, updatedAt, error: f.error }; full.push(...f.sales); if (!f.next) break; after = f.next; }
+          return { sales: full, updatedAt };
+        }
+        rows = rows.concat(r.sales); lastRow = r.lastRow; if (!r.more) break;
       }
-      return { sales, updatedAt };
+      idbPut(scope, { since, rows, lastRow, epoch, updatedAt }).catch(() => {});
+      return { sales: rows, updatedAt };
     },
     /** Permanent archive (never purged): add sales the owner imported (origin 'owner-import'). → {added, duplicates, refused} */
     async archiveAdd(sales, origin = 'owner-import') {
