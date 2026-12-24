@@ -45,6 +45,14 @@ jobs:
           ck "accounts/$CLOUDFLARE_ACCOUNT_ID" "account id matches token"
           ck "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" "Workers access"
           ck "accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database" "D1 access"
+          # A new Cloudflare account has no workers.dev address until one is chosen; pick one the first time.
+          HAS=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).result.subdomain||"")}catch{}})')
+          if [ -z "$HAS" ]; then
+            for name in slabindex slab-index-data "slabindex-$(date +%s | tail -c 6)"; do
+              OK=$(curl -s -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" -d "{\"subdomain\":\"$name\"}" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);process.stdout.write(j.success?"1":"0 "+JSON.stringify((j.errors||[]).map(e=>e.code)))}catch{process.stdout.write("0")}})')
+              echo "Choose workers.dev name $name: $OK"; [ "${OK%% *}" = "1" ] && break
+            done
+          fi
           ck "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" "workers.dev subdomain"
       - if: steps.ready.outputs.go == '1'
         working-directory: workers/private-comps
