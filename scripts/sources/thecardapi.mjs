@@ -11,7 +11,8 @@ export async function sales(key, q, { from, cursor } = {}) {
   if (!res.ok) return { error: res.status, text: (await res.text()).slice(0, 200) };
   const j = await res.json();
   const list = Array.isArray(j) ? j : j.data || j.sales || j.results || j.items || [];
-  return { list, next: j.next_cursor || j.nextCursor || (j.pagination && j.pagination.next_cursor) || null, keys: Object.keys(j || {}) };
+  const nums = (o) => o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === 'number' || typeof v === 'boolean')) : null;
+  return { list, next: j.next_cursor || j.nextCursor || (j.pagination && j.pagination.next_cursor) || null, keys: Object.keys(j || {}), pagination: nums(j.pagination), meta: nums(j.meta) };
 }
 // Field names confirmed against a live response on 2026-12-24 (data[], pagination, meta; 25 sales a page):
 // id, platform, listing_type/sale_type, title, sale_date/sold_at, price, price_usd, currency, listing_url, grade, grader,
@@ -27,7 +28,7 @@ export function rows(list, w) {
       id: eb ? 'ebay:' + eb : 'tca:' + it.id, source: 'The Card API', market, date: iso(it.sale_date || it.sold_at), price,
       priceNote: confirmed ? null : 'best-offer-unknown', saleType: /auction/.test(type) ? 'auction' : /offer/.test(type) ? 'best-offer' : 'fixed',
       title: it.title, url: it.listing_url || '', player: w.player, sport: w.sport || '', grader: normGrader(it.grading_company || it.grader), grade: normGrade(it.grade),
-      cert: it.cert ? String(it.cert).replace(/[^0-9-]/g, '') || null : null, year: it.year || null, run: num(it.print_run) || null, ucid: it.ucid || null,
+      cert: it.cert ? String(it.cert).replace(/[^0-9-]/g, '') || null : null, year: it.year || null, run: num(it.print_run) || null, ucid: it.ucid || null, cardNumber: it.card_number || null, manufacturer: it.manufacturer || null,
     };
   }).filter(r => r.price > 0 && r.date && r.title);
 }

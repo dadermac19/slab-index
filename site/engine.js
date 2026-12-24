@@ -350,14 +350,23 @@
   }
 
   // ---------- parsing imported sales
-  const SETS = ['National Treasures', 'Topps Chrome', 'Bowman Chrome', 'Mega Cracks', 'Court Kings', 'Upper Deck',
+  // Product variations are separate products (a Sapphire /5 is not a flagship Chrome /5): longest match wins.
+  const SETS = ['Topps Chrome Sapphire', 'Topps Sapphire', 'Topps Chrome Update', 'Topps Chrome Black', 'Topps Cosmic Chrome', 'Cosmic Chrome',
+    'Topps Chrome Platinum', 'Topps Chrome Logofractor', 'Topps Chrome Ben Baller', 'Topps Chrome Sonic', 'Topps Chrome Football', 'Topps Finest',
+    'Topps Heritage', 'Topps Update', 'Topps Inception', 'Topps Dynasty', 'Topps Tier One', 'Topps Tribute', 'Topps Museum Collection',
+    'Bowman Chrome Sapphire', 'Bowman Sapphire', 'Bowman Chrome Draft', 'Bowman Draft', 'Bowman Sterling', "Bowman's Best", 'Bowman University Chrome',
+    'Bowman University', 'Bowman Platinum', 'Prizm Draft Picks', 'Select Draft', 'Donruss Optic', 'Contenders Optic', 'Prizm Monopoly',
+    'National Treasures', 'Topps Chrome', 'Bowman Chrome', 'Mega Cracks', 'Court Kings', 'Upper Deck',
     'Prizm', 'Select', 'Optic', 'Mosaic', 'Chrome', 'Donruss', 'Flawless', 'Immaculate', 'Contenders', 'Fleer',
     'Hoops', 'Spectra', 'Obsidian', 'Phoenix', 'Certified', 'Revolution', 'Origins', 'Finest', 'Stadium Club',
     'Bowman', 'Topps', 'Leaf', 'Score', 'Metal Universe', 'Exquisite', 'SP Authentic', 'Panini'];
   const BRANDS = ['Panini', 'Topps', 'Bowman', 'Upper Deck', 'Leaf']; // used as set only if nothing more specific matches
   const COLORS = ['Cracked Ice', 'Fast Break', 'Gold Vinyl', 'Superfractor', 'Refractor', 'Snakeskin', 'Shimmer', 'Hyper',
     'Mojo', 'Silver', 'Gold', 'Black', 'Red', 'Blue', 'Green', 'Orange', 'Purple', 'Pink', 'White', 'Wave', 'Holo',
-    'Disco', 'Tiger', 'Camo', 'Neon', 'Choice', 'Scope', 'Lazer', 'Ice', 'Velocity', 'Sepia', 'Bronze', 'Teal', 'Aqua', 'Tie-Dye', 'Red White Blue', 'Courtside'];
+    'Disco', 'Tiger', 'Camo', 'Neon', 'Choice', 'Scope', 'Lazer', 'Ice', 'Velocity', 'Sepia', 'Bronze', 'Teal', 'Aqua', 'Tie-Dye', 'Red White Blue', 'Courtside',
+    'X-Fractor', 'Xfractor', 'Prism', 'Speckle', 'Lava', 'Atomic', 'Raywave', 'Mini-Diamond', 'Geometric', 'Pulsar', 'Nebula', 'Galactic',
+    'Magenta', 'Yellow', 'Fuchsia', 'Rose Gold', 'Padparadscha'];
+  const COLORS_LONGEST_FIRST = [...COLORS].sort((a, b) => b.length - a.length);
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
   function parseTitle(title) {
@@ -371,12 +380,16 @@
     const specific = sm.filter(x => !BRANDS.includes(x.s));
     const pick = specific.length ? specific : sm;
     if (pick.length) out.set = pick.sort((a, b) => b.s.length - a.s.length)[0].s;
+    if (out.set === 'Topps Sapphire') out.set = 'Topps Chrome Sapphire'; if (out.set === 'Bowman Sapphire') out.set = 'Bowman Chrome Sapphire';
+    if (out.set === 'Cosmic Chrome') out.set = 'Topps Cosmic Chrome';
+    if (out.set === 'Topps Chrome Black' && out.year && out.year < 2021) out.set = 'Topps Chrome'; // the Black product started in 2021; earlier "Chrome Black" is a parallel if (out.set === 'Donruss Optic') out.set = 'Optic';
     const rm = t.match(/(?:^|[\s#(])(?:\d{1,4})?\s?\/\s?(\d{1,4})(?=[\s),.]|$)/);
     if (rm && +rm[1] > 0 && +rm[1] < 10000 && !(ym && rm[0].includes(ym[1]))) out.run = +rm[1];
     if (/\b1\s?\/\s?1\b/.test(t) || /superfractor/i.test(t)) out.run = 1;
     const colors = [];
     let rest = t;
-    for (const c of COLORS) {
+    if (out.set) for (const x of sm.filter(x => out.set.includes(x.s))) rest = rest.replace(new RegExp('\\b' + reEsc(x.s) + '\\b', 'i'), ' ');
+    for (const c of COLORS_LONGEST_FIRST) {
       const re = new RegExp('\\b' + reEsc(c) + '\\b', 'i');
       if (re.test(rest) && !(c === 'Gold' && /gold\s*standard/i.test(rest))) { colors.push(c); rest = rest.replace(re, ' '); }
     }
