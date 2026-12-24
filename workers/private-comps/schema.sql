@@ -23,3 +23,7 @@ CREATE TABLE IF NOT EXISTS insights (kind TEXT NOT NULL, key TEXT NOT NULL, data
 -- Values recorded before the sales they are judged on. Never updated.
 CREATE TABLE IF NOT EXISTS predictions (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, model TEXT, rows TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS accuracy (date TEXT PRIMARY KEY, n INTEGER NOT NULL, data TEXT NOT NULL) WITHOUT ROWID;
+
+-- Nightly derived results (grade and parallel ratios, per-player card values) built from the sales by
+-- scripts/private-derived.mjs. Derived works, no individual sales; purged with Card API data unless keepDerived.
+CREATE TABLE IF NOT EXISTS derived (key TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at TEXT NOT NULL);
