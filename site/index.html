@@ -938,7 +938,7 @@ async function findCert(grader, cert) {
   const s = slabSales(grader, cert)[0];
   if (s) return { fields: { ...s, set: s.set === 'Unknown set' ? '' : s.set, grade: s.grade || '' }, from: `Filled in from this slab's sale on ${fmtDate(s.date)}. Check it against the label.` };
   if (err === 'not-found') return { stay: true, why: `${grader} has no record of cert ${cert}. Check the number on the label.` };
-  const why = { limit: "Today's PSA lookups are used up.", unreachable: 'The lookup could not be reached just now.' }[err] || `${grader} lookups aren't switched on yet.`;
+  const why = { limit: "Today's PSA lookups are used up.", unreachable: 'The lookup could not be reached just now.', 'wrong token': 'Your private store no longer accepts this sign-in, so PSA could not be asked.', off: grader === 'PSA' ? "PSA lookups run through your private store, which isn't signed in on this device." : '' }[err] || `${grader} lookups aren't switched on yet.`;
   return { why: `${why} The cert number is saved with the card, so just enter the details from the label.` };
 }
 // Add any card, by its details or its cert number, to your collection or watchlist. Works with no sales loaded.
