@@ -35,9 +35,9 @@ export function toRow(r, pulledAt) {
   const grader = r.grader || (p.grader === 'Raw' ? 'Raw' : p.grader), grade = r.grade ?? p.grade;
   return { id: r.id, provider: PROVIDER, pulled_at: pulledAt, source: r.source, market: r.market, date: r.date, price: r.price, price_note: r.priceNote || null,
     sale_type: r.saleType || null, title: r.title, url: r.url || null, player: r.player, year: r.year || p.year || null, set_name: p.set || 'Unknown set', parallel: p.parallel || 'Base',
-    run: r.run || p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: r.cert || E.certFromTitle(r.title) || null, ucid: r.ucid || null, card_number: r.cardNumber || null, manufacturer: r.manufacturer || null, lot: p.lot };
+    run: r.run || p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: r.cert || E.certFromTitle(r.title) || null, ucid: r.ucid || null, cfid: r.cfid || null, usid: r.usid || null, urid: r.urid || null, match_conf: r.matchConfidence || null, card_number: r.cardNumber || null, manufacturer: r.manufacturer || null, lot: p.lot };
 }
-const COLS = ['id', 'provider', 'pulled_at', 'source', 'market', 'date', 'price', 'price_note', 'sale_type', 'title', 'url', 'player', 'year', 'set_name', 'parallel', 'run', 'grader', 'grade', 'gk', 'cert', 'ucid', 'card_number', 'manufacturer'];
+const COLS = ['id', 'provider', 'pulled_at', 'source', 'market', 'date', 'price', 'price_note', 'sale_type', 'title', 'url', 'player', 'year', 'set_name', 'parallel', 'run', 'grader', 'grade', 'gk', 'cert', 'ucid', 'cfid', 'usid', 'urid', 'match_conf', 'card_number', 'manufacturer'];
 async function insertRows(env, rows) {
   const stmt = env.DB.prepare(`INSERT OR IGNORE INTO sales (${COLS.join(',')}) VALUES (${COLS.map(() => '?').join(',')})`);
   const batch = rows.filter(r => !r.lot && r.id && r.player).map(r => stmt.bind(...COLS.map(c => r[c] ?? null)));
@@ -118,7 +118,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
 // Rows stored before the quality filter existed are kept, but left out when read.
 const good = (r) => r.provider !== 'thecardapi' || keepRow({ price: r.price, title: r.title }, { player: r.player });
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,
-  player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, ucid: r.ucid || null, cardNumber: r.card_number || null, private: true });
+  player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, ucid: r.ucid || null, cfid: r.cfid || null, usid: r.usid || null, urid: r.urid || null, matchConfidence: r.match_conf ?? null, cardNumber: r.card_number || null, private: true });
 
 // Terms §5: derived works made during a subscription may be kept if individual records can't be recovered from them;
 // lists of individual sales must go. Index values are kept only if the owner opts in ({"keepDerived": true}).
@@ -133,7 +133,7 @@ async function purge(env, opts = {}) {
   return { deletedSales: a.meta.changes, deletedIndexValues: b.meta.changes, pullEnabled: false };
 }
 // ---------- Migrations + re-parse (parser improvements reach rows already stored; a few hundred rows a tick, inside D1 limits)
-const SCHEMA_V = 4, PARSER_V = 5; // 3: autographs, season years, slab grades and inserts read correctly; 4: one short name per grading company; 5: more inserts and Select levels
+const SCHEMA_V = 5, PARSER_V = 5; // 3: autographs, season years, slab grades and inserts read correctly; 4: one short name per grading company; 5: more inserts and Select levels
 async function migrate(env) {
   if (+(await kvGet(env, 'schema_v', 1)) < 2) {
     for (const c of ['ucid TEXT', 'card_number TEXT', 'manufacturer TEXT']) { try { await env.DB.prepare('ALTER TABLE sales ADD COLUMN ' + c).run(); } catch {} }
@@ -149,7 +149,11 @@ async function migrate(env) {
   if (+(await kvGet(env, 'schema_v', 1)) < 4) {
     // Rows stored before the sale-type fix called auctions "fixed"; the raw type isn't kept, so mark them unknown.
     try { await env.DB.prepare("UPDATE sales SET sale_type = NULL WHERE provider = 'thecardapi' AND sale_type = 'fixed'").run(); } catch {}
-    await kvSet(env, 'schema_v', SCHEMA_V);
+    await kvSet(env, 'schema_v', 4);
+  }
+  if (+(await kvGet(env, 'schema_v', 1)) < 5) {
+    for (const c of ['cfid TEXT', 'usid TEXT', 'urid TEXT', 'match_conf REAL']) { try { await env.DB.prepare('ALTER TABLE sales ADD COLUMN ' + c).run(); } catch {} }
+    await kvSet(env, 'schema_v', 5);
   }
 }
 export async function reparse(env, n = 300) {
