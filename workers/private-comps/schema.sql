@@ -6,8 +6,7 @@ CREATE TABLE IF NOT EXISTS sales (
   grader TEXT, grade REAL, gk TEXT, cert TEXT
 );
 CREATE INDEX IF NOT EXISTS sales_card ON sales (player, year, set_name, parallel, gk);
-CREATE INDEX IF NOT EXISTS sales_cert ON sales (cert);
-CREATE INDEX IF NOT EXISTS sales_provider ON sales (provider, pulled_at);
+CREATE INDEX IF NOT EXISTS sales_cert ON sales (cert) WHERE cert IS NOT NULL;
 -- Values derived from the private sales (indexes). Deletable with the sales.
 CREATE TABLE IF NOT EXISTS index_values (
   provider TEXT NOT NULL, player TEXT NOT NULL, date TEXT NOT NULL, method TEXT NOT NULL, value REAL NOT NULL, computed_at TEXT NOT NULL,

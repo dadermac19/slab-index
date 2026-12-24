@@ -5,8 +5,8 @@
 import { iso, num, ebayItemId, normGrader, normGrade } from '../lib/sales.mjs';
 const BASE = 'https://www.thecardapi.com/api/v1/market';
 const MARKET = { ebay: 'eBay', goldin: 'Goldin', fanatics: 'Fanatics Collect', fanatics_collect: 'Fanatics Collect', heritage: 'Heritage', lelands: 'Lelands', rea: 'REA', scp: 'SCP Auctions', hakes: 'Hakes', tcgplayer: 'TCGplayer' };
-export async function sales(key, q, { from, cursor } = {}) {
-  const u = new URL(BASE + '/sales'); u.searchParams.set('q', q); if (from) u.searchParams.set('date_from', from); if (cursor) u.searchParams.set('cursor', cursor);
+export async function sales(key, q, { from, to, cursor, limit } = {}) {
+  const u = new URL(BASE + '/sales'); u.searchParams.set('q', q); if (from) u.searchParams.set('date_from', from); if (to) u.searchParams.set('date_to', to); if (limit) u.searchParams.set('limit', limit); if (cursor) u.searchParams.set('cursor', cursor);
   const res = await fetch(u, { headers: { 'x-market-api-key': key, Accept: 'application/json' } });
   if (!res.ok) return { error: res.status, text: (await res.text()).slice(0, 200) };
   const j = await res.json();
