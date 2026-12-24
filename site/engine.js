@@ -91,7 +91,8 @@
   function buildModel(rawSales) {
     const sales = rawSales.filter(s => s.price > 0 && s.player && s.date).map(s => ({ ...s }));
     if (!sales.length) return null;
-    const t0 = Math.min(...sales.map(s => Date.parse(s.date)));
+    // reduce, not Math.min(...list): spreading more than ~120,000 sales overflows the call stack.
+    const t0 = sales.reduce((a, s) => Math.min(a, Date.parse(s.date)), Infinity);
     for (const s of sales) {
       s.t = Date.parse(s.date);
       s.week = Math.floor((s.t - t0) / DAY / 7);
@@ -100,7 +101,7 @@
       s.card = cardKeyOf(s);
       s.lp = Math.log(s.price);
     }
-    const T = Math.max(...sales.map(s => s.week));
+    const T = sales.reduce((a, s) => Math.max(a, s.week), 0);
     const weekDate = (w) => new Date(t0 + (w * 7 + 6) * DAY).toISOString().slice(0, 10);
 
     // ---- Stage A: grade index (card × week fixed effects)
@@ -236,7 +237,7 @@
     const dayMap = new Map();
     for (const x of sales) { const k = x.date.slice(0, 10), v = dayMap.get(k) || { total: 0, count: 0, top: null }; v.total += x.price; v.count++; if (!v.top || x.price > v.top.price) v.top = x; dayMap.set(k, v); }
     const daily = [];
-    const lastT = Math.max(...sales.map(x => x.t));
+    const lastT = sales.reduce((a, x) => Math.max(a, x.t), 0);
     for (let t = t0; t <= lastT; t += DAY) { const k = new Date(t).toISOString().slice(0, 10), v = dayMap.get(k) || { total: 0, count: 0, top: null }; daily.push({ date: k, t, ...v }); }
     // ratio of grade a to grade b over time, from the rolling series (base grade = 0)
     const seriesOf = (g) => g === base ? null : series[g];

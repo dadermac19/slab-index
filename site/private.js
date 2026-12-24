@@ -70,6 +70,8 @@
       return { sales };
     },
     archiveStatus: () => call('/archive/status'),
+    /** Finished results for the owner's price curve, mispriced and scorecard screens. → { updatedAt, data } (data null when there is none yet) or { error } */
+    insights: (kind, key = '') => cached('/insights?' + new URLSearchParams({ kind, key })),
     /** Look up a slab by grader + cert (PSA now; others answer 'unsupported'). Cached in the store, so a repeat costs no call.
      *  → { cert: {…same shape as a site/data/certs.json entry} } or { error: 'not-found'|'limit'|'pending'|'unsupported'|'unreachable'|'not signed in'|'wrong token' } */
     async certLookup(grader, cert) {
