@@ -7,7 +7,10 @@ import * as TCA from '../../../scripts/sources/thecardapi.mjs';
 import SEARCHES from './searches.json';
 const E = globalThis.CardEngine;
 const PROVIDER = 'thecardapi';
-const SEARCHES_PER_RUN = 8, PAGES_PER_SEARCH = 3, TOP_SEARCHES = 10, TOP_PAGES = 10, DAILY_ROW_CAP = 45000, LOOKBACK_DAYS = 90;
+// Builder trial (thecardapi.com/pricing, 2026-12-24): 50,000 sales rows a day, 1 year of history.
+// Cloudflare's free plan allows 50 outbound requests per run, so a run makes at most FETCHES_PER_RUN calls and
+// resumes a search's paging on the next run.
+const FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, LOOKBACK_DAYS = 365;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
 const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', Vary: 'Origin' } : {}; };
@@ -42,33 +45,39 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   const today = new Date().toISOString().slice(0, 10);
   let used = (await kvGet(env, 'rows_day')) === today ? +(await kvGet(env, 'rows_used', 0)) : 0;
   if (used >= DAILY_ROW_CAP) return { skipped: 'daily row cap reached' };
-  const from = new Date(Date.now() - LOOKBACK_DAYS * 864e5).toISOString().slice(0, 10);
-  let cur = +(await kvGet(env, 'cursor', 0)) % SEARCHES.length, stored = 0, done = 0, errors = [];
+  let cur = +(await kvGet(env, 'cursor', 0)) % SEARCHES.length, stored = 0, done = 0, fetches = 0, errors = [];
+  let cursor = (await kvGet(env, 'page_cursor', '')) || null, pages = +(await kvGet(env, 'page_n', 0));
   // After a full pass over every search, wait 6 hours before the next pass (new sales trickle in; rows count against the daily limit).
   const lastCycle = Date.parse(await kvGet(env, 'cycle_done_at', '') || 0);
-  if (!force && cur === 0 && Date.now() - lastCycle < 6 * 3600e3) return { skipped: 'waiting for next pass' };
+  if (!force && cur === 0 && !cursor && Date.now() - lastCycle < 6 * 3600e3) return { skipped: 'waiting for next pass' };
+  // Deep history only on the first pass; later passes only fetch the last 2 weeks.
+  const deep = !(await kvGet(env, 'deep_done_at', ''));
+  const from = new Date(Date.now() - (deep ? LOOKBACK_DAYS : 14) * 864e5).toISOString().slice(0, 10);
   const pulledAt = new Date().toISOString();
   if (fetchImpl) globalThis.fetch = fetchImpl;
-  for (; done < SEARCHES_PER_RUN && used < DAILY_ROW_CAP; done++) {
-    const w = SEARCHES[(cur + done) % SEARCHES.length];
-    // The watchlist (most-traded cards, first in searches.json) gets deeper paging: every grade and numbered parallel
-    // of the same card is what the grade and serial indexes learn from.
-    const idx = (cur + done) % SEARCHES.length, maxPages = idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH;
-    let cursor = null, pages = 0;
-    do {
-      const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from, cursor });
-      if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { done = SEARCHES_PER_RUN; } break; }
+  let stop = false;
+  while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP) {
+    const idx = cur % SEARCHES.length, w = SEARCHES[idx];
+    // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
+    // numbered parallel of the same card is what the grade and serial indexes learn from.
+    const maxPages = idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH;
+    const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from, cursor }); fetches++;
+    if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } cursor = null; }
+    else {
       used += r.list.length;
       const rows = TCA.rows(r.list, w).filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).map(x => toRow(x, pulledAt));
       stored += await insertRows(env, rows);
-      cursor = r.next; pages++;
-    } while (cursor && pages < maxPages && used < DAILY_ROW_CAP);
+      cursor = r.next || null; pages++;
+    }
+    if (!cursor || pages >= maxPages) {
+      cursor = null; pages = 0; done++; cur = (cur + 1) % SEARCHES.length;
+      if (cur === 0) { await kvSet(env, 'cycle_done_at', new Date().toISOString()); if (deep) await kvSet(env, 'deep_done_at', new Date().toISOString()); if (!force) break; }
+    }
   }
-  if (cur + done >= SEARCHES.length) await kvSet(env, 'cycle_done_at', new Date().toISOString());
-  await kvSet(env, 'cursor', (cur + done) % SEARCHES.length);
+  await kvSet(env, 'cursor', cur); await kvSet(env, 'page_cursor', cursor || ''); await kvSet(env, 'page_n', pages);
   await kvSet(env, 'rows_day', today); await kvSet(env, 'rows_used', used);
-  await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, stored, errors: errors.slice(0, 5) }));
-  return { searches: done, stored, rowsUsedToday: used, errors };
+  await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, fetches, stored, nextSearch: cur, of: SEARCHES.length, deep, errors: errors.slice(0, 5) }));
+  return { searches: done, fetches, stored, rowsUsedToday: used, nextSearch: cur, deep, errors };
 }
 
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,
@@ -93,6 +102,35 @@ export async function tick(env) {
   }
   return pullSlice(env);
 }
+
+// ---------- Permanent archive (env.ARCHIVE, its own database; purge() never touches it)
+const ARCHIVE_ORIGINS = new Set(['owner-import', 'community']);
+const ACOLS = ['id', 'origin', 'added_at', 'source', 'market', 'date', 'price', 'title', 'url', 'player', 'year', 'set_name', 'parallel', 'run', 'grader', 'grade', 'gk', 'cert'];
+const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
+export async function archiveRows(env, origin, list) {
+  if (!env.ARCHIVE) return { error: 'archive not set up' };
+  if (!ARCHIVE_ORIGINS.has(origin)) return { error: 'origin must be owner-import or community' };
+  const now = new Date().toISOString(), out = [];
+  let refused = 0;
+  for (const s of (list || []).slice(0, 5000)) {
+    if (!s || s.private || /card api/i.test(String(s.source || '')) || s.listing === true) { refused++; continue; } // never Card API rows or live listings
+    const price = +s.price, date = String(s.date || '').slice(0, 10);
+    if (!(price > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !s.title) { refused++; continue; }
+    const p = E.parseTitle(s.title); if (p.lot) { refused++; continue; }
+    const grader = s.grader || (p.grader === 'Raw' ? 'Raw' : p.grader), grade = s.grade ?? p.grade;
+    const eb = String(s.url || '').match(/ebay\.[a-z.]+\/itm\/(?:[^/]*\/)?(\d{9,15})/);
+    const id = eb ? 'ebay:' + eb[1] : s.url ? 'url:' + await hash(s.url) : 'h:' + await hash([date, price, s.title].join('|'));
+    out.push({ id, origin, added_at: now, source: s.source || null, market: s.market || null, date, price, title: s.title, url: s.url || null,
+      player: s.player || p.player || null, year: s.year || p.year || null, set_name: s.set || p.set || 'Unknown set', parallel: s.parallel || p.parallel || 'Base',
+      run: s.run || p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: s.cert || E.certFromTitle(s.title) || null });
+  }
+  const stmt = env.ARCHIVE.prepare(`INSERT OR IGNORE INTO archive (${ACOLS.join(',')}) VALUES (${ACOLS.map(() => '?').join(',')})`);
+  let added = 0;
+  for (let i = 0; i < out.length; i += 100) { const r = await env.ARCHIVE.batch(out.slice(i, i + 100).map(r => stmt.bind(...ACOLS.map(c => r[c] ?? null)))); added += r.reduce((a, x) => a + (x.meta.changes || 0), 0); }
+  return { received: (list || []).length, added, duplicates: out.length - added, refused };
+}
+const pickArchive = (r) => ({ id: r.id, source: r.source || (r.origin === 'community' ? 'Shared sales' : 'Your imports'), origin: r.origin, market: r.market, date: r.date, price: r.price, title: r.title, url: r.url,
+  player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, archived: true });
 
 export async function handle(req, env) {
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '') || '/';
@@ -122,6 +160,16 @@ export async function handle(req, env) {
     const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
     const last = await env.DB.prepare('SELECT MAX(pulled_at) t FROM sales').first();
     return json({ sales: r.results.map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, updatedAt: last.t || null }, 200, env, req);
+  }
+  if (path.startsWith('/archive')) {
+    if (!env.ARCHIVE) return json({ error: 'archive not set up' }, 503, env, req);
+    if (req.method === 'POST' && path === '/archive') { const b = await req.json().catch(() => ({})); const r = await archiveRows(env, b.origin, b.sales); return json(r, r.error ? 400 : 200, env, req); }
+    if (req.method === 'GET' && path === '/archive/status') return json(await env.ARCHIVE.prepare('SELECT COUNT(*) n, MIN(date) oldest, MAX(date) newest, MAX(added_at) last FROM archive').first(), 200, env, req);
+    if (req.method === 'GET' && path === '/archive/export') {
+      const after = q('after') || '', since = q('since') || '', lim = Math.min(2000, +q('limit') || 1000);
+      const r = await env.ARCHIVE.prepare('SELECT * FROM archive WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
+      return json({ sales: r.results.map(pickArchive), next: r.results.length === lim ? r.results[r.results.length - 1].id : null }, 200, env, req);
+    }
   }
   if (req.method === 'GET' && path === '/index-values') {
     const r = await env.DB.prepare('SELECT player, date, method, value FROM index_values WHERE provider = ? AND (? IS NULL OR player = ?) ORDER BY player, date').bind(PROVIDER, q('player'), q('player')).all();
