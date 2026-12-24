@@ -21,7 +21,7 @@ Four indexes behind one switch, each with a chart, ranges and a dropdown:
 - All of these use sold prices only. eBay asks are never used (eBay API License §9.5).
 
 ## Where the data comes in
-`site/data.js` is the only file that loads data. The screens in `index.html` call `SlabData.loadSales()` and the other loaders and never fetch anything themselves. To swap or add a sold-price source, edit `SALES_FEEDS` there: give a feed a `url`, or a `load()` function. Rows use the shape documented in `scripts/lib/sales.mjs`. The owner's private store (`site/private.js`) is one of those feeds and stays off without a sign-in (Data sources → Private store). While signed in, every import is also copied to the permanent archive, and archived sales feed the indexes; a sale that is in several places is counted once.
+`site/data.js` is the only file that loads data. The screens in `index.html` call `SlabData.loadSales()` and the other loaders and never fetch anything themselves. To swap or add a sold-price source, edit `SALES_FEEDS` there: give a feed a `url`, or a `load()` function. Rows use the shape documented in `scripts/lib/sales.mjs`. The owner's private store (`site/private.js`) is one of those feeds and stays off without a sign-in (Data sources → Owner sign-in). While signed in, every import is also copied to the permanent archive, and archived sales feed the indexes; a sale that is in several places is counted once.
 
 The Scan tab reads a slab's QR code or barcode from a photo on the device (`vendor/zxing.min.js`, Apache 2.0, loaded only when needed).
 
@@ -29,7 +29,7 @@ The Scan tab reads a slab's QR code or barcode from a photo on the device (`vend
 - `site/` is the whole website (static). `engine.js` holds the model; `index.html` the app.
 - GitHub Pages serves it (`.github/workflows/pages.yml`).
 - A nightly Action (`.github/workflows/nightly.yml`) pulls eBay sold listings for the searches in `config/watchlist.json` and saves them to `site/data/pulled-sales.json`. It does nothing until the repo has `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` secrets and eBay has approved the app for the Marketplace Insights API.
-- You can also paste sold listings on the site's Import page. On Pages those are kept in your browser.
+- You can also paste sold listings on the site's Import page (Data sources → Add sales yourself). Visitors never need to. On Pages those are kept in your browser.
 - The site runs on real sales only (no simulated players). `site/indexes.json` lists each sport index's players; the nightly pull searches all of them.
 
 ## Comps and cert lookup
