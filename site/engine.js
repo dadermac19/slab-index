@@ -386,7 +386,9 @@
     'Freshman Phenoms', 'Get Hyped', 'Go Hard or Go Home', "That's Savage", 'Sensational Signatures', 'Rookie Penmanship', 'Penmanship', 'Global Reach', 'Deep Space', 'Far Out', 'Color Wheel', 'Numbers Game',
     'Artistic Selections', 'En Fuego', 'Turbo Charged', 'Snapshots', 'Phenomenon', 'Will to Win', 'Give and Go', 'Overdrive', 'Montage', 'Stare Masters', 'International Men of Mastery', 'Jam Masters', 'Center Stage',
     'Fantasy Stars', 'Elite Dominators', 'Winner Stays', 'Express Lane', 'T-Minus', 'Rainmakers', 'Lights Out', 'Star Gazing', 'Splash', 'Future Stars', 'Youthquake', 'Helix', 'Rookie Class',
-    'Concourse', 'Premier Level', 'Club Level', 'Field Level', 'Mezzanine']; // the last five are Select's levels: different cards at different prices
+    'Concourse', 'Premier Level', 'Club Level', 'Field Level', 'Mezzanine', // Select's levels: different cards at different prices
+    // Measured on real sales as costly when filed as base (Dec 2026): case hits and short prints sell 3-10x base, the rest at 0.4-0.7x.
+    'Young Guns', 'Zebra', 'Genesis', 'Renaissance', 'Landmarks', 'Planetary Pursuit', 'Sparkle', 'Canvas', 'Fluorescent', 'Notoriety', 'Chronicles', 'Image Variation', 'Variation', 'SSP', 'Debut'];
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // One compiled whole-word pattern per name, tried only on titles that contain the name at all: titles are parsed by the 100,000.
   const words = (names) => names.map(s => ({ s, low: s.toLowerCase(), re: new RegExp('\\b' + reEsc(s) + '\\b', 'i') }));
@@ -423,6 +425,10 @@
     // Inserts and memorabilia cards are different cards, not the base card of the set.
     const inserts = INSERT_WORDS.filter(x => low.includes(x.low) && x.re.test(t)).map(x => x.s);
     if (/\b(patch|rpa|jersey|relic|memorabilia)\b/i.test(t) && !/\bjersey (number|#|no)/i.test(t)) inserts.push('Patch');
+    if (/\buptown\b/i.test(t) && !inserts.includes('Uptowns')) inserts.push('Uptowns');
+    if (inserts.includes('Image Variation')) inserts.splice(inserts.indexOf('Variation'), inserts.includes('Variation') ? 1 : 0);
+    if (inserts.includes('SSP') || /\bssp\b/i.test(t)) { /* SSP already listed */ } else if (/\bsp\b/i.test(t) && !/\bsp (authentic|game used|signature|legendary)\b/i.test(t) && !/\bupper deck sp\b/i.test(t)) inserts.push('SP');
+    if (/\buv-?\d{1,3}\b/i.test(t)) inserts.push('UV');
     const ordered = colors.sort((a, b) => low.indexOf(a.toLowerCase()) - low.indexOf(b.toLowerCase()));
     let par = inserts.concat(ordered).join(' ');
     if (out.run) par = (par ? par + ' ' : '') + '/' + out.run;
