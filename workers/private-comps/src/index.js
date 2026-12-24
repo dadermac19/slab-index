@@ -339,9 +339,17 @@ export async function handle(req, env) {
     return json({ sales: r.results.map(pickRow) }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/export') { // owner-only, for the private backtest job
-    const after = q('after') || '', since = q('since') || '', lim = Math.min(2000, +q('limit') || 1000);
+    const since = q('since') || '', lim = Math.min(2000, +q('limit') || 1000);
+    // epoch changes when stored rows are deleted (purge) or rewritten (re-parse): a client's saved copy is then stale.
+    const epoch = `${await kvGet(env, 'last_purge', '')}|${await kvGet(env, 'parser_v', 1)}`, updatedAt = await kvGet(env, 'updated_at', null);
+    if (q('afterRow') != null) { // incremental: rows stored after a given row number (the table's insert order)
+      const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND date >= ? ORDER BY rowid LIMIT ?').bind(+q('afterRow') || 0, since, lim).all();
+      const last = r.results.length ? r.results[r.results.length - 1].seq : +q('afterRow') || 0;
+      return json({ sales: r.results.map(pickRow), lastRow: last, more: r.results.length === lim, epoch, updatedAt }, 200, env, req);
+    }
+    const after = q('after') || '';
     const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
-    return json({ sales: r.results.map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, updatedAt: await kvGet(env, 'updated_at', null) }, 200, env, req);
+    return json({ sales: r.results.map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, epoch, updatedAt }, 200, env, req);
   }
   if (path === '/insights' || path.startsWith('/insights/')) return handleInsights(req, env, path, url, (body, status, text) => text == null ? json(body, status, env, req) : new Response(text, { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } }));
   if (path.startsWith('/archive')) {
