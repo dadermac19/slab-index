@@ -103,6 +103,35 @@ export async function tick(env) {
   return pullSlice(env);
 }
 
+// ---------- Permanent archive (env.ARCHIVE, its own database; purge() never touches it)
+const ARCHIVE_ORIGINS = new Set(['owner-import', 'community']);
+const ACOLS = ['id', 'origin', 'added_at', 'source', 'market', 'date', 'price', 'title', 'url', 'player', 'year', 'set_name', 'parallel', 'run', 'grader', 'grade', 'gk', 'cert'];
+const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 12).map(b => b.toString(16).padStart(2, '0')).join('');
+export async function archiveRows(env, origin, list) {
+  if (!env.ARCHIVE) return { error: 'archive not set up' };
+  if (!ARCHIVE_ORIGINS.has(origin)) return { error: 'origin must be owner-import or community' };
+  const now = new Date().toISOString(), out = [];
+  let refused = 0;
+  for (const s of (list || []).slice(0, 5000)) {
+    if (!s || s.private || /card api/i.test(String(s.source || '')) || s.listing === true) { refused++; continue; } // never Card API rows or live listings
+    const price = +s.price, date = String(s.date || '').slice(0, 10);
+    if (!(price > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !s.title) { refused++; continue; }
+    const p = E.parseTitle(s.title); if (p.lot) { refused++; continue; }
+    const grader = s.grader || (p.grader === 'Raw' ? 'Raw' : p.grader), grade = s.grade ?? p.grade;
+    const eb = String(s.url || '').match(/ebay\.[a-z.]+\/itm\/(?:[^/]*\/)?(\d{9,15})/);
+    const id = eb ? 'ebay:' + eb[1] : s.url ? 'url:' + await hash(s.url) : 'h:' + await hash([date, price, s.title].join('|'));
+    out.push({ id, origin, added_at: now, source: s.source || null, market: s.market || null, date, price, title: s.title, url: s.url || null,
+      player: s.player || p.player || null, year: s.year || p.year || null, set_name: s.set || p.set || 'Unknown set', parallel: s.parallel || p.parallel || 'Base',
+      run: s.run || p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: s.cert || E.certFromTitle(s.title) || null });
+  }
+  const stmt = env.ARCHIVE.prepare(`INSERT OR IGNORE INTO archive (${ACOLS.join(',')}) VALUES (${ACOLS.map(() => '?').join(',')})`);
+  let added = 0;
+  for (let i = 0; i < out.length; i += 100) { const r = await env.ARCHIVE.batch(out.slice(i, i + 100).map(r => stmt.bind(...ACOLS.map(c => r[c] ?? null)))); added += r.reduce((a, x) => a + (x.meta.changes || 0), 0); }
+  return { received: (list || []).length, added, duplicates: out.length - added, refused };
+}
+const pickArchive = (r) => ({ id: r.id, source: r.source || (r.origin === 'community' ? 'Shared sales' : 'Your imports'), origin: r.origin, market: r.market, date: r.date, price: r.price, title: r.title, url: r.url,
+  player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, archived: true });
+
 export async function handle(req, env) {
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '') || '/';
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
@@ -131,6 +160,16 @@ export async function handle(req, env) {
     const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
     const last = await env.DB.prepare('SELECT MAX(pulled_at) t FROM sales').first();
     return json({ sales: r.results.map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, updatedAt: last.t || null }, 200, env, req);
+  }
+  if (path.startsWith('/archive')) {
+    if (!env.ARCHIVE) return json({ error: 'archive not set up' }, 503, env, req);
+    if (req.method === 'POST' && path === '/archive') { const b = await req.json().catch(() => ({})); const r = await archiveRows(env, b.origin, b.sales); return json(r, r.error ? 400 : 200, env, req); }
+    if (req.method === 'GET' && path === '/archive/status') return json(await env.ARCHIVE.prepare('SELECT COUNT(*) n, MIN(date) oldest, MAX(date) newest, MAX(added_at) last FROM archive').first(), 200, env, req);
+    if (req.method === 'GET' && path === '/archive/export') {
+      const after = q('after') || '', since = q('since') || '', lim = Math.min(2000, +q('limit') || 1000);
+      const r = await env.ARCHIVE.prepare('SELECT * FROM archive WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
+      return json({ sales: r.results.map(pickArchive), next: r.results.length === lim ? r.results[r.results.length - 1].id : null }, 200, env, req);
+    }
   }
   if (req.method === 'GET' && path === '/index-values') {
     const r = await env.DB.prepare('SELECT player, date, method, value FROM index_values WHERE provider = ? AND (? IS NULL OR player = ?) ORDER BY player, date').bind(PROVIDER, q('player'), q('player')).all();

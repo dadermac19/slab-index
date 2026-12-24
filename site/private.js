@@ -39,6 +39,31 @@
       }
       return { sales, updatedAt };
     },
+    /** Permanent archive (never purged): add sales the owner imported (origin 'owner-import'). → {added, duplicates, refused} */
+    async archiveAdd(sales, origin = 'owner-import') {
+      const c = cfg(); if (!c || !c.url || !c.token) return { error: 'not signed in' };
+      let added = 0, duplicates = 0, refused = 0;
+      for (let i = 0; i < sales.length; i += 2000) {
+        try {
+          const r = await fetch(c.url.replace(/\/+$/, '') + '/archive', { method: 'POST', headers: { Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ origin, sales: sales.slice(i, i + 2000) }) });
+          const j = await r.json(); if (!r.ok) return { error: j.error || 'HTTP ' + r.status, added };
+          added += j.added; duplicates += j.duplicates; refused += j.refused;
+        } catch { return { error: 'unreachable', added }; }
+      }
+      cache.clear(); return { added, duplicates, refused };
+    },
+    /** Every archived sale (owner imports + shared sales, kept for good). → {sales} */
+    async archiveSales({ since = '' } = {}) {
+      if (!configured()) return { sales: [] };
+      const sales = []; let after = '';
+      for (let i = 0; i < 500; i++) {
+        const r = await call(`/archive/export?limit=2000&since=${encodeURIComponent(since)}&after=${encodeURIComponent(after)}`);
+        if (r.error) return { sales, error: r.error };
+        sales.push(...r.sales); if (!r.next) break; after = r.next;
+      }
+      return { sales };
+    },
+    archiveStatus: () => call('/archive/status'),
     /** Private sales of one exact slab by cert number. */
     async certSales(cert) { if (!configured() || !cert) return []; const r = await cached('/cert/' + encodeURIComponent(String(cert).replace(/[^0-9-]/g, ''))); return r.sales || []; },
   };

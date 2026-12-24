@@ -12,6 +12,12 @@ binding = "DB"
 database_name = "slab-private"
 database_id = "REPLACED_AT_DEPLOY"
 
+# Permanent archive: a separate database so the trial purge can never reach it.
+[[d1_databases]]
+binding = "ARCHIVE"
+database_name = "slab-archive"
+database_id = "ARCHIVE_ID_AT_DEPLOY"
+
 [vars]
 ALLOWED_ORIGIN = "https://dadermac19.github.io"
 # The Card API Builder trial: key created ~2026-12-24 05:03 UTC, 14 days. Pulling stops a few hours before it ends.
