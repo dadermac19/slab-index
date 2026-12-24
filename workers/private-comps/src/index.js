@@ -125,9 +125,13 @@ export async function archiveRows(env, origin, list) {
       run: s.run || p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: s.cert || E.certFromTitle(s.title) || null });
   }
   const stmt = env.ARCHIVE.prepare(`INSERT OR IGNORE INTO archive (${ACOLS.join(',')}) VALUES (${ACOLS.map(() => '?').join(',')})`);
-  let added = 0;
-  for (let i = 0; i < out.length; i += 100) { const r = await env.ARCHIVE.batch(out.slice(i, i + 100).map(r => stmt.bind(...ACOLS.map(c => r[c] ?? null)))); added += r.reduce((a, x) => a + (x.meta.changes || 0), 0); }
-  return { received: (list || []).length, added, duplicates: out.length - added, refused, ids: out.map(r => r.id) };
+  let added = 0; const newIds = [];
+  for (let i = 0; i < out.length; i += 100) {
+    const part = out.slice(i, i + 100), r = await env.ARCHIVE.batch(part.map(r => stmt.bind(...ACOLS.map(c => r[c] ?? null))));
+    r.forEach((x, k) => { if (x.meta.changes) { added++; newIds.push(part[k].id); } });
+  }
+  // newIds = only rows this call added (safe to undo); ids = every row it matched, including ones already archived.
+  return { received: (list || []).length, added, duplicates: out.length - added, refused, newIds, ids: [...new Set(out.map(r => r.id))] };
 }
 const pickArchive = (r) => ({ id: r.id, source: r.source || (r.origin === 'community' ? 'Shared sales' : 'Your imports'), origin: r.origin, market: r.market, date: r.date, price: r.price, title: r.title, url: r.url,
   player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, archived: true });
