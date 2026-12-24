@@ -124,7 +124,7 @@ async function purge(env, opts = {}) {
   return { deletedSales: a.meta.changes, deletedIndexValues: b.meta.changes, pullEnabled: false };
 }
 // ---------- Migrations + re-parse (parser improvements reach rows already stored; a few hundred rows a tick, inside D1 limits)
-const SCHEMA_V = 3, PARSER_V = 4; // 3: autographs, season years, slab grades and inserts read correctly; 4: one short name per grading company
+const SCHEMA_V = 4, PARSER_V = 4; // 3: autographs, season years, slab grades and inserts read correctly; 4: one short name per grading company
 async function migrate(env) {
   if (+(await kvGet(env, 'schema_v', 1)) < 2) {
     for (const c of ['ucid TEXT', 'card_number TEXT', 'manufacturer TEXT']) { try { await env.DB.prepare('ALTER TABLE sales ADD COLUMN ' + c).run(); } catch {} }
@@ -135,6 +135,11 @@ async function migrate(env) {
     // Fewer index writes per stored sale (D1 free tier: 100k row writes a day). Cert index only where a cert exists.
     for (const q of ['DROP INDEX IF EXISTS sales_provider', 'DROP INDEX IF EXISTS sales_ucid', 'DROP INDEX IF EXISTS sales_cert', 'CREATE INDEX IF NOT EXISTS sales_cert ON sales (cert) WHERE cert IS NOT NULL'])
       { try { await env.DB.prepare(q).run(); } catch {} }
+    await kvSet(env, 'schema_v', 3);
+  }
+  if (+(await kvGet(env, 'schema_v', 1)) < 4) {
+    // Rows stored before the sale-type fix called auctions "fixed"; the raw type isn't kept, so mark them unknown.
+    try { await env.DB.prepare("UPDATE sales SET sale_type = NULL WHERE provider = 'thecardapi' AND sale_type = 'fixed'").run(); } catch {}
     await kvSet(env, 'schema_v', SCHEMA_V);
   }
 }
