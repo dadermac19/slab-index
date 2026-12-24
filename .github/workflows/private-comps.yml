@@ -13,7 +13,7 @@ on:
         description: "deploy + backtest, or control the store"
         type: choice
         default: deploy
-        options: [deploy, status, pull-on, pull-off, pull-now, purge-all-card-api-data]
+        options: [deploy, status, pull-on, pull-off, pull-now, check-api-fields, purge-all-card-api-data]
 permissions:
   contents: read
 concurrency: { group: private-comps, cancel-in-progress: false }
@@ -117,7 +117,8 @@ jobs:
           case "$ACTION" in
             pull-on)  curl -sf -X POST -H "$A" -d '{"pullEnabled":true}' "$U/settings" ;;
             pull-off) curl -sf -X POST -H "$A" -d '{"pullEnabled":false}' "$U/settings" ;;
-            pull-now) curl -sf -X POST -H "$A" "$U/pull?force=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({searches:j.searches,stored:j.stored,rowsUsedToday:j.rowsUsedToday,errors:j.errors,skipped:j.skipped}))})' ;;
+            pull-now) curl -sf -X POST -H "$A" "$U/pull?force=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({searches:j.searches,fetches:j.fetches,stored:j.stored,rowsUsedToday:j.rowsUsedToday,errors:j.errors,skipped:j.skipped}))})' ;;
+            check-api-fields) curl -sf -H "$A" "$U/debug/shape" ;;
             purge-all-card-api-data) curl -sf -X POST -H "$A" -d '{"confirm":"DELETE-CARD-API"}' "$U/purge" ;;
           esac
           echo; curl -sf -H "$A" "$U/status" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({salesStored:j.sales.n,oldestSale:j.sales.oldest,newestSale:j.sales.newest,indexValues:j.indexValues,pullEnabled:j.pullEnabled,subscribed:j.subscribed,trialEnd:j.trialEnd,purgeAfter:j.purgeAfter,lastPull:j.lastPull&&{at:j.lastPull.at,stored:j.lastPull.stored,errors:j.lastPull.errors}}))})'
