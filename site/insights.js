@@ -154,13 +154,36 @@
     if (!s || s.n < MIN_SCORED) return box('Keeping score', `${d.started ? `Values have been saved since ${localDay(d.started)}. ` : ''}${s ? plural(s.n, 'sale') + (s.n === 1 ? ' has' : ' have') : 'No sales have'} come in after a saved value so far. The score shows once there are ${MIN_SCORED}, so a few lucky or unlucky sales don’t set it.`) + how;
     const v = s.versus && s.versus.n >= MIN_SCORED ? s.versus : null, days = d.days.filter(x => x.n >= 5).slice(-30), better = v && v.lastSale - v.ours;
     return `<div class="hero" style="padding-top:12px"><div class="lbl">Typical miss</div><div class="v">${err(s.error)}</div><div class="sub"><span class="muted">Half of ${plural(s.n, 'sale')} landed closer than this to our value</span></div></div>
-      <div class="sec" style="padding-top:14px"><div class="kv one"><div><span>Landed inside our 80% range</span><span>${(s.inRange * 100).toFixed(0)}%</span></div>${v ? `<div><span>Our miss, cards with an earlier sale</span><span>${err(v.ours)}</span></div><div><span>Just using the last sale</span><span>${err(v.lastSale)}</span></div>` : ''}<div><span>Sales vs our value</span><span>${whole(s.bias)} typical</span></div></div>
+      <div class="sec" style="padding-top:14px"><div class="kv one"><div><span>Landed inside our 80% range</span><span>${(s.inRange * 100).toFixed(0)}%</span></div>${v ? `<div><span>Our miss, cards with an earlier sale</span><span>${err(v.ours)}</span></div><div><span>Just using the last sale</span><span>${err(v.lastSale)}</span></div>` : ''}${s.next && s.next.n >= MIN_SCORED ? `<div><span>New method, same ${plural(s.next.n, 'sale')}</span><span>${err(s.next.next)} vs ${err(s.next.ours)}</span></div>` : ''}<div><span>Sales vs our value</span><span>${whole(s.bias)} typical</span></div></div>
       ${v ? `<p class="note">${Math.abs(better) < 0.003 ? 'So far our value is about as accurate as taking the last sale and adjusting it for the market.' : better > 0 ? 'Our value has been closer than taking the last sale and adjusting it for the market.' : 'So far, taking the last sale and adjusting it for the market has been closer than our value.'}</p>` : ''}</div>
       ${days.length >= 3 ? `<div class="sec"><div class="sec-h"><h2>Typical miss by day</h2><span class="more">lower is better</span></div>${errorChart(H, days)}</div>` : ''}
       <div class="sec"><div class="sec-h"><h2>Latest scored sales</h2></div>${d.examples.slice(0, S.all ? 60 : 12).map(x => `<button class="row" data-card="${H.cardData(x, x.gk)}"><span><span class="t">${H.esc(x.player)}</span><span class="s">${H.esc(H.cardName(x))} · ${H.nb(x.gk)}</span><span class="s">Valued ${H.money(x.value)} on ${H.fmtDate(x.valued)}</span></span><span class="r">${H.money(x.price)}<small>${whole(x.price / x.value - 1)}</small></span></button>`).join('')}${!S.all && d.examples.length > 12 ? '<button class="link" data-in-all style="padding:12px 0">Show more</button>' : ''}</div>${how}`;
   }
 
+  // ---------- selling guide (its own entry in the Tools drawer)
+  const FORMAT = { auction: 'Auction', 'best-offer': 'Accepted offer', fixed: 'Fixed price' };
+  const name = (k) => FORMAT[k] || k;
+  // One comparison: the size when it is clear, otherwise plainly that it isn't.
+  function versus(H, c) {
+    const what = `${H.esc(name(c.a))} vs ${H.esc(FORMAT[c.b] ? FORMAT[c.b].toLowerCase() : c.b)}`;
+    if (!c.enough) return `<div class="row"><span><span class="t">${what}</span><span class="s" style="white-space:normal">${plural(c.cards, 'card')} sold both ways, needs 15</span></span><span class="r muted">Too few</span></div>`;
+    return `<div class="row"><span><span class="t">${what}</span><span class="s" style="white-space:normal">${plural(c.cards, 'card')} sold both ways, ${plural(c.sales, 'sale')}</span></span><span class="r"><span class="${c.clear ? (c.diff > 0 ? 'up' : 'down') : ''}">${c.clear ? whole(c.diff) : 'No clear gap'}</span><small>${whole(c.lo)} to ${whole(c.hi)}</small></span></div>`;
+  }
+  function viewSelling(H) {
+    const st = load(H, 'status'), r = load(H, 'selling'), stop = gate(r, st), title = 'Selling guide'; if (stop) return { title, body: stop };
+    const d = r.data, f = d.formats[0], b = d.bounce, bands = d.bands.filter(x => x.formats.some(y => y.enough));
+    const lead = !f.enough ? 'Not enough cards sold both ways yet' : !f.clear ? 'Auction or fixed price: no clear winner' : f.diff < 0 ? 'Fixed price has brought more' : 'Auctions have brought more';
+    return { title, body: `<div class="hero" style="padding-top:12px"><div class="v" style="font-size:28px;line-height:1.15">${lead}</div><p class="note" style="font-size:15px">${f.enough && f.clear ? `The same card and grade sold for about ${Math.abs(f.diff * 100).toFixed(0)}% ${f.diff < 0 ? 'less' : 'more'} at auction.` : 'Compared on the same card and grade over the past year.'}</p></div>
+      <div class="sec" style="padding-top:14px"><div class="sec-h"><h2>How it was sold</h2></div>${d.formats.map(c => versus(H, c)).join('')}
+      <p class="note">We only see listings that sold. A fixed price that nobody paid never shows up, so fixed prices look a little better here than they are. An auction ends on a set date; a fixed price may sit unsold.</p></div>
+      ${bands.length ? `<div class="sec"><div class="sec-h"><h2>By price</h2></div>${bands.map(x => `<h3>${H.esc(x.label)}</h3>${x.formats.filter(c => c.enough).map(c => versus(H, c)).join('')}`).join('')}</div>` : ''}
+      ${d.markets.length ? `<div class="sec"><div class="sec-h"><h2>Where it was sold</h2></div>${d.markets.map(c => versus(H, c)).join('')}<p class="note">Before fees. Marketplaces charge sellers and buyers differently, so take their fees off before you choose.</p></div>` : ''}
+      ${b.enough ? `<div class="sec"><div class="sec-h"><h2>What patience is worth</h2></div><div class="kv one"><div><span>Cheapest quarter of sales</span><span>${whole(b.low)} or lower</span></div><div><span>Dearest quarter of sales</span><span>${whole(b.high)} or higher</span></div></div><p class="note">Against the typical price of the same card and grade in the same 3 months. One in four buyers paid at least that much less. ${plural(b.cards, 'group')} of 5 or more sales.</p></div>` : ''}
+      <div class="sec"><p class="note" style="margin:0">Updated ${localDay(r.updatedAt)}. Each card counts once however often it sold, and prices are adjusted for the player’s own trend. The range under each number is where the true gap likely sits.</p></div>` };
+  }
+
   root.SlabInsights = {
+    viewSelling,
     /** '#curve/<encoded "player|year set">' opens that curve. Returns true when the address was one of these. */
     openRoute() {
       const m = location.hash.match(/^#curve\/(.+)$/); if (!m) return false;
