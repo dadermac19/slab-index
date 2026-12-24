@@ -5,7 +5,7 @@
 // - predictions: values recorded before a sale happens. The store sets the time, and there is no route that changes or
 //                deletes a batch, so a score can't be improved after the fact.
 // - accuracy:    daily totals only (no individual sales).
-export const KINDS = new Set(['status', 'mispriced', 'scorecard', 'curve', 'curve-list', 'value', 'accuracy', 'ratios']);
+export const KINDS = new Set(['status', 'mispriced', 'scorecard', 'curve', 'curve-list', 'value', 'accuracy', 'ratios', 'selling']);
 const MIN_KEPT = 20; // days with fewer scored sales are too close to individual sales to keep after a purge
 
 export async function handleInsights(req, env, path, url, reply) {
