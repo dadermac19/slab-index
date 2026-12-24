@@ -76,7 +76,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     const idx = cur % SEARCHES.length, w = SEARCHES[idx];
     // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
     // numbered parallel of the same card is what the grade and serial indexes learn from.
-    const maxPages = idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH;
+    const maxPages = w.pages || (idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH);
     const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from, cursor }); fetches++;
     if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } cursor = null; }
     else {
@@ -205,9 +205,54 @@ export async function certLookup(env, grader, cert, { fetchImpl } = {}) {
   return r.notFound ? { error: 'not-found' } : { cert: entry };
 }
 
+// ---------- Public routes for app visitors (no sign-in). Two switches, both OFF by default:
+//   public_derived = 1 → per-card summaries (medians of 3+ sales) and index series (derived works, terms §4a/§5)
+//   public_sales   = 1 → also up to 20 recent individual sales of the one card asked for (paid plan only, §4a)
+// Never a bulk route: one card or one index per request, 60 requests a minute per visitor, cached 5 minutes.
+// Terms §4 forbid exposing the data "in a way that allows third parties to extract it in bulk".
+const PUBLIC_MAX_SALES = 20;
+const pub = (body, env, req) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', ...cors(env, req) } });
+const med = (a) => { const v = [...a].sort((x, y) => x - y), n = v.length; return n ? (n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2) : null; };
+async function publicRoute(req, env, path, q) {
+  const derived = (await kvGet(env, 'public_derived')) === '1', salesOn = derived && (await kvGet(env, 'public_sales')) === '1';
+  if (path === '/public/card') {
+    const empty = { sales: [], summary: null, updatedAt: null };
+    const player = q('player'); if (!derived || !player) return empty;
+    let sql = 'SELECT date, price, market, title, url, grader, grade, gk, run FROM sales WHERE player = ? AND date >= ?', args = [player, new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10)];
+    for (const [k, col] of [['year', 'year'], ['set', 'set_name'], ['parallel', 'parallel'], ['gk', 'gk']]) if (q(k)) { sql += ` AND ${col} = ?`; args.push(k === 'year' ? +q(k) : q(k)); }
+    if (!q('set') || !q('gk')) return empty; // one exact card and grade per request
+    const r = (await env.DB.prepare(sql + " AND (price_note IS NULL OR price_note != 'best-offer-unknown') ORDER BY date DESC LIMIT 200").bind(...args).all()).results;
+    const since30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), p30 = r.filter(x => x.date >= since30).map(x => x.price), p90 = r.map(x => x.price);
+    const summary = { n30: p30.length, median30: p30.length >= 3 ? med(p30) : null, n90: p90.length, median90: p90.length >= 3 ? med(p90) : null, source: 'The Card API' };
+    return { sales: salesOn ? r.slice(0, PUBLIC_MAX_SALES).map(x => ({ date: x.date, price: x.price, market: x.market, title: x.title, url: x.url, grader: x.grader, grade: x.grade, run: x.run, source: 'The Card API' })) : [], summary, updatedAt: await kvGet(env, 'updated_at', null) };
+  }
+  if (path === '/public/index') {
+    const player = q('player'); if (!derived || !player) return { values: [], updatedAt: null };
+    const r = await env.DB.prepare('SELECT date, value FROM index_values WHERE provider = ? AND player = ? AND method = ? ORDER BY date').bind(PROVIDER, player, q('method') || 'adjusted').all();
+    return { values: r.results, updatedAt: await kvGet(env, 'index_updated_at', null) };
+  }
+  if (path === '/public/indexes') {
+    if (!derived) return { players: [], updatedAt: null };
+    const r = await env.DB.prepare('SELECT player, MAX(date) date FROM index_values WHERE provider = ? GROUP BY player ORDER BY player').bind(PROVIDER).all();
+    return { players: r.results, updatedAt: await kvGet(env, 'index_updated_at', null) };
+  }
+  return null;
+}
+
 export async function handle(req, env) {
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '') || '/';
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
+  if (req.method === 'GET' && path.startsWith('/public/')) {
+    const ip = req.headers.get('CF-Connecting-IP') || 'x';
+    if (env.PUBLIC_LIMIT) { const { success } = await env.PUBLIC_LIMIT.limit({ key: ip }); if (!success) return new Response(JSON.stringify({ error: 'slow down' }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '60', ...cors(env, req) } }); }
+    const cache = typeof caches !== 'undefined' ? caches.default : null, ck = new Request(url.toString());
+    if (cache) { const hit = await cache.match(ck); if (hit) return hit; }
+    const body = await publicRoute(req, env, path, (k) => url.searchParams.get(k));
+    if (!body) return json({ error: 'not found' }, 404, env, req);
+    const res = pub(body, env, req);
+    if (cache) await cache.put(ck, res.clone()).catch(() => {});
+    return res;
+  }
   if (!authed(req, env)) return json({ error: 'sign in required' }, 401, env, req);
   const q = (k) => url.searchParams.get(k);
   if (req.method === 'GET' && path === '/status') {
@@ -272,6 +317,7 @@ export async function handle(req, env) {
     const st = env.DB.prepare('INSERT INTO index_values (provider, player, date, method, value, computed_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(provider, player, date, method) DO UPDATE SET value = excluded.value, computed_at = excluded.computed_at');
     const b = (body.values || []).filter(v => v.player && v.date && isFinite(v.value)).map(v => st.bind(PROVIDER, v.player, v.date, v.method || 'adjusted', +v.value, now));
     for (let i = 0; i < b.length; i += 100) await env.DB.batch(b.slice(i, i + 100));
+    if (b.length) await kvSet(env, 'index_updated_at', now);
     return json({ saved: b.length }, 200, env, req);
   }
   if (req.method === 'POST' && path === '/settings') {
@@ -279,8 +325,10 @@ export async function handle(req, env) {
     if ('pullEnabled' in body) await kvSet(env, 'pull_enabled', body.pullEnabled ? '1' : '0');
     if ('subscribed' in body) await kvSet(env, 'subscribed', body.subscribed ? '1' : '0');
     if ('keepDerived' in body) await kvSet(env, 'keep_derived', body.keepDerived ? '1' : '0');
+    if ('publicDerived' in body) await kvSet(env, 'public_derived', body.publicDerived ? '1' : '0');
+    if ('publicSales' in body) await kvSet(env, 'public_sales', body.publicSales ? '1' : '0');
     if (body.restartPass) for (const k of ['cursor', 'page_cursor', 'page_n', 'deep_done_at', 'cycle_done_at']) await kvSet(env, k, k === 'cursor' || k === 'page_n' ? 0 : '');
-    return json({ pullEnabled: (await kvGet(env, 'pull_enabled')) === '1', subscribed: (await kvGet(env, 'subscribed')) === '1', keepDerived: (await kvGet(env, 'keep_derived')) === '1' }, 200, env, req);
+    return json({ pullEnabled: (await kvGet(env, 'pull_enabled')) === '1', subscribed: (await kvGet(env, 'subscribed')) === '1', keepDerived: (await kvGet(env, 'keep_derived')) === '1', publicDerived: (await kvGet(env, 'public_derived')) === '1', publicSales: (await kvGet(env, 'public_sales')) === '1' }, 200, env, req);
   }
   if (req.method === 'POST' && path === '/pull') return json(await pullSlice(env, { force: url.searchParams.get('force') === '1' }), 200, env, req);
   if (req.method === 'POST' && path === '/purge') {
