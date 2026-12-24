@@ -7,6 +7,7 @@ import * as TCA from '../../../scripts/sources/thecardapi.mjs';
 import SEARCHES from './searches.json';
 import { handleInsights, purgeInsights } from './insights.js';
 import { parseCert, psaLookup } from '../../../scripts/lib/certs.mjs';
+import { keepRow, namesPlayer } from '../../../scripts/lib/quality.mjs';
 const E = globalThis.CardEngine;
 const PROVIDER = 'thecardapi';
 // Cloudflare D1 free tier (enforced since 2026-09-01): 100,000 rows written and 5,000,000 read a day, 500 MB a database.
@@ -72,7 +73,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   const from = new Date(Date.now() - (deep ? LOOKBACK_DAYS : 14) * 864e5).toISOString().slice(0, 10);
   const pulledAt = new Date().toISOString();
   if (fetchImpl) globalThis.fetch = fetchImpl;
-  let stop = false, runOldest = '', runNewest = '', skipped = 0;
+  let stop = false, runOldest = '', runNewest = '', skipped = 0, dropped = 0;
   try {
   while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP) {
     const idx = cur % SEARCHES.length, w = SEARCHES[idx];
@@ -85,7 +86,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } cursor = null; }
     else {
       used += r.list.length;
-      const rows = TCA.rows(r.list, w).filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).map(x => toRow(x, pulledAt));
+      const rows = TCA.rows(r.list, w).filter(x => keepRow(x, w)).map(x => toRow(x, pulledAt)); dropped += r.list.length - rows.length;
       stored += await insertRows(env, rows);
       for (const x of rows) if (x.date && !x.lot) { if (x.date > runNewest) runNewest = x.date; if (!runOldest || x.date < runOldest) runOldest = x.date; }
       if (!rows.length && r.list.length && !errors.includes('rows dropped')) errors.push('rows dropped: check field mapping');
@@ -104,10 +105,12 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     await kvSet(env, 'store_day', today); await kvSet(env, 'stored_today', storedToday + stored);
   } catch {}
   await kvSet(env, 'rows_day', today); await kvSet(env, 'rows_used', used);
-  await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, fetches, stored, nextSearch: cur, of: SEARCHES.length, deep, errors: errors.slice(0, 5) }));
-  return { searches: done, fetches, stored, rowsUsedToday: used, nextSearch: cur, deep, errors };
+  await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, fetches, stored, dropped, nextSearch: cur, of: SEARCHES.length, deep, errors: errors.slice(0, 5) }));
+  return { searches: done, fetches, stored, dropped, rowsUsedToday: used, nextSearch: cur, deep, errors };
 }
 
+// Rows stored before the quality filter existed are kept, but left out when read.
+const good = (r) => r.provider !== 'thecardapi' || keepRow({ price: r.price, title: r.title }, { player: r.player });
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,
   player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, ucid: r.ucid || null, cardNumber: r.card_number || null, private: true });
 
@@ -241,7 +244,7 @@ async function publicRoute(req, env, path, q) {
     let sql = 'SELECT date, price, market, title, url, grader, grade, gk, run FROM sales WHERE player = ? AND date >= ?', args = [player, new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10)];
     for (const [k, col] of [['year', 'year'], ['set', 'set_name'], ['parallel', 'parallel'], ['gk', 'gk']]) if (q(k)) { sql += ` AND ${col} = ?`; args.push(k === 'year' ? +q(k) : q(k)); }
     if (!q('set') || !q('gk')) return empty; // one exact card and grade per request
-    const r = (await env.DB.prepare(sql + " AND (price_note IS NULL OR price_note != 'best-offer-unknown') ORDER BY date DESC LIMIT 2000").bind(...args).all()).results;
+    const r = (await env.DB.prepare(sql + " AND (price_note IS NULL OR price_note != 'best-offer-unknown') ORDER BY date DESC LIMIT 2000").bind(...args).all()).results.filter(x => keepRow({ price: x.price, title: x.title }, { player }));
     const since = (d) => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10), s30 = since(30), s90 = since(90);
     const p30 = r.filter(x => x.date >= s30).map(x => x.price), p90 = r.filter(x => x.date >= s90).map(x => x.price);
     // weekly medians (weeks ending Sunday), only weeks with 3+ sales: a derived series, no single sale recoverable
@@ -326,7 +329,7 @@ export async function handle(req, env) {
     let sql = 'SELECT * FROM sales WHERE player = ?', args = [player];
     for (const [k, col] of [['year', 'year'], ['set', 'set_name'], ['parallel', 'parallel'], ['gk', 'gk']]) if (q(k)) { sql += ` AND ${col} = ?`; args.push(k === 'year' ? +q(k) : q(k)); }
     const r = await env.DB.prepare(sql + ' ORDER BY date DESC LIMIT ?').bind(...args, lim).all();
-    return json({ sales: r.results.map(pickRow) }, 200, env, req);
+    return json({ sales: r.results.filter(good).map(pickRow) }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/debug/count') { // how many sales the API has for a query and date window (counts only)
     const r = await TCA.sales(env.THECARDAPI_KEY, q('q') || 'Topps Chrome', { from: q('from') || undefined, to: q('to') || undefined, limit: q('limit') || undefined });
@@ -337,14 +340,14 @@ export async function handle(req, env) {
     if (r.error) return json({ error: r.error, text: String(r.text || '').replace(/[0-9a-f]{20,}/gi, '…').slice(0, 160) }, 200, env, req);
     const it = r.list[0] || {}, types = Object.fromEntries(Object.entries(it).map(([k, v]) => [k, Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v]));
     const mapped = TCA.rows(r.list, w), enums = (k) => [...new Set(r.list.map(x => x[k]).filter(v => v != null).map(String))].slice(0, 12);
-    return json({ topKeys: r.keys, pagination: r.pagination, meta: r.meta, saleTypes: enums('sale_type'), listingTypes: enums('listing_type'), platforms: enums('platform'), graders: enums('grading_company'), items: r.list.length, hasNext: !!r.next, itemFields: types, mappedRows: mapped.length, keptAfterFilter: mapped.filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).length }, 200, env, req);
+    return json({ topKeys: r.keys, pagination: r.pagination, meta: r.meta, saleTypes: enums('sale_type'), listingTypes: enums('listing_type'), platforms: enums('platform'), graders: enums('grading_company'), items: r.list.length, hasNext: !!r.next, itemFields: types, mappedRows: mapped.length, keptAfterFilter: mapped.filter(x => keepRow(x, w)).length }, 200, env, req);
   }
   const lm = path.match(/^\/cert-lookup\/([A-Za-z]+)\/([0-9-]{5,16})$/);
   if (req.method === 'GET' && lm) return json(await certLookup(env, lm[1].toUpperCase(), lm[2]), 200, env, req);
   const cm = path.match(/^\/cert\/([0-9-]{5,15})$/);
   if (req.method === 'GET' && cm) {
     const r = await env.DB.prepare('SELECT * FROM sales WHERE cert = ? ORDER BY date DESC LIMIT 50').bind(cm[1]).all();
-    return json({ sales: r.results.map(pickRow) }, 200, env, req);
+    return json({ sales: r.results.filter(good).map(pickRow) }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/export') { // owner-only, for the private backtest job
     const since = q('since') || '', lim = Math.min(2000, +q('limit') || 1000);
@@ -353,11 +356,11 @@ export async function handle(req, env) {
     if (q('afterRow') != null) { // incremental: rows stored after a given row number (the table's insert order)
       const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND date >= ? ORDER BY rowid LIMIT ?').bind(+q('afterRow') || 0, since, lim).all();
       const last = r.results.length ? r.results[r.results.length - 1].seq : +q('afterRow') || 0;
-      return json({ sales: r.results.map(pickRow), lastRow: last, more: r.results.length === lim, epoch, updatedAt }, 200, env, req);
+      return json({ sales: r.results.filter(good).map(pickRow), lastRow: last, more: r.results.length === lim, epoch, updatedAt }, 200, env, req);
     }
     const after = q('after') || '';
     const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
-    return json({ sales: r.results.map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, epoch, updatedAt }, 200, env, req);
+    return json({ sales: r.results.filter(good).map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, epoch, updatedAt }, 200, env, req);
   }
   if (path === '/insights' || path.startsWith('/insights/')) return handleInsights(req, env, path, url, (body, status, text) => text == null ? json(body, status, env, req) : new Response(text, { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } }));
   if (path.startsWith('/archive')) {
