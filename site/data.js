@@ -123,7 +123,13 @@
     const P = root.SlabPrivate; if (!P || !P.archiveStatus || !P.configured()) return null;
     const r = await P.archiveStatus(); return r && !r.error ? r : null;
   }
+  /** Owner's price curves, mispriced list and scorecard. kind: 'mispriced' | 'scorecard' | 'curve-list' | 'curve' (key = player|year set).
+   *  → { updatedAt, data } or { error }: 'off' when signed out. */
+  async function insights(kind, key) {
+    const P = root.SlabPrivate; if (!P || !P.insights || !P.configured()) return { error: 'off' };
+    try { return await P.insights(kind, key); } catch { return { error: 'unreachable' }; }
+  }
   const privateOn = () => !!(root.SlabPrivate && root.SlabPrivate.configured());
 
-  root.SlabData = { privateSignIn, privateOn, archiveImports, archiveInfo, loadSales, withImports, loadListings, loadCerts, lookupCert, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
+  root.SlabData = { insights, privateSignIn, privateOn, archiveImports, archiveInfo, loadSales, withImports, loadListings, loadCerts, lookupCert, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
 })(typeof window !== 'undefined' ? window : globalThis);

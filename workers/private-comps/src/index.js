@@ -5,6 +5,7 @@
 import '../../../site/engine.js';
 import * as TCA from '../../../scripts/sources/thecardapi.mjs';
 import SEARCHES from './searches.json';
+import { handleInsights, purgeInsights } from './insights.js';
 import { parseCert, psaLookup } from '../../../scripts/lib/certs.mjs';
 const E = globalThis.CardEngine;
 const PROVIDER = 'thecardapi';
@@ -109,6 +110,7 @@ async function purge(env, opts = {}) {
   const keepDerived = 'keepDerived' in opts ? opts.keepDerived : (await kvGet(env, 'keep_derived')) === '1';
   const a = await env.DB.prepare('DELETE FROM sales WHERE provider = ?').bind(PROVIDER).run();
   const b = keepDerived ? { meta: { changes: 0 } } : await env.DB.prepare('DELETE FROM index_values WHERE provider = ?').bind(PROVIDER).run();
+  await purgeInsights(env, keepDerived);
   await kvSet(env, 'pull_enabled', '0'); await kvSet(env, 'last_purge', new Date().toISOString());
   for (const k of ['n_sales', 'oldest', 'newest']) await kvSet(env, k, k === 'n_sales' ? 0 : '');
   return { deletedSales: a.meta.changes, deletedIndexValues: b.meta.changes, pullEnabled: false };
@@ -220,6 +222,7 @@ export async function handle(req, env) {
     const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
     return json({ sales: r.results.map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, updatedAt: await kvGet(env, 'updated_at', null) }, 200, env, req);
   }
+  if (path === '/insights' || path.startsWith('/insights/')) return handleInsights(req, env, path, url, (body, status, text) => text == null ? json(body, status, env, req) : new Response(text, { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } }));
   if (path.startsWith('/archive')) {
     if (!env.ARCHIVE) return json({ error: 'archive not set up' }, 503, env, req);
     if (req.method === 'POST' && path === '/archive') { const b = await req.json().catch(() => ({})); const r = await archiveRows(env, b.origin, b.sales); return json(r, r.error ? 400 : 200, env, req); }

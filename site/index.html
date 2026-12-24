@@ -265,6 +265,7 @@ input.rng::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; bac
 <script src="engine.js" charset="utf-8"></script>
 <script src="private.js" charset="utf-8"></script>
 <script src="data.js" charset="utf-8"></script>
+<script src="insights.js" charset="utf-8"></script>
 <script>
 (() => {
 'use strict';
@@ -287,7 +288,7 @@ const cardKey = (c) => [c.player, c.year, c.set, c.parallel].join('|');
 const cardData = (c, gk) => esc(JSON.stringify({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null, gk: gk || c.gk || null }));
 
 const TABS = ['home', 'scan', 'collection', 'market', 'grades'];
-const LAYERS = ['card', 'search', 'import', 'sources', 'about', 'trade', 'profit', 'watch', 'grading', 'slab'];
+const LAYERS = ['card', 'search', 'import', 'sources', 'about', 'trade', 'profit', 'watch', 'grading', 'slab', 'insights'];
 const state = {
   constituents: null, imports: [], feedSales: [], feeds: [], loading: true, loadFailed: false, model: null,
   tab: 0, card: null, gk: null, showAllComps: false, setSel: null, preview: null, previewForm: null, db: null, dbNote: '',
@@ -2193,6 +2194,7 @@ function openDrawer() {
       <a href="#trade"><span>Trade analyzer<span class="s" style="display:block">Who wins on value, right now</span></span>›</a>
       <a href="#profit"><span>Profit scenarios<span class="s" style="display:block">Move the levers for what the player does</span></span>›</a>
       <a href="#slab"><span>Slab history<span class="s" style="display:block">Every past sale of one exact slab</span></span>›</a>
+      ${SlabData.privateOn() ? '<a href="#insights"><span>Curves &amp; accuracy<span class="s" style="display:block">Price curves, mispriced cards, our track record</span></span>›</a>' : ''}
     </nav>
     <div class="dh" style="margin-top:22px"><b>Data</b></div>
     <p class="note" style="margin-top:0">${realCount() ? realCount().toLocaleString('en-US') + ' sold prices. ' : ''}${esc(feedLine())}</p>
@@ -2219,12 +2221,14 @@ const TOOL_INTRO = {
   profit: ['What could it be worth?', 'Pick a card, then move the levers: how the player does, where the market goes, how long you hold.'],
   grading: ['Grade it or sell it raw?', 'Pick a raw card. You see the expected value after grading and selling fees, and the chance grading pays off.'],
 };
+// Owner-only curves, mispriced list and scorecard live in insights.js; these are the helpers it draws with.
+const insightsHelp = { esc, money, fmtDate, nb, cardName, cardData, openCard, openSheet, closeSheet, refresh: (top) => { if (route() !== 'insights') return; renderLayer(); if (top) $('#lbody').scrollTop = 0; } };
 function renderLayer() {
   const r = route(), layer = $('#layer');
   if (!LAYERS.includes(r)) { layer.classList.remove('open'); layer.setAttribute('aria-hidden', 'true'); return; }
-  const M = ['import', 'sources', 'about', 'slab'].includes(r) ? null : model();
+  const M = ['import', 'sources', 'about', 'slab', 'insights'].includes(r) ? null : model();
   const NODATA = [() => ({ title: { trade: 'Trade analyzer', profit: 'Profit scenarios', grading: 'Grading ROI' }[r], body: `<div class="hero" style="padding-top:12px"><div class="v" style="font-size:30px">${TOOL_INTRO[r][0]}</div><p class="note" style="font-size:15px">${TOOL_INTRO[r][1]}</p></div>${setupBox('This tool prices your cards from sold prices, so it opens when they arrive.')}` }), (_, root) => bindSetup(root)];
-  const V = !M && !['import', 'sources', 'about', 'slab', 'watch', 'search', 'card'].includes(r) ? NODATA : { slab: [viewSlab, bindSlab], card: [viewCard, bindCard], search: [viewSearch, bindSearch], import: [viewImport, bindImport], sources: [viewSources, bindSources], about: [viewAbout, () => {}], trade: [viewTrade, bindTrade], profit: [viewProfit, bindProfit], watch: [viewWatch, bindWatch], grading: [viewGrading, bindGrading] }[r];
+  const V = !M && !['import', 'sources', 'about', 'slab', 'watch', 'search', 'card', 'insights'].includes(r) ? NODATA : { insights: [() => SlabInsights.view(insightsHelp), (_, root) => { bindSetup(root); SlabInsights.bind(insightsHelp, root); }], slab: [viewSlab, bindSlab], card: [viewCard, bindCard], search: [viewSearch, bindSearch], import: [viewImport, bindImport], sources: [viewSources, bindSources], about: [viewAbout, () => {}], trade: [viewTrade, bindTrade], profit: [viewProfit, bindProfit], watch: [viewWatch, bindWatch], grading: [viewGrading, bindGrading] }[r];
   if (!V) return;
   const keep = $('#lbody').scrollTop, same = layer.dataset.r === r && layer.dataset.k === (r === 'card' ? cardKey(state.card || {}) : r);
   const o = V[0](M);
@@ -2302,14 +2306,14 @@ window.addEventListener('hashchange', () => {
   if ($('#sheet').classList.contains('open')) closeSheet();
   if (openPIndexRoute()) { pushedLayer = false; renderLayer(); paint('grades'); setTab(4); return; }
   if (openCertRoute()) { render(); setTab(1); return; }
-  if (openSlabRoute()) { pushedLayer = false; renderLayer(); return; }
+  if (openSlabRoute() || SlabInsights.openRoute()) { pushedLayer = false; renderLayer(); return; }
   const r = route();
   if (TABS.includes(r)) { pushedLayer = false; renderLayer(); if (TABS.indexOf(r) !== state.tab) setTab(TABS.indexOf(r)); }
   else renderLayer();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if ($('#drawer').classList.contains('open')) closeDrawer(); else if ($('#sheet').classList.contains('open')) closeSheet(); else if (LAYERS.includes(route())) closeLayer(); } });
 
-openPIndexRoute(); openCertRoute(); openSlabRoute();
+openPIndexRoute(); openCertRoute(); openSlabRoute(); SlabInsights.openRoute();
 const r0 = route();
 state.tab = TABS.includes(r0) ? TABS.indexOf(r0) : 0;
 tabBtns.forEach((b, k) => b.setAttribute('aria-selected', String(k === state.tab)));

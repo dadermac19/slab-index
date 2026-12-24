@@ -1,0 +1,168 @@
+// Owner-only screens in the Tools drawer: price curves, mispriced cards and the scorecard (#insights).
+// They draw finished results from the owner's private store (SlabData.insights). Nothing is calculated here, and no pricing
+// method belongs in this file: it is public. `H` is the set of helpers index.html passes in.
+(function (root) {
+  'use strict';
+  const S = { tab: 'curve', side: 'cheap', key: null, view: 'grade', pick: {}, sel: null, q: '', all: false };
+  const got = new Map(); // `${kind}|${key}` → result, or 'loading'
+  const TABS = [['curve', 'Price curves'], ['mispriced', 'Mispriced'], ['scorecard', 'Scorecard']];
+  const MIN_SCORED = 30;
+
+  let wasOn = null;
+  function load(H, kind, key = '') {
+    const now = root.SlabData.privateOn(); if (now !== wasOn) { got.clear(); wasOn = now; } // signed in or out since last time
+    const id = kind + '|' + key, r = got.get(id); if (r) return r === 'loading' ? null : r;
+    got.set(id, 'loading');
+    root.SlabData.insights(kind, key).then(x => { got.set(id, x || { error: 'unreachable' }); H.refresh(); });
+    return null;
+  }
+  const whole = (v) => (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(0) + '%';
+  const err = (v) => (v * 100).toFixed(1) + '%';
+  const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
+  const localDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const box = (t, p, extra = '') => `<div class="sec"><div class="setup"><b>${t}</b><p class="note">${p}</p>${extra}</div></div>`;
+
+  // What to show instead of a screen: signed out, unreachable, still loading, or not enough sales. '' = the result is usable.
+  function gate(r, st) {
+    if (r && r.error === 'off') return box('Only you can see this', 'These screens use your private sales. Sign in to your private store on this device to open them.', '<a class="link" href="#sources" data-push>Data sources ›</a>');
+    if (r && r.error) return box('Couldn’t load this', r.error === 'wrong token' ? 'Your private store did not accept the saved token. Sign in again.' : 'Your private store did not answer.', r.error === 'wrong token' ? '<a class="link" href="#sources" data-push>Data sources ›</a>' : '<button class="link" data-in-retry>Try again</button>');
+    if (!r || !st) return '<div class="empty" role="status">Loading…</div>';
+    if (st.error) return gate(st, st);
+    if (r.data) return '';
+    const d = st.data;
+    if (d && !d.ready) return box('Not enough sales yet', `This needs at least ${d.needSales.toLocaleString('en-US')} usable sales over ${d.needWeeks} weeks. So far there ${d.sales === 1 ? 'is' : 'are'} ${plural(d.sales, 'sale')} over ${plural(d.weeks, 'week')}. It updates every morning.`);
+    return box('Nothing here yet', 'The first results appear after the next morning update, once your private store has enough sales.');
+  }
+
+  // ---------- price curves
+  const label = (p) => S.view === 'grade' ? p.gk : p.parallel;
+  const groupOf = (p) => S.view === 'grade' ? p.parallel : p.gk;
+  function groups(c) {
+    const m = new Map(); for (const p of c.points) { const g = groupOf(p); if (!m.has(g)) m.set(g, []); m.get(g).push(p); }
+    return [...m].filter(([, a]) => a.length >= 2).sort((a, b) => b[1].length - a[1].length || b[1].reduce((x, p) => x + p.n, 0) - a[1].reduce((x, p) => x + p.n, 0));
+  }
+  const short = (p) => S.view === 'grade' ? p.gk : p.parallel.length <= 9 ? p.parallel : p.run ? (p.auto ? 'Auto ' : '') + '/' + p.run : p.parallel.slice(0, 8) + '…';
+  const mark = (p) => p.flag === 'cheap' ? 'var(--up)' : p.flag === 'rich' ? 'var(--down)' : 'var(--ink)';
+  function ticks(lo, hi) {
+    const all = []; for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const k of [1, 2, 5]) all.push(k * 10 ** e);
+    let t = all.filter(v => v >= lo && v <= hi); while (t.length > 5) t = t.filter((_, i) => i % 2 === 0); return t;
+  }
+  function curveChart(H, pts) {
+    const W = Math.max(350, pts.length * 54 + 56), HT = 250, L = 46, R = 14, T = 14, B = 30;
+    const lo = Math.min(...pts.map(p => Math.min(p.price, p.lo))) / 1.12, hi = Math.max(...pts.map(p => Math.max(p.price, p.hi))) * 1.12;
+    const x = (i) => L + 22 + i * (W - L - R - 44) / Math.max(1, pts.length - 1), y = (v) => T + (1 - Math.log(v / lo) / Math.log(hi / lo)) * (HT - T - B);
+    const path = (k) => pts.map((p, i) => x(i).toFixed(1) + ',' + y(p[k]).toFixed(1));
+    let o = `<div style="overflow-x:auto;scrollbar-width:none"><svg viewBox="0 0 ${W} ${HT}" style="display:block;width:${W > 350 ? W + 'px' : '100%'}" role="group" aria-label="Actual and expected price by ${S.view === 'grade' ? 'grade' : 'version'}. The same numbers are listed below.">`;
+    for (const v of ticks(lo, hi)) o += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 7}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">$${v >= 1e6 ? v / 1e6 + 'M' : v >= 1000 ? v / 1000 + 'K' : v}</text>`;
+    o += `<path d="M${path('hi').join('L')}L${path('lo').reverse().join('L')}Z" fill="var(--ink)" opacity="0.07"/><path d="M${path('line').join('L')}" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 4"/>`;
+    pts.forEach((p, i) => {
+      const on = S.sel === i;
+      if (on) o += `<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${HT - B}" stroke="var(--faint)"/>`;
+      o += `<circle cx="${x(i).toFixed(1)}" cy="${y(p.price).toFixed(1)}" r="${on ? 7 : 5.5}" fill="${p.thin ? 'var(--bg)' : mark(p)}" stroke="${p.thin ? mark(p) : 'var(--bg)'}" stroke-width="2"/>`;
+      o += `<text x="${x(i).toFixed(1)}" y="${HT - 9}" text-anchor="middle" font-size="11" font-weight="${on ? 700 : 400}" fill="var(--${on ? 'ink' : 'muted'})">${H.esc(short(p))}</text>`;
+      o += `<rect data-in-pt="${i}" tabindex="0" role="button" aria-label="${H.esc(`${label(p)}: ${H.money(p.price)}, expected ${H.money(p.line)}`)}" x="${(x(i) - 24).toFixed(1)}" y="0" width="48" height="${HT}" fill="transparent" style="cursor:pointer;outline-offset:-2px"/>`;
+    });
+    return o + '</svg></div>';
+  }
+  const legend = `<div class="note" style="display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px"><span>● Recent price</span><span>○ Only 1 or 2 sales</span><span>┄ Expected from the other cards</span><span>▒ Expected range</span></div>`;
+  function viewCurve(H) {
+    const st = load(H, 'status'), list = load(H, 'curve-list'), stop = gate(list, st); if (stop) return stop;
+    const all = list.data; if (!all.length) return box('No curves yet', 'A curve needs one player and set with recent sales in at least three versions or grades.');
+    if (!S.key || !all.some(c => c.key === S.key)) {
+      const missing = S.key ? '<div class="sec" style="padding-bottom:0"><p class="note" style="margin:0">That set doesn’t have enough recent sales for a curve yet. These do:</p></div>' : '';
+      const words = S.q.toLowerCase().split(/\s+/).filter(Boolean), hit = all.filter(c => words.every(w => `${c.player} ${c.year} ${c.set}`.toLowerCase().includes(w)));
+      return `${missing}<div class="sec" style="padding-top:12px"><label class="search"><input id="in-q" type="search" autocomplete="off" placeholder="Player, year or set" aria-label="Find a price curve" value="${H.esc(S.q)}"></label>
+        ${hit.slice(0, S.all ? 300 : 30).map(c => `<button class="row" data-in-key="${H.esc(c.key)}"><span><span class="t">${H.esc(c.player)}</span><span class="s">${H.esc(`${c.year} ${c.set}`)}</span></span><span class="r">${c.points} points<small>${plural(c.sales, 'recent sale')}</small></span></button>`).join('') || '<p class="note">No curve matches that.</p>'}
+        ${!S.all && hit.length > 30 ? `<button class="link" data-in-all style="padding:12px 0">Show all ${hit.length}</button>` : ''}</div>`;
+    }
+    const r = load(H, 'curve', S.key), wait = gate(r, st); if (wait) return wait;
+    const c = r.data; let gs = groups(c);
+    if (!gs.length) { S.view = S.view === 'grade' ? 'version' : 'grade'; gs = groups(c); }
+    const head = `<div class="sec" style="padding:8px 20px 0"><button class="row" data-in-key="" style="padding-top:0"><span><span class="t">${H.esc(c.player)}</span><span class="s">${H.esc(`${c.year} ${c.set}`)}</span></span><span class="r muted">Change ›</span></button>
+      <div class="seg" role="group" aria-label="Curve across"><button data-in-view="grade" aria-pressed="${S.view === 'grade'}">By grade</button><button data-in-view="version" aria-pressed="${S.view === 'version'}">By print run</button></div></div>`;
+    if (!gs.length) return head + box('Not enough points', 'This set doesn’t have two versions or grades with recent sales to compare.');
+    const pick = gs.some(g => g[0] === S.pick[S.view]) ? S.pick[S.view] : gs[0][0], pts = gs.find(g => g[0] === pick)[1].slice().sort((a, b) => a.line - b.line);
+    if (S.sel == null || S.sel >= pts.length) S.sel = Math.max(0, pts.findIndex(p => p.flag));
+    const p = pts[S.sel], word = p.flag === 'cheap' ? 'Cheap' : p.flag === 'rich' ? 'Expensive' : p.thin ? 'Too few sales to call' : 'In its normal range';
+    return `${head}<div class="sec" style="padding-top:8px"><div class="chips" role="group" aria-label="${S.view === 'grade' ? 'Version' : 'Grade'}">${gs.map(g => `<button data-in-pick="${H.esc(g[0])}" aria-pressed="${g[0] === pick}">${H.esc(g[0])}</button>`).join('')}</div>
+      <div style="padding:16px 0 8px" aria-live="polite"><div class="note" style="margin:0">${H.esc(label(p))} · ${plural(p.n, 'recent sale')}, last ${H.fmtDate(p.last)}</div><div style="font-size:30px;font-weight:700;letter-spacing:-0.02em">${H.money(p.price)}</div>
+      <div style="font-size:14px;font-weight:600"><span class="${p.flag === 'cheap' ? 'up' : p.flag === 'rich' ? 'down' : ''}">${word}</span> <span class="muted">· ${p.flag && p.normal ? `${whole(p.price / p.normal - 1)} from its normal ${H.money(p.normal)}` : `${whole(p.gap)} from ${H.money(p.line)} expected`}</span></div></div>
+      ${curveChart(H, pts)}${legend}</div>
+      <div class="sec"><div class="sec-h"><h2>Every point</h2><span class="more">vs expected</span></div>
+      ${pts.map((x, i) => `<button class="row" data-in-pt="${i}"><span><span class="t">${H.esc(label(x))}</span><span class="s">Expected ${H.money(x.lo)} to ${H.money(x.hi)}</span></span><span class="r">${H.money(x.price)}<small>${x.flag ? (x.flag === 'cheap' ? 'Cheap ' : 'Expensive ') : ''}${whole(x.gap)}</small></span></button>`).join('')}
+      <button class="btn block" style="margin-top:14px" data-card="${H.cardData({ ...c, ...p }, p.gk)}">Sales and value for ${H.esc(p.gk)} ${H.esc(p.parallel)}</button>
+      <p class="note">The expected price comes only from this player’s other cards in the set, never the card’s own sales. A card can sit off the curve for good, so “cheap” and “expensive” appear only when it moves away from its own usual spot, which is its normal price. Prices use a stretched scale so small and large ones fit together.</p></div>`;
+  }
+
+  // ---------- mispriced
+  const CONF = { high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence' };
+  const curveKey = (i) => `${i.player}|${i.year} ${i.set}`;
+  function checkBox(k) {
+    if (!k) return '';
+    const line = (o, w) => o.n >= 10 ? `<div><span>${w}</span><span>${whole(o.move)} <span class="muted" style="font-weight:500">(${plural(o.n, 'card')})</span></span></div>` : '';
+    const rows = line(k.cheap, 'Flagged cheap') + line(k.rich, 'Flagged expensive') + line(k.rest, 'Not flagged');
+    return `<div class="sec"><div class="sec-h"><h2>Did past flags work?</h2></div>${k.cheap.n >= 10 || k.rich.n >= 10 ? `<div class="kv one">${rows}</div><p class="note">We rebuilt this list as it would have looked in earlier weeks, then checked the same cards’ prices over the next ${k.weeksAhead} weeks. These are typical moves on top of the player’s own trend. Part of any rebound is chance, and fees aren’t counted.</p>` : '<p class="note">There isn’t enough history yet to test whether past flags came true. Treat this list as leads to check, not as proof.</p>'}</div>`;
+  }
+  function viewMispriced(H) {
+    const st = load(H, 'status'), r = load(H, 'mispriced'), stop = gate(r, st); if (stop) return stop;
+    const d = r.data, items = d.items.filter(i => S.side === 'cheap' ? i.gap < 0 : i.gap > 0), show = items.slice(0, S.all ? 200 : 20);
+    return `<div class="sec" style="padding-top:8px"><div class="seg" role="group" aria-label="Which side"><button data-in-side="cheap" aria-pressed="${S.side === 'cheap'}">Selling cheap</button><button data-in-side="rich" aria-pressed="${S.side === 'rich'}">Selling high</button></div>
+      <p class="note">${plural(d.checked, 'graded card')} checked with 3 or more recent sales. Listed when recent prices sit unusually far from normal, judging by this player’s other cards.</p>
+      ${show.map(i => `<button class="row" data-in-item="${d.items.indexOf(i)}"><span><span class="t">${H.esc(i.player)}</span><span class="s">${H.esc(H.cardName(i))} · ${H.nb(i.gk)}</span><span class="s">${CONF[i.conf]} · ${plural(i.sales, 'recent sale')}</span></span><span class="r">${H.money(i.market)}<small><span class="${i.gap < 0 ? 'up' : 'down'}">${whole(i.gap)}</span> vs ${H.money(i.value)}</small></span></button>`).join('') || `<p class="note" style="padding:14px 0">No graded card is selling unusually ${S.side === 'cheap' ? 'cheap' : 'high'} right now.</p>`}
+      ${!S.all && items.length > show.length ? `<button class="link" data-in-all style="padding:12px 0">Show all ${items.length}</button>` : ''}</div>
+      ${checkBox(d.check)}<div class="sec"><p class="note" style="margin:0">Updated ${localDay(r.updatedAt)}. Uses sold prices only, never asking prices.</p></div>`;
+  }
+  function itemSheet(H, i) {
+    H.openSheet(`<div class="grab"></div><h2>${H.esc(i.player)}</h2><p class="note" style="margin-top:0">${H.esc(H.cardName(i))} · ${H.esc(i.gk)}</p>
+      <div class="kv one"><div><span>Selling for lately</span><span>${H.money(i.market)}</span></div><div><span>Its normal price now</span><span>${H.money(i.value)}</span></div><div><span>Normal range</span><span>${H.money(i.lo)} to ${H.money(i.hi)}</span></div>
+      ${i.history ? `<div><span>Its usual spot vs the curve</span><span>${whole(i.usual)}</span></div>` : ''}<div><span>Based on</span><span>${plural(i.sales, 'recent sale')}, last ${H.fmtDate(i.last)}</span></div><div><span>Compared with</span><span>${plural(i.comps, 'other card')}, ${plural(i.compSales, 'sale')}</span></div><div><span>Confidence</span><span>${CONF[i.conf].split(' ')[0]}</span></div></div>
+      <p class="note">${i.history ? 'Its usual spot is already counted, so this is a change from normal.' : 'There is no earlier history for this card, so it may always sell this far from the curve.'} Check the actual sales before acting: a misread title can look like a bargain.</p>
+      <button class="btn block" data-go-card>See its sales and value</button><button class="link" data-go-curve style="display:block;margin:14px auto 0">See the price curve</button>`, () => {
+      const s = document.querySelector('#sheet');
+      s.querySelector('[data-go-card]').onclick = () => { H.closeSheet(); H.openCard(i, i.gk); };
+      s.querySelector('[data-go-curve]').onclick = () => { H.closeSheet(); Object.assign(S, { tab: 'curve', key: curveKey(i), view: 'grade', sel: null }); S.pick.grade = i.parallel; H.refresh(true); };
+    });
+  }
+
+  // ---------- scorecard
+  function errorChart(H, days) {
+    const W = 350, HT = 150, L = 38, B = 22, T = 8, max = Math.max(...days.map(d => d.error)) * 1.15 || 0.1, bw = Math.min(28, (W - L) / days.length);
+    const y = (v) => T + (1 - v / max) * (HT - T - B), step = max > 0.6 ? 0.25 : max > 0.25 ? 0.1 : 0.05;
+    let o = `<svg viewBox="0 0 ${W} ${HT}" style="display:block;width:100%" role="img" aria-label="Typical miss for each day of sales">`;
+    for (let v = 0; v <= max; v += step) o += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${Math.round(v * 100)}%</text>`;
+    days.forEach((d, i) => { const h = y(0) - y(d.error); o += `<path d="M${L + i * bw + 1},${y(0)}v${-Math.max(0, h - 3)}q0,-3 3,-3h${bw - 8}q3,0 3,3v${Math.max(0, h - 3)}z" fill="var(--ink)"><title>${H.esc(`${H.fmtDate(d.date)}: ${err(d.error)} on ${plural(d.n, 'sale')}`)}</title></path>`; });
+    return o + `<text x="${L}" y="${HT - 5}" font-size="11" fill="var(--muted)">${H.fmtDate(days[0].date).replace(/, \d+$/, '')}</text><text x="${Math.max(L + days.length * bw, L + 110)}" y="${HT - 5}" text-anchor="end" font-size="11" fill="var(--muted)">${H.fmtDate(days[days.length - 1].date).replace(/, \d+$/, '')}</text></svg>`;
+  }
+  function viewScore(H) {
+    const st = load(H, 'status'), r = load(H, 'scorecard'), stop = gate(r, st); if (stop) return stop;
+    const d = r.data, s = d.summary, how = `<div class="sec"><div class="sec-h"><h2>How it’s kept honest</h2></div><p class="note">Every morning the store saves the app’s value for ${d.valuing ? plural(d.valuing, 'card and grade').replace(/grades$/, 'grade') : 'each card'}, with its own timestamp, and nothing in the app can change it afterward. A sale is scored only against a value saved on an earlier day. Every scored sale counts, good or bad.${d.unpriced ? ` ${plural(d.unpriced, 'sale')} had no saved value and couldn’t be scored.` : ''}</p></div>`;
+    if (!s || s.n < MIN_SCORED) return box('Keeping score', `${d.started ? `Values have been saved since ${localDay(d.started)}. ` : ''}${s ? plural(s.n, 'sale') + (s.n === 1 ? ' has' : ' have') : 'No sales have'} come in after a saved value so far. The score shows once there are ${MIN_SCORED}, so a few lucky or unlucky sales don’t set it.`) + how;
+    const v = s.versus && s.versus.n >= MIN_SCORED ? s.versus : null, days = d.days.filter(x => x.n >= 5).slice(-30), better = v && v.lastSale - v.ours;
+    return `<div class="hero" style="padding-top:12px"><div class="lbl">Typical miss</div><div class="v">${err(s.error)}</div><div class="sub"><span class="muted">Half of ${plural(s.n, 'sale')} landed closer than this to our value</span></div></div>
+      <div class="sec" style="padding-top:14px"><div class="kv one"><div><span>Landed inside our 80% range</span><span>${(s.inRange * 100).toFixed(0)}%</span></div>${v ? `<div><span>Our miss, cards with an earlier sale</span><span>${err(v.ours)}</span></div><div><span>Just using the last sale</span><span>${err(v.lastSale)}</span></div>` : ''}<div><span>Sales vs our value</span><span>${whole(s.bias)} typical</span></div></div>
+      ${v ? `<p class="note">${Math.abs(better) < 0.003 ? 'So far our value is about as accurate as taking the last sale and adjusting it for the market.' : better > 0 ? 'Our value has been closer than taking the last sale and adjusting it for the market.' : 'So far, taking the last sale and adjusting it for the market has been closer than our value.'}</p>` : ''}</div>
+      ${days.length >= 3 ? `<div class="sec"><div class="sec-h"><h2>Typical miss by day</h2><span class="more">lower is better</span></div>${errorChart(H, days)}</div>` : ''}
+      <div class="sec"><div class="sec-h"><h2>Latest scored sales</h2></div>${d.examples.slice(0, S.all ? 60 : 12).map(x => `<button class="row" data-card="${H.cardData(x, x.gk)}"><span><span class="t">${H.esc(x.player)}</span><span class="s">${H.esc(H.cardName(x))} · ${H.nb(x.gk)}</span><span class="s">Valued ${H.money(x.value)} on ${H.fmtDate(x.valued)}</span></span><span class="r">${H.money(x.price)}<small>${whole(x.price / x.value - 1)}</small></span></button>`).join('')}${!S.all && d.examples.length > 12 ? '<button class="link" data-in-all style="padding:12px 0">Show more</button>' : ''}</div>${how}`;
+  }
+
+  root.SlabInsights = {
+    /** '#curve/<encoded "player|year set">' opens that curve. Returns true when the address was one of these. */
+    openRoute() {
+      const m = location.hash.match(/^#curve\/(.+)$/); if (!m) return false;
+      let k; try { k = decodeURIComponent(m[1]); } catch { return false; }
+      Object.assign(S, { tab: 'curve', key: k, sel: null, pick: {} }); history.replaceState(null, '', '#insights'); return true;
+    },
+    curveHash: (c) => '#curve/' + encodeURIComponent(curveKey(c)),
+    reset() { got.clear(); },
+    view(H) { return { title: 'Curves & accuracy', body: `<div class="sec" style="padding:4px 20px 0"><div class="seg" role="group" aria-label="Screen">${TABS.map(([k, n]) => `<button data-in-tab="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div></div>${{ curve: viewCurve, mispriced: viewMispriced, scorecard: viewScore }[S.tab](H)}` }; },
+    bind(H, el) {
+      const on = (a, f) => el.querySelectorAll(`[data-in-${a}]`).forEach(b => { b.onclick = () => f(b.getAttribute('data-in-' + a)); if (b.tagName === 'rect') b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.onclick(); } }; });
+      on('tab', v => { S.tab = v; S.all = false; H.refresh(true); }); on('side', v => { S.side = v; S.all = false; H.refresh(); });
+      on('key', v => { S.key = v || null; S.sel = null; S.pick = {}; S.all = false; H.refresh(true); }); on('view', v => { S.view = v; S.sel = null; H.refresh(); });
+      on('pick', v => { S.pick[S.view] = v; S.sel = null; H.refresh(); }); on('pt', v => { S.sel = +v; H.refresh(); });
+      on('all', () => { S.all = true; H.refresh(); }); on('retry', () => { got.clear(); H.refresh(); });
+      on('item', v => { const r = got.get('mispriced|'); if (r && r.data) itemSheet(H, r.data.items[+v]); });
+      const q = el.querySelector('#in-q'); if (q) q.oninput = () => { S.q = q.value; H.refresh(); const n = document.querySelector('#in-q'); if (n) { n.focus(); n.setSelectionRange(S.q.length, S.q.length); } };
+    },
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
