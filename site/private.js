@@ -42,15 +42,21 @@
     /** Permanent archive (never purged): add sales the owner imported (origin 'owner-import'). → {added, duplicates, refused} */
     async archiveAdd(sales, origin = 'owner-import') {
       const c = cfg(); if (!c || !c.url || !c.token) return { error: 'not signed in' };
-      let added = 0, duplicates = 0, refused = 0;
+      let added = 0, duplicates = 0, refused = 0; const ids = [];
       for (let i = 0; i < sales.length; i += 2000) {
         try {
           const r = await fetch(c.url.replace(/\/+$/, '') + '/archive', { method: 'POST', headers: { Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ origin, sales: sales.slice(i, i + 2000) }) });
           const j = await r.json(); if (!r.ok) return { error: j.error || 'HTTP ' + r.status, added };
-          added += j.added; duplicates += j.duplicates; refused += j.refused;
+          added += j.added; duplicates += j.duplicates; refused += j.refused; ids.push(...(j.ids || []));
         } catch { return { error: 'unreachable', added }; }
       }
-      cache.clear(); return { added, duplicates, refused };
+      cache.clear(); return { added, duplicates, refused, ids };
+    },
+    /** Delete archived sales by id (undo an import, or delete then re-add corrected rows). → {deleted} */
+    async archiveDelete(ids) {
+      const c = cfg(); if (!c || !c.url || !c.token) return { error: 'not signed in' };
+      try { const r = await fetch(c.url.replace(/\/+$/, '') + '/archive/delete', { method: 'POST', headers: { Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }); const j = await r.json(); cache.clear(); return r.ok ? j : { error: j.error || 'HTTP ' + r.status }; }
+      catch { return { error: 'unreachable' }; }
     },
     /** Every archived sale (owner imports + shared sales, kept for good). → {sales} */
     async archiveSales({ since = '' } = {}) {

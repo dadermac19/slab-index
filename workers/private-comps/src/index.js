@@ -127,7 +127,7 @@ export async function archiveRows(env, origin, list) {
   const stmt = env.ARCHIVE.prepare(`INSERT OR IGNORE INTO archive (${ACOLS.join(',')}) VALUES (${ACOLS.map(() => '?').join(',')})`);
   let added = 0;
   for (let i = 0; i < out.length; i += 100) { const r = await env.ARCHIVE.batch(out.slice(i, i + 100).map(r => stmt.bind(...ACOLS.map(c => r[c] ?? null)))); added += r.reduce((a, x) => a + (x.meta.changes || 0), 0); }
-  return { received: (list || []).length, added, duplicates: out.length - added, refused };
+  return { received: (list || []).length, added, duplicates: out.length - added, refused, ids: out.map(r => r.id) };
 }
 const pickArchive = (r) => ({ id: r.id, source: r.source || (r.origin === 'community' ? 'Shared sales' : 'Your imports'), origin: r.origin, market: r.market, date: r.date, price: r.price, title: r.title, url: r.url,
   player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, archived: true });
@@ -164,6 +164,12 @@ export async function handle(req, env) {
   if (path.startsWith('/archive')) {
     if (!env.ARCHIVE) return json({ error: 'archive not set up' }, 503, env, req);
     if (req.method === 'POST' && path === '/archive') { const b = await req.json().catch(() => ({})); const r = await archiveRows(env, b.origin, b.sales); return json(r, r.error ? 400 : 200, env, req); }
+    if (req.method === 'POST' && path === '/archive/delete') { // owner undo / correction: delete by id, then re-add fixed rows
+      const b = await req.json().catch(() => ({})), ids = (Array.isArray(b.ids) ? b.ids : []).filter(x => typeof x === 'string').slice(0, 5000);
+      let deleted = 0; const st = env.ARCHIVE.prepare('DELETE FROM archive WHERE id = ?');
+      for (let i = 0; i < ids.length; i += 100) { const r = await env.ARCHIVE.batch(ids.slice(i, i + 100).map(id => st.bind(id))); deleted += r.reduce((a, x) => a + (x.meta.changes || 0), 0); }
+      return json({ deleted }, 200, env, req);
+    }
     if (req.method === 'GET' && path === '/archive/status') return json(await env.ARCHIVE.prepare('SELECT COUNT(*) n, MIN(date) oldest, MAX(date) newest, MAX(added_at) last FROM archive').first(), 200, env, req);
     if (req.method === 'GET' && path === '/archive/export') {
       const after = q('after') || '', since = q('since') || '', lim = Math.min(2000, +q('limit') || 1000);
