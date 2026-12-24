@@ -122,7 +122,7 @@ async function purge(env, opts = {}) {
   return { deletedSales: a.meta.changes, deletedIndexValues: b.meta.changes, pullEnabled: false };
 }
 // ---------- Migrations + re-parse (parser improvements reach rows already stored; a few hundred rows a tick, inside D1 limits)
-const SCHEMA_V = 3, PARSER_V = 3; // 3: autographs, season years, slab grades and inserts read correctly
+const SCHEMA_V = 3, PARSER_V = 4; // 3: autographs, season years, slab grades and inserts read correctly; 4: one short name per grading company
 async function migrate(env) {
   if (+(await kvGet(env, 'schema_v', 1)) < 2) {
     for (const c of ['ucid TEXT', 'card_number TEXT', 'manufacturer TEXT']) { try { await env.DB.prepare('ALTER TABLE sales ADD COLUMN ' + c).run(); } catch {} }
@@ -141,9 +141,10 @@ export async function reparse(env, n = 300) {
   if (+(await kvGet(env, 'parser_v', 1)) >= PARSER_V) return { done: true };
   const after = await kvGet(env, 'reparse_after', '');
   const r = await env.DB.prepare('SELECT id, title, grader, grade, run FROM sales WHERE id > ? ORDER BY id LIMIT ?').bind(after, n).all();
-  const st = env.DB.prepare('UPDATE sales SET year = ?, set_name = ?, parallel = ?, run = ?, gk = ? WHERE id = ? AND (IFNULL(set_name, \'\') != ? OR IFNULL(parallel, \'\') != ? OR IFNULL(run, 0) != IFNULL(?, 0))');
+  const st = env.DB.prepare('UPDATE sales SET year = ?, set_name = ?, parallel = ?, run = ?, grader = ?, gk = ? WHERE id = ? AND (IFNULL(gk, \'\') != ? OR IFNULL(set_name, \'\') != ? OR IFNULL(parallel, \'\') != ? OR IFNULL(run, 0) != IFNULL(?, 0))');
   const batch = r.results.map(x => { const p = E.parseTitle(x.title || ''); const set = p.set || 'Unknown set', par = p.parallel || 'Base', run = x.run || p.run || null;
-    return st.bind(p.year || null, set, par, run, E.gradeKey(x.grader, x.grade), x.id, set, par, run); });
+    const gk = E.gradeKey(x.grader, x.grade);
+    return st.bind(p.year || null, set, par, run, x.grader ? E.graderCode(x.grader) : null, gk, x.id, gk, set, par, run); });
   let changed = 0; for (let i = 0; i < batch.length; i += 100) { const b = await env.DB.batch(batch.slice(i, i + 100)); changed += b.reduce((a, y) => a + (y.meta.changes || 0), 0); }
   if (r.results.length < n) { await kvSet(env, 'parser_v', PARSER_V); await kvSet(env, 'reparse_after', ''); return { done: true, changed }; }
   await kvSet(env, 'reparse_after', r.results[r.results.length - 1].id); return { done: false, changed };

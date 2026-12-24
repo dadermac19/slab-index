@@ -17,7 +17,8 @@ const num = (v) => { if (v == null || v === '') return null; const n = typeof v 
 export { num };
 
 const GRADERS = { psa: 'PSA', bgs: 'BGS', beckett: 'BGS', bvg: 'BGS', sgc: 'SGC', cgc: 'CGC', csg: 'CGC', tag: 'TAG' };
-export const normGrader = (g) => (g == null || g === '') ? null : (GRADERS[String(g).trim().toLowerCase()] || String(g).trim().toUpperCase());
+const FULL = [[/^professional sports auth/i, 'PSA'], [/^beckett/i, 'BGS'], [/^sports\s?card guarant/i, 'SGC'], [/^certified (sports )?(collectibles |guarant)/i, 'CGC'], [/^gma\b/i, 'GMA'], [/^hybrid grading/i, 'HGA'], [/^technical authentication/i, 'TAG']];
+export const normGrader = (g) => (g == null || g === '') ? null : (GRADERS[String(g).trim().toLowerCase()] || (FULL.find(([re]) => re.test(String(g).trim())) || [])[1] || String(g).trim().toUpperCase());
 // "GEM MT 10" → 10, "9.5" → 9.5, "Authentic" → null
 export const normGrade = (g) => { if (g == null) return null; const m = String(g).match(/(\d{1,2}(?:\.5)?)\b/); const n = m ? parseFloat(m[1]) : null; return n != null && n >= 1 && n <= 10 ? n : null; };
 
