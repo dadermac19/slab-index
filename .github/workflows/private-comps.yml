@@ -1,0 +1,88 @@
+name: Private comps store
+# Deploys workers/private-comps (Cloudflare Worker + D1) and runs the private backtest.
+# Logs here are public: steps print counts and errors only, never sales.
+on:
+  push:
+    branches: [main]
+    paths: [workers/private-comps/**, scripts/private-*.mjs, scripts/sources/thecardapi.mjs, config/watchlist.json, site/indexes.json, site/engine.js]
+  schedule:
+    - cron: "0 11 * * *" # backtest + index values, 4 AM Mountain
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy + backtest, or control the store"
+        type: choice
+        default: deploy
+        options: [deploy, status, pull-on, pull-off, pull-now, purge-all-card-api-data]
+permissions:
+  contents: read
+concurrency: { group: private-comps, cancel-in-progress: false }
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+jobs:
+  deploy:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action == 'deploy')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - id: ready
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "::notice::No Cloudflare secrets yet; skipping deploy."; echo "go=0" >> "$GITHUB_OUTPUT"; else echo "go=1" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.ready.outputs.go == '1'
+        working-directory: workers/private-comps
+        env:
+          OWNER_TOKEN: ${{ secrets.OWNER_TOKEN }}
+          THECARDAPI_KEY: ${{ secrets.THECARDAPI_KEY }}
+        run: |
+          set -euo pipefail
+          (cd ../.. && node scripts/private-searches.mjs)
+          W="npx --yes wrangler@4"
+          $W d1 list --json > /tmp/d1.json
+          ID=$(node -e 'const l=require("/tmp/d1.json");const d=l.find(x=>x.name==="slab-private");process.stdout.write(d?d.uuid:"")')
+          if [ -z "$ID" ]; then $W d1 create slab-private >/dev/null; $W d1 list --json > /tmp/d1.json; ID=$(node -e 'const l=require("/tmp/d1.json");process.stdout.write(l.find(x=>x.name==="slab-private").uuid)'); fi
+          sed -i "s/REPLACED_AT_DEPLOY/$ID/" wrangler.toml
+          $W d1 execute slab-private --remote --file schema.sql --yes >/dev/null
+          $W deploy
+          if [ -n "$OWNER_TOKEN" ]; then printf '%s' "$OWNER_TOKEN" | $W secret put OWNER_TOKEN >/dev/null; else echo "::warning::No OWNER_TOKEN secret: every route answers 401 until it is set."; fi
+          if [ -n "$THECARDAPI_KEY" ]; then printf '%s' "$THECARDAPI_KEY" | $W secret put THECARDAPI_KEY >/dev/null; fi
+          echo "Deployed. Pulling stays OFF until the owner switches it on (POST /settings)."
+  backtest:
+    needs: [deploy]
+    if: always() && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') && (github.event_name != 'workflow_dispatch' || inputs.action == 'deploy')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Find the Worker address
+        id: url
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "url=" >> "$GITHUB_OUTPUT"; exit 0; fi
+          SUB=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).result.subdomain||"")}catch{}})')
+          echo "url=${SUB:+https://slab-private-comps.$SUB.workers.dev}" >> "$GITHUB_OUTPUT"
+      - run: node scripts/private-backtest.mjs
+        env:
+          PRIVATE_COMPS_URL: ${{ steps.url.outputs.url }}
+          OWNER_TOKEN: ${{ secrets.OWNER_TOKEN }}
+  control:
+    # Owner switches, run from Actions → Private comps store → Run workflow. Prints only counts and on/off states.
+    if: github.event_name == 'workflow_dispatch' && inputs.action != 'deploy'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run
+        env:
+          OWNER_TOKEN: ${{ secrets.OWNER_TOKEN }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          SUB=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).result.subdomain||"")}catch{}})')
+          U="https://slab-private-comps.$SUB.workers.dev"; A="Authorization: Bearer $OWNER_TOKEN"
+          case "$ACTION" in
+            pull-on)  curl -sf -X POST -H "$A" -d '{"pullEnabled":true}' "$U/settings" ;;
+            pull-off) curl -sf -X POST -H "$A" -d '{"pullEnabled":false}' "$U/settings" ;;
+            pull-now) curl -sf -X POST -H "$A" "$U/pull?force=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({searches:j.searches,stored:j.stored,rowsUsedToday:j.rowsUsedToday,errors:j.errors,skipped:j.skipped}))})' ;;
+            purge-all-card-api-data) curl -sf -X POST -H "$A" -d '{"confirm":"DELETE-CARD-API"}' "$U/purge" ;;
+          esac
+          echo; curl -sf -H "$A" "$U/status" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({salesStored:j.sales.n,oldestSale:j.sales.oldest,newestSale:j.sales.newest,indexValues:j.indexValues,pullEnabled:j.pullEnabled,subscribed:j.subscribed,trialEnd:j.trialEnd,purgeAfter:j.purgeAfter,lastPull:j.lastPull&&{at:j.lastPull.at,stored:j.lastPull.stored,errors:j.lastPull.errors}}))})'
