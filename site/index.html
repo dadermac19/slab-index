@@ -429,7 +429,7 @@ const valueKey = (c, gk) => [c.player, `${c.year} ${c.set}`, c.parallel, c.run |
 const groupOf = (x, c, gk) => x.year === c.year && x.set === c.set ? x.parallel === c.parallel ? x.gk === gk ? 'Exact card and grade' : 'Same card, other grades' : 'Same set, other parallels' : 'Other sets of this player';
 async function loadBetter(items) {
   if (!SlabData.privateOn()) return;
-  if (!betterOn) betterOn = SlabData.insights('accuracy').then(r => !!(r && r.data && r.data.use));
+  if (!betterOn) betterOn = SlabData.insights('accuracy').then(r => !!(r && r.data && r.data.use && r.data.method >= 2)); // 2: results saved by earlier versions of the method are not used
   if (!await betterOn) return;
   let got = 0;
   for (const c of items) {
