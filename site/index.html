@@ -16,7 +16,7 @@
    Flat sections divided by hairlines, one big number per screen, and charts coloured by their own trend (green up, red down). */
 :root {
   --bg: #ffffff; --ink: #0d0f12; --muted: #6a707c; --faint: #a3a8b1; --line: #ececef; --fill: #f4f4f6;
-  --up: #0a8a4a; --down: #d6402b; --on-trend: #ffffff; --trend: var(--up);
+  --up: #08803f; --down: #d6402b; --on-trend: #ffffff; --trend: var(--up);
   --font: "Geist", "Helvetica Neue", Arial, sans-serif;
   --top: 52px; --tabs: 44px; --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px);
 }
@@ -54,8 +54,8 @@ a { color: inherit; }
 .tag i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); margin-right: 6px; vertical-align: 1px; }
 .tag.real i { background: var(--up); }
 @media (max-width: 430px) { .top .ib { width: 36px; } }
-@media (max-width: 359px) { table { font-size: 13px; } th, td { padding: 10px 3px; } }
-@media (max-width: 384px) { .row.sp .s { white-space: normal; } .row.sp { grid-template-columns: minmax(0, 1fr) 48px auto; } .row.sp > svg { width: 48px; } }
+@media (max-width: 384px) { table { font-size: 13px; } th, td { padding: 10px 3px; } }
+@media (max-width: 384px) { .row.sp .s { white-space: normal; } .row.sp { grid-template-columns: minmax(0, 1fr) 48px auto; } .row.sp > svg { width: 48px; } .row.sp.own { grid-template-columns: minmax(0, 1fr) auto; } .row.sp.own > svg, .row.sp.own > .nosp { display: none; } }
 @media (max-width: 384px) { .tag { display: none; } }
 /* live eBay listings: kept in their own filled box, apart from sold data */
 .live { background: var(--fill); border-radius: 14px; margin: 12px 12px 0; padding: 16px 16px 6px; }
@@ -95,16 +95,20 @@ a { color: inherit; }
 .sec h3 { font-size: 15px; font-weight: 600; margin: 14px 0 4px; }
 .sec-h .more { white-space: nowrap; }
 .sec-h .more, .link { font-size: 14px; font-weight: 600; color: var(--muted); text-decoration: none; }
+button.more, a.more, .link { position: relative; }
+button.more::after, a.more::after, .link::after { content: ""; position: absolute; inset: -12px -8px; } /* 44px tall to tap, same size to look at */
+.adj .link::after, .note .link::after { inset: -6px -4px; }
 .note { font-size: 13px; color: var(--muted); margin: 8px 0; line-height: 1.45; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; padding: 13px 0; border-bottom: 1px solid var(--line); width: 100%; text-align: left; }
 .row:last-child { border-bottom: 0; }
 a.row, a.tile { text-decoration: none; }
 .row.sp { grid-template-columns: minmax(0, 1fr) 64px auto; }
-.row > :first-child { min-width: 0; }
+.row > :first-child { min-width: 0; } .row .s.wide { grid-column: 1 / -1; margin-top: 0; }
 .row .t { display: block; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .s { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 .row .r { text-align: right; font-weight: 600; white-space: nowrap; }
 .row .r small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-top: 1px; }
+.row .r small.up { color: var(--up); } .row .r small.down { color: var(--down); }
 .pv { display: inline-block; min-width: 78px; text-align: center; padding: 6px 8px; border-radius: 6px; font-weight: 600; font-size: 14px; color: var(--on-trend); background: var(--up); }
 .pv.down { background: var(--down); } .pv.flat { background: var(--fill); color: var(--ink); }
 .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
@@ -138,7 +142,7 @@ a.row, a.tile { text-decoration: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chips button { flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; font-weight: 600; font-size: 14px; }
 .chips button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.chips button.dim { color: var(--faint); }
+.chips button.dim { color: var(--muted); border-style: dashed; }
 .pair { display: flex; align-items: center; gap: 6px; }
 .selbox { position: relative; flex: 1; min-width: 0; }
 .selbox select { appearance: none; -webkit-appearance: none; width: 100%; border: 1px solid var(--line); background: var(--fill); border-radius: 12px; padding: 10px 30px 10px 12px; font-weight: 600; font-size: 16px; color: var(--ink); }
@@ -195,7 +199,7 @@ details.fine { border: 0; } details.fine summary { font-size: 13px; color: var(-
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { padding: 10px 4px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
 th { font-size: 12px; color: var(--muted); font-weight: 500; }
-td.r, th.r { text-align: right; }
+td.r, th.r { text-align: right; } td:first-child { white-space: normal; }
 
 /* layers */
 .layer { position: fixed; top: 0; bottom: 0; left: 0; right: 0; max-width: 560px; margin: 0 auto; background: var(--bg); z-index: 30; display: flex; flex-direction: column; padding-top: var(--sat);
@@ -212,7 +216,7 @@ td.r, th.r { text-align: right; }
 .scrim.open { opacity: 1; pointer-events: auto; }
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; max-width: 560px; margin: 0 auto; z-index: 41; background: var(--bg); border-radius: 20px 20px 0 0; border-top: 1px solid var(--line); padding: 10px 20px calc(20px + var(--sab));
   transform: translateY(105%); transition: transform .26s cubic-bezier(.2,.8,.2,1); max-height: 88vh; overflow-y: auto; }
-.sheet.open { transform: none; }
+.sheet.open { transform: none; } .sheet:focus { outline: none; }
 .sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 14px; }
 .sheet h2 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.02em; }
 .menu button, .menu a { display: flex; width: 100%; justify-content: space-between; align-items: center; padding: 15px 0; border-bottom: 1px solid var(--line); font-weight: 600; text-decoration: none; text-align: left; }
@@ -259,7 +263,7 @@ input.rng::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; bac
 </div>
 <div class="layer" id="layer" aria-hidden="true"><div class="lbar" id="lbar"></div><div class="lbody" id="lbody"></div><div id="ldock"></div></div>
 <div class="scrim" id="scrim"></div>
-<div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div>
 <aside class="drawer" id="drawer" aria-hidden="true" aria-label="Tools menu"></aside>
 <div class="toast" id="toast" role="status"></div>
 
@@ -286,6 +290,7 @@ const cls = (v) => v > 0 ? 'up' : v < 0 ? 'down' : '';
 const fmtDate = (iso) => new Date(String(iso).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const fmtDay = (iso) => new Date(String(iso).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 const cardName = (c) => `${c.year || ''} ${c.set} ${c.parallel}`.trim();
+const beta = (v) => isFinite(v) ? v.toFixed(2).replace('-', '−') : '–';
 const nb = (gk) => esc(gk).replace(' ', '\u00a0'); // keeps "PSA 10" on one line
 const cardKey = (c) => [c.player, c.year, c.set, c.parallel].join('|');
 const cardData = (c, gk) => esc(JSON.stringify({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null, gk: gk || c.gk || null }));
@@ -505,6 +510,13 @@ function bindCharts(root) {
       else { line.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); }
       if (vEl) vEl.innerHTML = v0; if (sEl) sEl.innerHTML = s0;
     };
+    let key = C.pts.length - 1; svg.setAttribute('tabindex', '0');
+    svg.addEventListener('keydown', (e) => {
+      const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return;
+      e.preventDefault(); key = Math.max(0, Math.min(C.pts.length - 1, key + d)); if (sEl) sEl.setAttribute('aria-live', 'polite');
+      const b = svg.getBoundingClientRect(); at({ clientX: b.left + C.P[key][0] / C.W * b.width });
+    });
+    svg.addEventListener('blur', end);
     svg.addEventListener('pointerdown', (e) => { svg.setPointerCapture && svg.setPointerCapture(e.pointerId); at(e); });
     svg.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons || e.pressure) at(e); });
     svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') end(); });
@@ -656,7 +668,7 @@ function viewCollection(M) {
     <div class="legend">${alloc.map((a, i) => `<div class="row"><span class="t" style="font-weight:500"><span class="dot" style="background:${ALLOC[i]}"></span>${esc(a[0])}</span><span class="r">${(a[1] / value * 100).toFixed(1)}%</span></div>`).join('')}</div></div>` : ''}
   <div class="sec"><div class="sec-h"><h2>Cards</h2><button class="more" data-manual>Add</button></div>
     <div class="sortbar" role="group" aria-label="Sort by">${[['value', 'Value'], ['gain', 'Gain'], ['recent', 'Recent'], ['name', 'Name']].map(([k, l]) => `<button data-sort="${k}" aria-pressed="${state.collSort === k}">${l}</button>`).join('')}</div>
-    ${sorted.map(x => `<button class="row sp" data-card="${cardData(x.it, x.it.gk)}"><span><span class="t">${esc(x.it.player)}</span><span class="s">${esc(cardName(x.it))} · ${nb(x.it.gk)}</span></span>${x.p ? spark(x.p.ys.slice(-13)) : '<span></span>'}<span class="r">${x.p ? money(x.v) : '<span class="muted">No sales</span>'}<small class="${x.gain != null ? cls(x.gain) : ''}">${x.gain != null ? `${signMoney(x.gain)} · ${pct(x.v / x.it.cost - 1, 0)}` : x.p ? `range ${moneyShort(x.p.r.lo)}–${moneyShort(x.p.r.hi)}` : ''}</small></span></button>`).join('')}
+    ${sorted.map(x => `<button class="row sp own" data-card="${cardData(x.it, x.it.gk)}"><span><span class="t">${esc(x.it.player)}</span><span class="s">${esc(cardName(x.it))} · ${nb(x.it.gk)}</span></span>${x.p ? spark(x.p.ys.slice(-13)) : '<span class="nosp"></span>'}<span class="r">${x.p ? money(x.v) : '<span class="muted">No sales</span>'}<small class="${x.gain != null ? cls(x.gain) : ''}">${x.gain != null ? `${signMoney(x.gain)} · ${pct(x.v / x.it.cost - 1, 0)}` : x.p ? `range ${moneyShort(x.p.r.lo)}–${moneyShort(x.p.r.hi)}` : ''}</small></span></button>`).join('')}
     <p class="note">${state.collRef ? 'Saved to your account.' : 'Saved on this device.'} ${esc(state.collNote)} Values come from real sales. To book a sale, open the card and tap Record a sale.</p>
     <button class="btn ghost block" id="coll-csv" style="margin-top:6px">Export CSV for taxes</button></div>
   ${soldSec()}`;
@@ -832,11 +844,11 @@ function viewAbout() {
   const kv = (rows) => `<div class="kv one">${rows.map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join('')}</div>`;
   return { title: 'How the indexes work', body: `
   <div class="hero" style="padding-top:4px"><div class="v" style="font-size:30px">Built from sales, not opinions.</div>
-    ${p(`Every value and index in Slab Index comes from completed sales. ${M ? `Right now that is ${M.sales.length.toLocaleString('en-US')} sales of ${M.cards.length.toLocaleString('en-US')} cards across ${M.players.length} players.` : ''} No list prices, no asking prices, no guesses.`)}</div>
-  ${sec('sources', 'Where the sales come from', `${p('Completed sales, loaded automatically from our data suppliers, plus any sold listings you add yourself. Each listing title is read for player, year, set, parallel, print run, grader and grade.')}
-    ${kv([['Counted', 'Single cards with a sale price'], ['Left out', 'Lots and multi-card listings'], ['Raw', 'Sales with no grader in the title'], ['Updated', 'When new sales load, and the moment you import']])}`)}
+    ${p(`Every value and index in Slab Index comes from completed sales. ${M ? `Right now that is ${M.sales.length.toLocaleString('en-US')} sales of ${M.cards.length.toLocaleString('en-US')} cards across ${M.players.length} players.` : ''} Asking prices never count.`)}</div>
+  ${sec('sources', 'Where the sales come from', `${p('Completed sales, loaded automatically from our data suppliers. Each listing title is read for player, year, set, parallel, print run, grader and grade.')}
+    ${kv([['Counted', 'Single cards with a sale price'], ['Left out', 'Lots and multi-card listings'], ['Raw', 'Sales with no grader in the title'], ['Updated', 'As new sales arrive']])}`)}
   ${sec('grade', 'Grade indexes', `${p('A grade index answers one question: for the same card, how much more does one grade sell for than another? PSA 10 vs PSA 9, PSA 9 vs Raw, and so on.')}
-    ${p('We only compare like with like. Sales are grouped by exact card and week, so a PSA 10 Luka is compared with PSA 9 Lukas sold that same week, never with a different player. A regression across every one of those groups gives each grade a multiple versus PSA 9; any two grades are then compared by dividing their multiples.')}
+    ${p('We only compare like with like. Sales are grouped by exact card and week, so a PSA 10 is compared with PSA 9 copies of the same card sold that same week, never with a different card. A regression across every one of those groups gives each grade a multiple versus PSA 9; any two grades are then compared by dividing their multiples.')}
     ${kv([['Reference grade', 'PSA 9 = 1.00×'], ['Window', 'Rolling 8 weeks, updated weekly'], ['Weighting', 'Every qualifying sale counts once'], ['Minimum', '25 sales in a grade to chart it'], ['± figure', 'Statistical uncertainty of the multiple']])}
     ${p(`Grades without enough sales use a starting assumption and are labelled "assumed" until real sales replace it.${g ? ` The measured grades here rest on ${g.toLocaleString('en-US')} sales.` : ''}`)}`)}
   ${sec('cross', 'Cross-grader comparisons', p('BGS, SGC and CGC slabs are treated as grades of their own and measured the same way, so "PSA 10 vs SGC 10" is the price gap for the same card in the same week. Above 1× means buyers pay more for the PSA slab.'))}
@@ -1508,7 +1520,7 @@ function bindLiveBox(root) {
 function liveTeaser() {
   if (!asksFresh()) return '';
   const now = Date.now(), next = state.asks.filter(a => a.kind === 'auction' && a.endsAt && Date.parse(a.endsAt) > now).sort((a, b) => Date.parse(a.endsAt) - Date.parse(b.endsAt)).slice(0, 5);
-  return `<div class="live"><div class="sec-h"><h2>Ending soon on eBay</h2><button class="more" data-goto="3">All ${state.asks.length.toLocaleString('en-US')}</button></div><p class="note" style="margin-top:0">${asksStamp()}</p>${next.map(listingRow).join('')}</div>`;
+  return `<div class="live"><div class="sec-h"><h2>Ending soon</h2><button class="more" data-goto="3">All ${state.asks.length.toLocaleString('en-US')}</button></div><p class="note" style="margin-top:0">${asksStamp()}</p>${next.map(listingRow).join('')}</div>`;
 }
 function asksSec(c, gk) {
   if (!asksFresh()) return '';
@@ -1656,13 +1668,19 @@ function certCoverage() {
   for (const s of allSales()) { total++; if (!s.cert) continue; n++; const k = s.market || s.source || 'Other'; by[k] = (by[k] || 0) + 1; }
   return { n, total, by };
 }
+// Before a search: one tap for each slab you own that has a cert number saved.
+function ownSlabs() {
+  const mine = state.collection.filter(it => it.cert && GRADER_LIST.includes(String(it.gk).split(' ')[0]));
+  return mine.length ? `<div class="sec"><div class="sec-h"><h2>Your slabs</h2></div>${mine.map(it => `<a class="row" href="#slab/${encodeURIComponent(it.gk.split(' ')[0] + ':' + it.cert)}"><span><span class="t">${esc(it.player)}</span><span class="s">${esc(cardName(it))} · ${nb(it.gk)} · cert ${esc(it.cert)}</span></span><span class="r muted">›</span></a>`).join('')}</div>`
+    : `<div class="sec"><div class="sec-h"><h2>Where to find it</h2></div><p class="note" style="margin-top:0">It's the long number on the front of the label, usually 7 to 10 digits. You can also <a class="link" href="#scan">scan the label</a>.</p></div>`;
+}
 function viewSlab() {
   const q = parseCertInput(state.slabQ || '', state.slabGrader || 'PSA');
   const top = `<div class="sec" style="padding-top:8px">
     <p class="note" style="margin-top:0">Type the cert number from a PSA, BGS, SGC or CGC label to see every public sale of that exact copy, not just other cards in the same grade.</p>
     <label class="search"><input id="slab-q" type="search" inputmode="numeric" autocomplete="off" placeholder="Cert number" aria-label="Cert number" value="${esc(state.slabQ || '')}"></label>
     <div class="chips" role="group" aria-label="Grader" style="margin-top:10px">${GRADER_LIST.map(g => `<button data-sg="${g}" aria-pressed="${(q ? q.grader : state.slabGrader || 'PSA') === g}">${g}</button>`).join('')}</div></div>`;
-  if (!q) return { title: 'Slab history', body: top + (state.slabQ ? '<div class="sec"><p class="note">Enter just the digits from the label (SGC may include a dash).</p></div>' : '') };
+  if (!q) return { title: 'Slab history', body: top + (state.slabQ ? '<div class="sec"><p class="note">Enter just the digits from the label (SGC may include a dash).</p></div>' : '') + ownSlabs() };
   const { grader, cert, key } = q, rec = certRecord(key), v = VERIFY[grader](cert);
   const sales = slabSales(grader, cert), cov = certCoverage();
   const id = rec && !rec.notFound ? `<div style="font-size:19px;font-weight:700;letter-spacing:-0.01em;margin-top:2px">${esc(certTitle(rec))}</div><div class="note" style="margin-top:2px">${esc(certCard(rec).gk)}${rec.population != null ? ` · pop ${Number(rec.population).toLocaleString('en-US')}` : ''}${rec.populationHigher != null ? `, ${Number(rec.populationHigher).toLocaleString('en-US')} higher` : ''}</div>`
@@ -1873,8 +1891,8 @@ function viewTrade(M) {
       <div><span>Player trend, 3 months (value-weighted)</span><span><span class="${cls(A.mom)}">${pct(A.mom, 1)}</span> give · <span class="${cls(B.mom)}">${pct(B.mom, 1)}</span> get</span></div>
       <div><span>How easy to sell (sales per month per card)</span><span>${isFinite(A.liq) ? A.liq.toFixed(1) : '–'} give · ${isFinite(B.liq) ? B.liq.toFixed(1) : '–'} get</span></div>
       <div><span>Value uncertainty (±1 sd)</span><span>${money(Math.sqrt(A.varr))} give · ${money(Math.sqrt(B.varr))} get</span></div></div>
-      <p class="note">The verdict is value only: each card priced by the same comp model as the card page, cash at face value. The chance figure treats each card's pricing error as independent. Trend and liquidity are context, not part of the verdict. ${state.mode === 'sample' ? '<b>Sample market: simulated players and prices.</b>' : ''}</p>
-      <div class="btns"><button class="btn ghost" id="tr-swap">Swap sides</button><button class="btn ghost" id="tr-clear">Clear</button></div></div>` : `<div class="sec"><p class="note">${state.mode === 'sample' ? 'Sample market: simulated players and prices.' : ''}</p></div>`}` };
+      <p class="note">The verdict is value only: each card priced by the same comp model as the card page, cash at face value. The chance figure treats each card's pricing error as independent. Trend and liquidity are context, not part of the verdict.</p>
+      <div class="btns"><button class="btn ghost" id="tr-swap">Swap sides</button><button class="btn ghost" id="tr-clear">Clear</button></div></div>` : `<div class="sec"><p class="note"></p></div>`}` };
 }
 function bindTrade(M, root) {
   const T = state.trade, list = (k) => k === 'give' ? T.give : T.get, done = () => { saveTrade(); renderLayer(); };
@@ -1966,7 +1984,7 @@ function viewProfit(M) {
     <input type="range" class="rng" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}" aria-label="${esc(label)}"><span class="note" style="margin:0">${hint}</span></label>`;
   const perfTxt = (v) => v <= -1.5 ? 'Bust year' : v <= -0.5 ? 'Below expectations' : v < 0.5 ? 'As expected' : v < 1.5 ? 'Great season' : 'Breakout / career year';
   return { title: 'Profit scenarios', body: `<div class="${trendOf(out.profit, 0)}"><div class="hero" style="padding-top:4px">
-    <button class="row" id="pf-pick" style="padding-top:0"><span><span class="t">${esc(P.item.player)}</span><span class="s">${esc(cardName(P.item))} · ${esc(P.item.gk)} · worth ${money(v0)} now</span></span><span class="r muted">Change ›</span></button>
+    <button class="row" id="pf-pick" style="padding-top:0"><span><span class="t">${esc(P.item.player)}</span><span class="s" style="white-space:normal">${esc(cardName(P.item))} · ${nb(P.item.gk)} · worth ${money(v0)} now</span></span><span class="r muted">Change ›</span></button>
     <div class="lbl" style="margin-top:8px">Profit after ${P.fees}% selling fees, in ${P.months} months</div>
     <div class="v" id="pf-v">${signMoney(out.profit)}</div>
     <div class="sub"><span class="${cls(out.profit)}">${pct(out.roi, 1)}</span> <span class="muted">· ${pct(out.ann, 1)} a year · ${(out.pProfit * 100).toFixed(0)}% chance of any profit</span></div></div>
@@ -1975,7 +1993,7 @@ function viewProfit(M) {
     <div><span>Cost</span><span>${money(out.cost)}</span></div><div><span>Break-even</span><span>${pct(out.be, 0)}</span></div></div></div>
   <div class="sec"><div class="sec-h"><h2>Scenarios</h2></div><div class="chips">${Object.keys(PRESETS).map(k => `<button data-preset="${k}">${k}</button>`).join('')}</div>
     ${sl('pf-perf', 'Player performance', -2, 2, 0.25, P.perf, perfTxt, `±1 = one typical year of this player's price swings (${pct(st.sigma, 0).replace('+', '±')}, from sales).`)}
-    ${sl('pf-market', `${esc(st.sport || 'Sport')} market per year`, -40, 40, 1, P.market, (v) => (v > 0 ? '+' : '') + v + '%', `Moves this card ${st.beta.toFixed(2)}× the sport index (its beta, from sales). Last 12 months: ${pct(st.sportCh, 0)}.`)}
+    ${sl('pf-market', `${esc(st.sport || 'Sport')} market per year`, -40, 40, 1, P.market, (v) => (v > 0 ? '+' : '') + v + '%', `Moves this card ${beta(st.beta)}× the sport index (its beta, from sales). Last 12 months: ${pct(st.sportCh, 0)}.`)}
     <label class="f" style="margin-top:14px"><span style="color:var(--ink);font-weight:600;font-size:15px">Award or milestone</span><span class="selbox"><select id="pf-event">${EVENTS.map(e => `<option value="${e[0]}" ${e[0] === P.event ? 'selected' : ''}>${esc(e[1])}${e[2] ? ` (${pct(e[2], 0)})` : ''}</option>`).join('')}</select></span></label>
     <label class="f" style="margin-top:14px"><span style="color:var(--ink);font-weight:600;font-size:15px">Injury</span><span class="selbox"><select id="pf-injury">${INJURY.map(e => `<option value="${e[0]}" ${e[0] === P.injury ? 'selected' : ''}>${esc(e[1])}${e[2] ? ` (${pct(e[2], 0)})` : ''}</option>`).join('')}</select></span></label>
     ${sl('pf-prem', 'Grade premium change', -50, 50, 5, P.prem, (v) => (v > 0 ? '+' : '') + v + '%', P.item.gk === M.base ? `${esc(M.base)} is the reference grade, so this does nothing here.` : `Shrinks or grows the ${esc(P.item.gk)} premium over ${esc(M.base)} (${mult(Math.exp(M.grade[P.item.gk] ? M.grade[P.item.gk].logm : 0))} now), e.g. as population grows.`)}
@@ -1984,12 +2002,12 @@ function viewProfit(M) {
       <label class="f">Quantity<input id="pf-qty" type="number" inputmode="numeric" min="1" value="${P.qty || 1}"></label>
       <label class="f">Selling fees %<input id="pf-fees" type="number" inputmode="decimal" min="0" max="40" value="${P.fees}"></label></div></div>
   <div class="sec"><div class="sec-h"><h2>Where the change comes from</h2></div>
-    ${Object.entries(out.parts).map(([k, v]) => `<div class="row"><span class="t" style="font-weight:500">${esc(lab[k])}</span><span class="r ${cls(v)}">${pct(Math.exp(v) - 1, 1)}</span></div>`).join('')}
-    <div class="row"><span class="t">Total move in value</span><span class="r ${cls(out.mu)}">${pct(Math.exp(out.mu) - 1, 1)}</span></div></div>
+    ${Object.entries(out.parts).map(([k, v]) => `<div class="row"><span class="t" style="font-weight:500">${esc(lab[k])}</span><span class="r ${Math.abs(v) < 0.0005 ? 'muted' : cls(v)}">${Math.abs(v) < 0.0005 ? 'No change' : pct(Math.exp(v) - 1, 1)}</span></div>`).join('')}
+    <div class="row"><span class="t">Total move in value</span><span class="r ${Math.abs(out.mu) < 0.0005 ? 'muted' : cls(out.mu)}">${Math.abs(out.mu) < 0.0005 ? 'No change' : pct(Math.exp(out.mu) - 1, 1)}</span></div></div>
   <div class="sec"><div class="sec-h"><h2>Profit by how the player does</h2></div>
-    <table><thead><tr><th>Season</th><th class="r">Sell for</th><th class="r">Profit</th><th class="r">Chance</th></tr></thead><tbody>
+    <table><thead><tr><th>Season</th><th class="r">Sell for</th><th class="r">Profit</th><th class="r">Odds</th></tr></thead><tbody>
     ${sens.map(x => `<tr${x.pf === P.perf ? ' style="font-weight:700"' : ''}><td>${esc(perfTxt(x.pf))}</td><td class="r">${moneyShort(x.o.exit)}</td><td class="r ${cls(x.o.profit)}">${signMoney(x.o.profit)}</td><td class="r">${(x.o.pProfit * 100).toFixed(0)}%</td></tr>`).join('')}</tbody></table>
-    <p class="note">From sales: this player's price swings (${pct(st.sigma, 0).replace('+', '±')} a year), their beta to the ${esc(st.sport || 'sport')} index (${st.beta.toFixed(2)}) and today's value. Assumptions: the award and injury bumps, and that levers explain 30% of the usual swing (the 80% range covers the rest). A projection, not a prediction. ${state.mode === 'sample' ? '<b>Sample market: simulated players and prices.</b>' : ''}</p></div>` };
+    <p class="note">From sales: this player's price swings (${pct(st.sigma, 0).replace('+', '±')} a year), their beta to the ${esc(st.sport || 'sport')} index (${beta(st.beta)}) and today's value. Assumptions: the award and injury bumps, and that levers explain 30% of the usual swing (the 80% range covers the rest). A projection, not a prediction.</p></div>` };
 }
 function bindProfit(M, root) {
   const P = state.prof, done = () => { saveProf(); renderLayer(); };
@@ -2050,7 +2068,7 @@ function viewPIndex(M) {
     const B = E.playerBreakdown(M, P, start, { method: S.method, weight: S.weight });
     const st = playerStats(M, P.name, X);
     body += `<div class="sec"><div class="kv"><div><span>Sales</span><span>${B.n.toLocaleString('en-US')}</span></div><div><span>Dollar volume</span><span>${moneyShort(B.dollars)}</span></div>
-      <div><span>Yearly swing</span><span>${st ? pct(st.sigma, 0).replace('+', '±') : '–'}</span></div><div><span>Beta to ${esc(P.sport)}</span><span>${st ? st.beta.toFixed(2) : '–'}</span></div></div></div>
+      <div><span>Yearly swing</span><span>${st ? pct(st.sigma, 0).replace('+', '±') : '–'}</span></div><div><span>Beta to ${esc(P.sport)}</span><span>${st ? beta(st.beta) : '–'}</span></div></div></div>
     <div class="sec"><div class="sec-h"><h2>High end vs base</h2><span class="more">${esc(rangeTxt(M, state.ixRange))}</span></div>
       ${B.byTier.map(t => `<div class="row"><span><span class="t">${esc(t.label)}</span><span class="s">${t.n} sale${t.n === 1 ? '' : 's'}${t.dollars ? ' · ' + moneyShort(t.dollars) : ''}</span></span><span class="r ${t.ch == null ? 'muted' : cls(t.ch)}">${t.ch == null ? 'Too few sales' : pct(t.ch, 1)}</span></div>`).join('')}
       <p class="note">Each tier is its own index built the same way, so you can see whether the 1/1s and low numbers moved with the base cards or ahead of them.</p></div>
@@ -2135,7 +2153,7 @@ function riskSec(M, c, gk) {
       <div><span>Sales a week</span><span>${k.perWk >= 1 ? k.perWk.toFixed(1) : k.perWk ? k.perWk.toFixed(2) : '0'}</span></div><div><span>Typical wait</span><span>${wait ? (wait > 90 ? '90+ days' : `~${wait} day${wait === 1 ? '' : 's'}`) : '–'}</span></div>
       <div><span>1-year return</span><span class="${cls(k.yr)}">${pct(k.yr, 1)}</span></div><div><span>vs market</span><span class="${cls(k.excess)}">${pct(k.excess, 1)}</span></div>
       <div><span>Yearly swing</span><span>${isFinite(k.sigma) ? '±' + (k.sigma * 100).toFixed(0) + '%' : '–'}</span></div><div><span>Worst drop, 1Y</span><span class="${k.dd < -0.005 ? 'down' : ''}">${k.dd < -0.005 ? pct(k.dd, 1) : 'None'}</span></div>
-      <div><span>Beta to market</span><span>${isFinite(k.beta) ? k.beta.toFixed(2) : '–'}</span></div><div><span>Sale scatter</span><span>${isFinite(k.scatter) ? '±' + (k.scatter * 100).toFixed(0) + '%' : '–'}</span></div>
+      <div><span>Beta to market</span><span>${beta(k.beta)}</span></div><div><span>Sale scatter</span><span>${isFinite(k.scatter) ? '±' + (k.scatter * 100).toFixed(0) + '%' : '–'}</span></div>
       <div><span>Value band</span><span>±${(k.band * 100).toFixed(0)}%</span></div><div><span>Bad month</span><span class="${isFinite(k.down1m) ? 'down' : ''}">${isFinite(k.down1m) ? '−' + money(k.down1m) : '–'}</span></div></div>
     <details class="fine"><summary>What these mean</summary><p class="note">Value band is the ${esc(conf.toLowerCase())}-confidence range 8 in 10 sales should land in. Liquidity is how often this exact card and grade sells (7 or more a week scores 100); the typical wait is roughly how long until the next buyer shows up. Swing, drop and beta come from the weekly value line over the past year. Sale scatter is how far single sales land from the value in the week they sold, so it is roughly how much you can overpay or get a deal. Bad month is the loss you would see in about one month out of ten at this swing.</p></details></div>`;
 }
@@ -2202,7 +2220,7 @@ function watchRows(M, list) {
     const p = valuePath(M, w); if (!p) return cardRow(w, w.gk, '<span class="r muted" style="font-weight:500">No price yet</span>');
     const v = p.r.value, ch = w.v0 ? v / w.v0 - 1 : NaN, k = riskStats(M, w, w.gk), [ll] = liqLabel(k ? k.score : 0);
     const rules = [w.above && '↑ ' + moneyShort(w.above), w.below && '↓ ' + moneyShort(w.below), w.deal && `${w.deal}% deal`, w.anySale && 'every sale'].filter(Boolean).join(' · ');
-    return `<button class="row sp" data-card="${cardData(w, w.gk)}"><span><span class="t">${esc(w.player)}</span><span class="s">${esc(cardName(w))} · ${nb(w.gk)}</span><span class="s">${isFinite(ch) ? `<span class="${cls(ch)}">${pct(ch, 1)}</span> since you started · ` : ''}${esc(ll)}${rules ? ' · ' + esc(rules) : ''}</span></span>${spark(p.ys.slice(-13))}${pill(money(v), p.ys[M.T] / p.ys[Math.max(0, M.T - 4)] - 1)}</button>`;
+    return `<button class="row sp" data-card="${cardData(w, w.gk)}"><span><span class="t">${esc(w.player)}</span><span class="s">${esc(cardName(w))} · ${nb(w.gk)}</span></span>${spark(p.ys.slice(-13))}${pill(money(v), p.ys[M.T] / p.ys[Math.max(0, M.T - 4)] - 1)}<span class="s wide">${isFinite(ch) ? `<span class="${cls(ch)}">${pct(ch, 1)}</span> since added · ` : ''}${esc(ll)}${rules ? ' · alerts: ' + esc(rules) : ''}</span></button>`;
   }).join('');
 }
 function viewWatch(M) {
@@ -2214,7 +2232,7 @@ function viewWatch(M) {
     ${al.length ? `<div class="sec" style="padding-top:8px"><div class="sec-h"><h2>Alerts</h2><span class="more">${al.filter(a => !state.alertSeen[a.id]).length} new</span></div>
       ${al.map(a => `<button class="row" data-card="${cardData(a.w, a.w.gk)}"><span><span class="t"><span class="${a.kind}">${state.alertSeen[a.id] ? '' : '● '}</span>${esc(a.title)}</span><span class="s">${esc(a.name)}${a.when ? ' · ' + esc(fmtDate(a.when)) : ''}</span></span><span class="r muted">›</span></button>`).join('')}</div>` : ''}
     <div class="sec" ${al.length ? '' : 'style="padding-top:8px"'}><div class="sec-h"><h2>Watching</h2><span class="more">${state.watch.length}</span></div>${watchRows(M, state.watch)}
-      <p class="note">Tap a card, then its star, to change alerts.${noM ? '' : ' The percent is the value change since you started watching.'}</p></div>${noM ? setupBox('Alerts start once sold prices are live.') : ''}
+      <p class="note">Tap a card, then its star, to change alerts.${noM ? '' : ' The percent is the value change since you added it.'}</p></div>${noM ? setupBox('Alerts start once sold prices are live.') : ''}
     <div class="sec"><h3 style="margin-top:0">Notifications</h3>
       ${perm === 'granted' ? '<p class="note">On for this device. You get a notification when an alert fires and Slab Index is open or opening.</p>' : perm === 'denied' ? '<p class="note">Blocked in this browser\'s settings. Alerts still show here and on the star in the header.</p>' : perm === 'unsupported' ? '<p class="note">This browser cannot show notifications. On iPhone, add Slab Index to your Home Screen first.</p>' : '<button class="btn ghost block" id="w-notify">Turn on notifications</button><p class="note">Alerts are checked whenever Slab Index opens and new sales load.</p>'}</div>` };
 }
@@ -2328,7 +2346,7 @@ function portfolioSec(M, rows) {
   const [ll, lc] = liqLabel(k.wLiq);
   return `<div class="sec"><div class="sec-h"><h2>Risk</h2><span class="more">past year</span></div><div class="kv">
     <div><span>1-year return</span><span class="${cls(k.yr)}">${pct(k.yr, 1)}</span></div><div><span>Market</span><span class="${cls(k.mkt)}">${pct(k.mkt, 1)}</span></div>
-    <div><span>Yearly swing</span><span>${isFinite(k.sigma) ? '±' + (k.sigma * 100).toFixed(0) + '%' : '–'}</span></div><div><span>Beta to market</span><span>${isFinite(k.beta) ? k.beta.toFixed(2) : '–'}</span></div>
+    <div><span>Yearly swing</span><span>${isFinite(k.sigma) ? '±' + (k.sigma * 100).toFixed(0) + '%' : '–'}</span></div><div><span>Beta to market</span><span>${beta(k.beta)}</span></div>
     <div><span>Worst drop</span><span class="${k.dd < -0.005 ? 'down' : ''}">${k.dd < -0.005 ? pct(k.dd, 1) : 'None'}</span></div><div><span>Bad month</span><span class="${isFinite(k.down1m) ? 'down' : ''}">${isFinite(k.down1m) ? '−' + money(k.down1m) : '–'}</span></div>
     <div><span>Liquidity</span><span class="${lc}">${Math.round(k.wLiq)} · ${ll}</span></div><div><span>In thin cards</span><span class="${k.thin > 0.5 ? 'down' : ''}">${(k.thin * 100).toFixed(0)}%</span></div>
     <div><span>Biggest player</span><span>${(k.topShare * 100).toFixed(0)}%</span></div><div><span>Diversity</span><span>${k.effN.toFixed(1)} player${k.effN < 1.05 ? '' : 's'}</span></div></div>
@@ -2385,8 +2403,9 @@ function openDrawer() {
   d.classList.add('open'); d.setAttribute('aria-hidden', 'false'); $('#scrim').classList.add('open');
   $('#dr-x').onclick = closeDrawer;
   $$('.menu a', d).forEach(a => a.addEventListener('click', () => { pushedLayer = true; closeDrawer(); }));
+  trapFocus();
 }
-function closeDrawer() { const d = $('#drawer'); d.classList.remove('open'); d.setAttribute('aria-hidden', 'true'); if (!$('#sheet').classList.contains('open')) $('#scrim').classList.remove('open'); }
+function closeDrawer() { const d = $('#drawer'); d.classList.remove('open'); d.setAttribute('aria-hidden', 'true'); if (!$('#sheet').classList.contains('open')) $('#scrim').classList.remove('open'); trapFocus(); }
 
 // ---------- layers, sheet, menu, toast
 const ICON_BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>';
@@ -2411,7 +2430,7 @@ const offerHelp = { esc, money, cardName, cardData, pickCard, localGet, localSet
 const insightsHelp = { esc, money, fmtDate, nb, cardName, cardData, openCard, openSheet, closeSheet, refresh: (top) => { if (!['insights', 'selling'].includes(route())) return; renderLayer(); if (top) $('#lbody').scrollTop = 0; } };
 function renderLayer() {
   const r = route(), layer = $('#layer');
-  if (!LAYERS.includes(r)) { layer.classList.remove('open'); layer.setAttribute('aria-hidden', 'true'); return; }
+  if (!LAYERS.includes(r)) { layer.classList.remove('open'); layer.setAttribute('aria-hidden', 'true'); trapFocus(); return; }
   const M = ['import', 'sources', 'about', 'slab', 'insights', 'selling'].includes(r) ? null : model();
   const NODATA = [() => ({ title: { trade: 'Trade analyzer', profit: 'Profit scenarios', grading: 'Grading ROI', offer: 'Offer check' }[r], body: `<div class="hero" style="padding-top:12px"><div class="v" style="font-size:30px">${TOOL_INTRO[r][0]}</div><p class="note" style="font-size:15px">${TOOL_INTRO[r][1]}</p></div>${setupBox('This tool prices your cards from sold prices, so it opens when they arrive.')}` }), (_, root) => bindSetup(root)];
   const V = !M && !['import', 'sources', 'about', 'slab', 'watch', 'search', 'card', 'value', 'insights', 'selling'].includes(r) ? NODATA : { selling: [() => SlabInsights.viewSelling(insightsHelp), (_, root) => { bindSetup(root); SlabInsights.bind(insightsHelp, root); }], offer: [(m) => SlabOffer.view(offerHelp, m), (m, root) => SlabOffer.bind(offerHelp, m, root)], value: [viewValue, bindValue], insights: [() => SlabInsights.view(insightsHelp), (_, root) => { bindSetup(root); SlabInsights.bind(insightsHelp, root); }], slab: [viewSlab, bindSlab], card: [viewCard, bindCard], search: [viewSearch, bindSearch], import: [viewImport, bindImport], sources: [viewSources, bindSources], about: [viewAbout, () => {}], trade: [viewTrade, bindTrade], profit: [viewProfit, bindProfit], watch: [viewWatch, bindWatch], grading: [viewGrading, bindGrading] }[r];
@@ -2424,10 +2443,24 @@ function renderLayer() {
   layer.dataset.r = r; layer.dataset.k = ['card', 'value'].includes(r) ? cardKey(state.card || {}) : r;
   $('#lbody').scrollTop = same ? keep : 0;
   if (!layer.classList.contains('open')) { layer.classList.add('open'); layer.setAttribute('aria-hidden', 'false'); }
-  bindCardLinks($('#lbody')); bindRanges(layer); bindCharts(layer); V[1](M, layer); centreChips(layer);
+  bindCardLinks($('#lbody')); bindRanges(layer); bindCharts(layer); V[1](M, layer); centreChips(layer); trapFocus();
 }
-function openSheet(html, bind) { const s = $('#sheet'); s.innerHTML = html; s.classList.add('open'); $('#scrim').classList.add('open'); bind && bind(); }
-function closeSheet() { $('#sheet').classList.remove('open'); $('#scrim').classList.remove('open'); }
+// Only the front screen can be reached by keyboard or screen reader. Opening one moves focus into it; closing it puts focus back.
+let front = null; const cameFrom = new Map();
+function trapFocus() {
+  const order = ['sheet', 'drawer', 'layer'], was = front, now = order.find(id => $('#' + id).classList.contains('open')) || 'app';
+  const el = document.activeElement;
+  if (was && now !== was && el && el !== document.body && $('#' + was).contains(el)) cameFrom.set(was, el);
+  for (const id of [...order, 'app']) $('#' + id).inert = id !== now;
+  $$('.panel').forEach((p, i) => { p.inert = i !== state.tab; });
+  front = now; if (!was || now === was) return;
+  const back = cameFrom.get(now), box = $('#' + now); cameFrom.delete(now);
+  if (box.contains(document.activeElement)) return;
+  const to = back && back.isConnected ? back : now === 'app' ? null : now === 'sheet' ? box : $('button, a, input', box);
+  if (to) to.focus({ preventScroll: true });
+}
+function openSheet(html, bind) { const s = $('#sheet'); s.innerHTML = html; s.classList.add('open'); $('#scrim').classList.add('open'); const h = $('h2', s); s.setAttribute('aria-label', h ? h.textContent : 'Options'); bind && bind(); trapFocus(); }
+function closeSheet() { $('#sheet').classList.remove('open'); $('#scrim').classList.remove('open'); trapFocus(); }
 $('#scrim').onclick = () => { closeSheet(); closeDrawer(); };
 let toastT; function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
 const realCount = () => allSales().length;
@@ -2447,11 +2480,13 @@ const pager = $('#pager'), ind = $('#ind'), tabBtns = $$('.tabs button');
 const pw = () => pager.clientWidth || 1;
 function setTab(i, fromScroll) {
   state.tab = i;
-  tabBtns.forEach((b, k) => b.setAttribute('aria-selected', String(k === i)));
+  tabBtns.forEach((b, k) => { b.setAttribute('aria-selected', String(k === i)); b.tabIndex = k === i ? 0 : -1; });
+  $$('.panel').forEach((p, k) => { p.inert = k !== i; });
   if (!LAYERS.includes(route())) history.replaceState(null, '', '#' + TABS[i]);
   if (!fromScroll) pager.scrollTo({ left: i * pw(), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 function goTab(i) { setTab(i); }
+$('.tabs').addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const i = (state.tab + d + TABS.length) % TABS.length; setTab(i); tabBtns[i].focus(); });
 tabBtns.forEach((b, i) => b.addEventListener('click', () => { if (state.tab === i) $('#p-' + TABS[i]).scrollTo({ top: 0, behavior: 'smooth' }); setTab(i); }));
 let scrollT;
 pager.addEventListener('scroll', () => {
@@ -2503,7 +2538,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if ($('#
 openPIndexRoute(); openCertRoute(); openSlabRoute(); SlabInsights.openRoute();
 const r0 = route();
 state.tab = TABS.includes(r0) ? TABS.indexOf(r0) : 0;
-tabBtns.forEach((b, k) => b.setAttribute('aria-selected', String(k === state.tab)));
+tabBtns.forEach((b, k) => { b.setAttribute('aria-selected', String(k === state.tab)); b.tabIndex = k === state.tab ? 0 : -1; });
 requestAnimationFrame(() => { pager.scrollLeft = state.tab * pw(); ind.style.transform = `translateX(${state.tab * 100}%)`; });
 connectDb(); render();
 loadAllSales(); loadListings();

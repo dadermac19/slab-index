@@ -43,31 +43,29 @@
     return M.map((r, i) => r[n] / r[i]);
   }
 
-  /** OLS with one absorbed fixed effect. rows: [{y, x:[k], g}] → {beta, se, ok:[bool]} */
+  const ONE = [1], NONE = []; // shared rows for withinOLS
+  /** OLS with one absorbed fixed effect. rows: [{y, at, x, g}], where column at[i] holds x[i] and every other column is 0.
+   *  → {beta, se, ok:[bool]}. Demeaning within each group is done on the totals, X'X = sum(x x') - sum over groups
+   *  (sum x)(sum x)' / n: the same numbers as demeaning every row, for far less work. */
   function withinOLS(rows, k) {
-    const G = new Map();
-    for (const r of rows) {
-      let s = G.get(r.g);
-      if (!s) G.set(r.g, s = { n: 0, y: 0, x: new Array(k).fill(0) });
-      s.n++; s.y += r.y; for (let j = 0; j < k; j++) s.x[j] += r.x[j];
-    }
-    const Yd = [], Xd = [];
-    let groups = 0;
-    for (const [g, s] of G) if (s.n > 1) groups++;
-    for (const r of rows) {
-      const s = G.get(r.g);
-      if (s.n < 2) continue;
-      Yd.push(r.y - s.y / s.n);
-      Xd.push(r.x.map((v, j) => v - s.x[j] / s.n));
+    const G = new Map(), of = new Array(rows.length);
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]; let s = G.get(r.g);
+      if (!s) G.set(r.g, s = { n: 0, y: 0, f: 0, at: [], x: [] });
+      of[i] = s; s.n++; s.y += r.y;
+      for (let q = 0; q < r.at.length; q++) { const p = s.at.indexOf(r.at[q]); if (p < 0) { s.at.push(r.at[q]); s.x.push(r.x[q]); } else s.x[p] += r.x[q]; }
     }
     const XtX = Array.from({ length: k }, () => new Array(k).fill(0)), Xty = new Array(k).fill(0);
-    for (let i = 0; i < Yd.length; i++) {
-      const x = Xd[i];
-      for (let a = 0; a < k; a++) {
-        if (!x[a]) continue;
-        Xty[a] += x[a] * Yd[i];
-        for (let b = 0; b < k; b++) XtX[a][b] += x[a] * x[b];
-      }
+    let groups = 0, used = 0;
+    for (const s of G.values()) {
+      if (s.n < 2) continue;
+      groups++; used += s.n;
+      for (let p = 0; p < s.at.length; p++) { Xty[s.at[p]] -= s.x[p] * s.y / s.n; for (let q = 0; q < s.at.length; q++) XtX[s.at[p]][s.at[q]] -= s.x[p] * s.x[q] / s.n; }
+    }
+    for (let i = 0; i < rows.length; i++) {
+      if (of[i].n < 2) continue;
+      const r = rows[i];
+      for (let p = 0; p < r.at.length; p++) { Xty[r.at[p]] += r.x[p] * r.y; for (let q = 0; q < r.at.length; q++) XtX[r.at[p]][r.at[q]] += r.x[p] * r.x[q]; }
     }
     const ok = XtX.map((r, j) => r[j] > 1e-6);
     const idx = ok.map((v, j) => v ? j : -1).filter(j => j >= 0);
@@ -78,17 +76,19 @@
     if (!sol) return { beta, se, ok: ok.map(() => false) };
     idx.forEach((j, i) => beta[j] = sol[i]);
     let ssr = 0;
-    for (let i = 0; i < Yd.length; i++) {
-      let f = 0; for (const j of idx) f += Xd[i][j] * beta[j];
-      ssr += (Yd[i] - f) ** 2;
+    for (const s of G.values()) if (s.n > 1) for (let p = 0; p < s.at.length; p++) if (ok[s.at[p]]) s.f += s.x[p] * beta[s.at[p]] / s.n;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i], s = of[i]; if (s.n < 2) continue;
+      let f = 0; for (let p = 0; p < r.at.length; p++) if (ok[r.at[p]]) f += r.x[p] * beta[r.at[p]];
+      ssr += (r.y - s.y / s.n - (f - s.f)) ** 2;
     }
-    const dof = Math.max(Yd.length - idx.length - groups, 1), s2 = ssr / dof;
+    const dof = Math.max(used - idx.length - groups, 1), s2 = ssr / dof;
     idx.forEach((j, i) => {
       const e = idx.map((_, q) => q === i ? 1 : 0);
       const col = solve(A, e);
       se[j] = col ? Math.sqrt(Math.max(s2 * col[i], 0)) : NaN;
     });
-    return { beta, se, ok, n: Yd.length };
+    return { beta, se, ok, n: used };
   }
 
   // ---------- model
@@ -112,9 +112,12 @@
     const gradeCounts = count(sales, s => s.gk);
     const base = gradeCounts.has(BASE_GRADE) ? BASE_GRADE : [...gradeCounts].sort((a, b) => b[1] - a[1])[0][0];
     const cats = [...gradeCounts.keys()].filter(g => g !== base).sort((a, b) => gradePos(b) - gradePos(a));
+    // One row per sale, reused by every window below. Its group is the exact card in that week, as a number: cheaper to look up than text.
+    const cardNo = new Map(), colOf = new Map(cats.map((c, j) => [c, [j]]));
+    for (const s of sales) if (!cardNo.has(s.card)) cardNo.set(s.card, cardNo.size);
+    const gradeRow = new Map(sales.map(s => [s, { y: s.lp, g: cardNo.get(s.card) * (T + 1) + s.week, at: colOf.get(s.gk) || NONE, x: colOf.has(s.gk) ? ONE : NONE }]));
     const fitGrades = (subset) => {
-      const rows = subset.map(s => ({ y: s.lp, g: s.card + '#' + s.week, x: cats.map(c => s.gk === c ? 1 : 0) }));
-      const r = withinOLS(rows, cats.length);
+      const r = withinOLS(subset.map(s => gradeRow.get(s)), cats.length);
       const out = {};
       cats.forEach((c, j) => { if (r.ok[j] && isFinite(r.beta[j])) out[c] = { logm: r.beta[j], se: r.se[j] }; });
       return out;
@@ -160,7 +163,7 @@
       const run = runOf(s);
       return {
         y: s.lp - s.g, g: `${s.player}|${s.setKey}|${Math.floor(s.week / 4)}`,
-        x: [(!run && !isBase(s.parallel)) ? 1 : 0, run ? 1 : 0, run ? Math.log(199 / run) : 0],
+        ...(run ? { at: [1, 2], x: [1, Math.log(199 / run)] } : isBase(s.parallel) ? { at: NONE, x: NONE } : { at: [0], x: ONE }),
       };
     }), 3);
     const pooled = {
@@ -177,8 +180,9 @@
       const runs = new Map(ss.map(s => [s.parallel, runOf(s)]));
       const ref = pc.has('Base') ? 'Base' : [...pc].sort((a, b) => b[1] - a[1])[0][0];
       const others = [...pc.keys()].filter(p => p !== ref);
+      const col = new Map(others.map((p, j) => [p, [j]]));
       const fit = withinOLS(ss.map(s => ({
-        y: s.lp - s.g, g: `${s.player}|${Math.floor(s.week / 4)}`, x: others.map(p => s.parallel === p ? 1 : 0),
+        y: s.lp - s.g, g: `${s.player}|${Math.floor(s.week / 4)}`, at: col.get(s.parallel) || NONE, x: col.has(s.parallel) ? ONE : NONE,
       })), others.length);
       const refPrior = pooledVal(ref, runs.get(ref));
       const out = parallel[setKey] = {};
@@ -374,15 +378,18 @@
   const COLORS_LONGEST_FIRST = [...COLORS].sort((a, b) => b.length - a.length);
   const INSERTS = ['Downtown', 'Uptowns', 'Kaboom', 'Color Blast', 'Stained Glass', 'Case Hit', 'Emergent', 'Instant Impact', 'Fireworks', 'Luck of the Lottery', 'Sensational Swatches', 'Manga', 'Night Moves', 'Thunderbirds', 'Prizmatic', 'Widescreen', 'Groovy', 'Micro Mosaic', 'My House', 'Rookie Signatures', 'Dominance'];
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // One compiled whole-word pattern per name, tried only on titles that contain the name at all: titles are parsed by the 100,000.
+  const words = (names) => names.map(s => ({ s, low: s.toLowerCase(), re: new RegExp('\\b' + reEsc(s) + '\\b', 'i') }));
+  const SET_WORDS = words(SETS), COLOR_WORDS = words(COLORS_LONGEST_FIRST), INSERT_WORDS = words(INSERTS);
 
   function parseTitle(title) {
-    const t = ' ' + title.replace(/\s+/g, ' ') + ' ';
+    const t = ' ' + title.replace(/\s+/g, ' ') + ' ', low = t.toLowerCase();
     const out = {};
     const gm = t.match(/\b(PSA|BGS|SGC|CGC|CSG|HGA|TAG)\s*(?:GEM\s*(?:MINT|MT)|MINT|MT|NM-MT|NM|EX-MT|EX|VG-EX|VG|GOOD|PR)?\s*(10|9\.5|[1-9](?:\.5)?)(?:(?!\d|\/)|(?=\/(?:10|9(?:\.5)?)(?!\d)))/i); // "BGS 9.5/10" is card grade / autograph grade
     if (gm) { out.grader = gm[1].toUpperCase(); out.grade = parseFloat(gm[2]); } else { out.grader = 'Raw'; out.grade = 0; }
     const ym = t.match(/\b(19[4-9]\d|20[0-3]\d)(?:[-/](\d{2}))?\b/);
     if (ym) out.year = +ym[1];
-    const sm = SETS.map(s => ({ s, i: t.search(new RegExp('\\b' + reEsc(s) + '\\b', 'i')) })).filter(x => x.i >= 0);
+    const sm = SET_WORDS.filter(x => low.includes(x.low) && x.re.test(t));
     const specific = sm.filter(x => !BRANDS.includes(x.s));
     const pick = specific.length ? specific : sm;
     if (pick.length) out.set = pick.sort((a, b) => b.s.length - a.s.length)[0].s;
@@ -398,16 +405,15 @@
     if (/\b1\s?\/\s?1\b/.test(t) || /superfractor/i.test(t)) out.run = 1;
     const colors = [];
     let rest = t;
-    if (out.set) for (const x of sm.filter(x => out.set.includes(x.s))) rest = rest.replace(new RegExp('\\b' + reEsc(x.s) + '\\b', 'i'), ' ');
-    for (const c of COLORS_LONGEST_FIRST) {
-      const re = new RegExp('\\b' + reEsc(c) + '\\b', 'i');
-      if (re.test(rest) && !(c === 'Gold' && /gold\s*standard/i.test(rest))) { colors.push(c); rest = rest.replace(re, ' '); }
+    if (out.set) for (const x of sm.filter(x => out.set.includes(x.s))) rest = rest.replace(x.re, ' ');
+    for (const { s: c, low: name, re } of COLOR_WORDS) {
+      if (low.includes(name) && re.test(rest) && !(c === 'Gold' && /gold\s*standard/i.test(rest))) { colors.push(c); rest = rest.replace(re, ' '); }
     }
     const auto = /\b(auto|autos|autograph|autographs|autographed|signature|signatures|signed|rpa)\b/i.test(t);
     // Inserts and memorabilia cards are different cards, not the base card of the set.
-    const inserts = INSERTS.filter(n => new RegExp('\\b' + reEsc(n) + '\\b', 'i').test(t));
+    const inserts = INSERT_WORDS.filter(x => low.includes(x.low) && x.re.test(t)).map(x => x.s);
     if (/\b(patch|rpa|jersey|relic|memorabilia)\b/i.test(t) && !/\bjersey (number|#|no)/i.test(t)) inserts.push('Patch');
-    const ordered = colors.sort((a, b) => t.toLowerCase().indexOf(a.toLowerCase()) - t.toLowerCase().indexOf(b.toLowerCase()));
+    const ordered = colors.sort((a, b) => low.indexOf(a.toLowerCase()) - low.indexOf(b.toLowerCase()));
     let par = inserts.concat(ordered).join(' ');
     if (out.run) par = (par ? par + ' ' : '') + '/' + out.run;
     if (auto) par = (par ? par + ' ' : '') + 'Auto';
