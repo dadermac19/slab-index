@@ -91,6 +91,28 @@
     return { beta, se, ok, n: used };
   }
 
+  // ---------- grade against grade, from the fitted grades alone (the visitor version has these without the sales)
+  function gradeRatios({ base, grade, series }) {
+    // ratio of grade a to grade b over time, from the rolling series (base grade = 0)
+    const seriesOf = (g) => g === base ? null : series[g];
+    const ratioSeries = (a, b) => {
+      const sa = seriesOf(a), sb = seriesOf(b);
+      const weeks = new Map();
+      if (sa) for (const p of sa) weeks.set(p.week, { week: p.week, date: p.date, la: p.logm, sa: p.se });
+      else if (sb) for (const p of sb) weeks.set(p.week, { week: p.week, date: p.date, la: 0, sa: 0 });
+      const out = [];
+      for (const [w, o] of weeks) {
+        let lb = 0, sbe = 0;
+        if (sb) { const q = sb.find(p => p.week === w); if (!q) continue; lb = q.logm; sbe = q.se; }
+        const se = Math.sqrt(o.sa ** 2 + sbe ** 2), r = o.la - lb;
+        out.push({ week: w, date: o.date, ratio: Math.exp(r), lo: Math.exp(r - 1.28 * se), hi: Math.exp(r + 1.28 * se) });
+      }
+      return out.sort((x, y) => x.week - y.week);
+    };
+    const ratioNow = (a, b) => { const A = grade[a], B = grade[b]; if (!A || !B) return null; return { ratio: Math.exp(A.logm - B.logm), se: Math.sqrt((A.se || 0) ** 2 + (B.se || 0) ** 2), assumed: A.src === 'assumed' || B.src === 'assumed' }; };
+    return { ratioSeries, ratioNow };
+  }
+
   // ---------- model
   function buildModel(rawSales) {
     const sales = rawSales.filter(s => s.price > 0 && s.player && s.date).map(s => ({ ...s }));
@@ -247,23 +269,7 @@
     const daily = [];
     const lastT = sales.reduce((a, x) => Math.max(a, x.t), 0);
     for (let t = t0; t <= lastT; t += DAY) { const k = new Date(t).toISOString().slice(0, 10), v = dayMap.get(k) || { total: 0, count: 0, top: null }; daily.push({ date: k, t, ...v }); }
-    // ratio of grade a to grade b over time, from the rolling series (base grade = 0)
-    const seriesOf = (g) => g === base ? null : series[g];
-    const ratioSeries = (a, b) => {
-      const sa = seriesOf(a), sb = seriesOf(b);
-      const weeks = new Map();
-      if (sa) for (const p of sa) weeks.set(p.week, { week: p.week, date: p.date, la: p.logm, sa: p.se });
-      else if (sb) for (const p of sb) weeks.set(p.week, { week: p.week, date: p.date, la: 0, sa: 0 });
-      const out = [];
-      for (const [w, o] of weeks) {
-        let lb = 0, sbe = 0;
-        if (sb) { const q = sb.find(p => p.week === w); if (!q) continue; lb = q.logm; sbe = q.se; }
-        const se = Math.sqrt(o.sa ** 2 + sbe ** 2), r = o.la - lb;
-        out.push({ week: w, date: o.date, ratio: Math.exp(r), lo: Math.exp(r - 1.28 * se), hi: Math.exp(r + 1.28 * se) });
-      }
-      return out.sort((x, y) => x.week - y.week);
-    };
-    const ratioNow = (a, b) => { const A = grade[a], B = grade[b]; if (!A || !B) return null; return { ratio: Math.exp(A.logm - B.logm), se: Math.sqrt((A.se || 0) ** 2 + (B.se || 0) ** 2), assumed: A.src === 'assumed' || B.src === 'assumed' }; };
+    const { ratioSeries, ratioNow } = gradeRatios({ base, grade, series });
 
     // ---- Parallel index: how much more one version sells for than another (/49 vs /149, Silver vs Base).
     // Numbered cards are grouped by print run, whatever the colour is called. Each sale has its grade multiple and its player's
@@ -697,5 +703,5 @@
   function mean(a) { const v = a.filter(x => isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; }
   function median(a) { const v = [...a].sort((x, y) => x - y), n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; }
 
-  root.CardEngine = { graderCode, certFromTitle, certFromCode, sportOf, SPORTS, salesIndex, chainIndex, buildIndexes, playerBreakdown, tierOf, buildModel, parseSalesText, parseTitle, rowsFromPulled, gradeKey, gradePos, PRIOR_GRADE, BASE_GRADE };
+  root.CardEngine = { gradeRatios, graderCode, certFromTitle, certFromCode, sportOf, SPORTS, salesIndex, chainIndex, buildIndexes, playerBreakdown, tierOf, buildModel, parseSalesText, parseTitle, rowsFromPulled, gradeKey, gradePos, PRIOR_GRADE, BASE_GRADE };
 })(typeof window !== 'undefined' ? window : globalThis);

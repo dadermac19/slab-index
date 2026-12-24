@@ -116,7 +116,10 @@
     if (!k) return '';
     const line = (o, w) => o.n >= 10 ? `<div><span>${w}</span><span>${whole(o.move)} <span class="muted" style="font-weight:500">(${plural(o.n, 'card')})</span></span></div>` : '';
     const rows = line(k.cheap, 'Flagged cheap') + line(k.rich, 'Flagged expensive') + line(k.rest, 'Not flagged');
-    return `<div class="sec"><div class="sec-h"><h2>Did past flags work?</h2></div>${k.cheap.n >= 10 || k.rich.n >= 10 ? `<div class="kv one">${rows}</div><p class="note">We rebuilt this list as it would have looked in earlier weeks, then checked the same cards’ prices over the next ${k.weeksAhead} weeks. These are typical moves on top of the player’s own trend. Part of any rebound is chance, and fees aren’t counted.</p>` : '<p class="note">There isn’t enough history yet to test whether past flags came true. Treat this list as leads to check, not as proof.</p>'}</div>`;
+    // Flags have to beat the unflagged cards by a clear margin on 30+ cards before we call them useful.
+    const beat = (o, sign) => o.n >= 30 && k.rest.n >= 30 && sign * (o.move - k.rest.move) >= 0.03;
+    const verdict = beat(k.cheap, 1) || beat(k.rich, -1) ? '' : '<b>Not proven yet.</b> There are too few past flags, or flagged cards haven’t clearly moved more than the others. Treat this list as leads to check. ';
+    return `<div class="sec"><div class="sec-h"><h2>Did past flags work?</h2></div>${k.cheap.n >= 10 || k.rich.n >= 10 ? `<div class="kv one">${rows}</div><p class="note">${verdict}We rebuilt this list as it would have looked in earlier weeks, then checked the same cards’ prices over the next ${k.weeksAhead} weeks. These are typical moves on top of the player’s own trend. Part of any rebound is chance, and fees aren’t counted.</p>` : '<p class="note">There isn’t enough history yet to test whether past flags came true. Treat this list as leads to check, not as proof.</p>'}</div>`;
   }
   function viewMispriced(H) {
     const st = load(H, 'status'), r = load(H, 'mispriced'), stop = gate(r, st); if (stop) return stop;
