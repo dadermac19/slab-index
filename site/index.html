@@ -158,6 +158,7 @@ a.row, a.tile { text-decoration: none; }
 .search { display: flex; align-items: center; gap: 10px; background: var(--fill); border-radius: 12px; padding: 0 14px; height: 44px; flex: 1; }
 .search input { border: 0; background: none; flex: 1; min-width: 0; font-size: 16px; outline: none; }
 .search svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+[hidden] { display: none !important; }
 label.f { display: grid; gap: 5px; font-size: 13px; font-weight: 500; color: var(--muted); }
 label.f input, label.f select, textarea { width: 100%; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); font-size: 16px; color: var(--ink); }
 textarea { min-height: 150px; font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -625,7 +626,7 @@ function viewCollection(M) {
   ${portfolioSec(M, rows)}
   ${alloc.length > 1 ? `<div class="sec"><div class="sec-h"><h2>Allocation</h2></div><div class="alloc" role="img" aria-label="Share of value by player">${alloc.map((a, i) => `<i style="flex:${a[1].toFixed(2)};background:${ALLOC[i]}"></i>`).join('')}</div>
     <div class="legend">${alloc.map((a, i) => `<div class="row"><span class="t" style="font-weight:500"><span class="dot" style="background:${ALLOC[i]}"></span>${esc(a[0])}</span><span class="r">${(a[1] / value * 100).toFixed(1)}%</span></div>`).join('')}</div></div>` : ''}
-  <div class="sec"><div class="sec-h"><h2>Cards</h2><a class="more" href="#search" data-push>Add</a></div>
+  <div class="sec"><div class="sec-h"><h2>Cards</h2><button class="more" data-manual>Add</button></div>
     <div class="sortbar" role="group" aria-label="Sort by">${[['value', 'Value'], ['gain', 'Gain'], ['recent', 'Recent'], ['name', 'Name']].map(([k, l]) => `<button data-sort="${k}" aria-pressed="${state.collSort === k}">${l}</button>`).join('')}</div>
     ${sorted.map(x => `<button class="row sp" data-card="${cardData(x.it, x.it.gk)}"><span><span class="t">${esc(x.it.player)}</span><span class="s">${esc(cardName(x.it))} · ${nb(x.it.gk)}</span></span>${x.p ? spark(x.p.ys.slice(-13)) : '<span></span>'}<span class="r">${x.p ? money(x.v) : '<span class="muted">No sales</span>'}<small class="${x.gain != null ? cls(x.gain) : ''}">${x.gain != null ? `${signMoney(x.gain)} · ${pct(x.v / x.it.cost - 1, 0)}` : x.p ? `range ${moneyShort(x.p.r.lo)}–${moneyShort(x.p.r.hi)}` : ''}</small></span></button>`).join('')}
     <p class="note">${state.collRef ? 'Saved to your account.' : 'Saved on this device.'} ${esc(state.collNote)} Values come from real sales. To book a sale, open the card and tap Record a sale.</p>
@@ -919,26 +920,79 @@ function openAddSheet(M, c, gk) {
   });
 }
 
-// Add any card by hand, to your collection or watchlist. Works with no sales loaded.
+// ----- filling the add form from a cert number
+const titleCase = (s) => String(s || '').toLowerCase().replace(/(^|[\s\-'.])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+const knownPlayers = () => [...new Set([...Object.keys(constSports()), ...(model() ? model().players : [])])].sort();
+function certFields(c) {
+  const { p, player } = certCard(c), all = knownPlayers(), text = ` ${certTitle(c).toLowerCase()} `;
+  const known = player ? all.find(n => n.toLowerCase() === player.toLowerCase()) : all.filter(n => n.toLowerCase().split(/\s+/).every(w => text.includes(` ${w} `))).sort((a, b) => b.length - a.length)[0];
+  const brand = String(c.brand || '').replace(/^\s*(19|20)\d\d(-\d\d)?\s*/, '');
+  return { player: known || (/[a-z]/.test(player) ? player : titleCase(player)), year: p.year || parseInt(c.year, 10) || '', set: p.set || (/[a-z]/.test(brand) ? brand : titleCase(brand)), parallel: p.parallel, run: p.run, grade: parseFloat(String(c.grade ?? '').replace(/[^0-9.]/g, '')) || '' };
+}
+// Best answer for a cert: one already looked up, a live lookup, or a past sale that names it. { fields, from } or { why, stay }.
+async function findCert(grader, cert) {
+  const key = `${grader}:${cert}`;
+  let rec = certRecord(key), err = rec && rec.notFound ? 'not-found' : 'off';
+  if (!rec || rec.notFound) { const r = await SlabData.lookupCert(grader, cert); if (r.cert && !r.cert.notFound) { rec = r.cert; state.certs = { ...state.certs, [key]: rec }; } else { rec = null; if (r.error && r.error !== 'off') err = r.error; else if (r.cert) err = 'not-found'; } }
+  if (rec) return { fields: certFields(rec), from: `From ${rec.via || grader}: ${certTitle(rec)}. Check it, then add what you paid.` };
+  const s = slabSales(grader, cert)[0];
+  if (s) return { fields: { ...s, set: s.set === 'Unknown set' ? '' : s.set, grade: s.grade || '' }, from: `Filled in from this slab's sale on ${fmtDate(s.date)}. Check it against the label.` };
+  if (err === 'not-found') return { stay: true, why: `${grader} has no record of cert ${cert}. Check the number on the label.` };
+  const why = { limit: "Today's PSA lookups are used up.", unreachable: 'The lookup could not be reached just now.' }[err] || `${grader} lookups aren't switched on yet.`;
+  return { why: `${why} The cert number is saved with the card, so just enter the details from the label.` };
+}
+// Add any card, by its details or its cert number, to your collection or watchlist. Works with no sales loaded.
 function openManualAdd(pre = {}) {
-  const players = [...new Set([...Object.keys(constSports()), ...(model() ? model().players : [])])].sort();
+  const players = knownPlayers();
   const g0 = pre.grader || 'PSA', own = pre.own !== false;
   const gradesFor = (g) => g === 'Raw' ? [] : g === 'PSA' ? [10, 9, 8, 7, 6, 5, 4, 3, 2, 1] : [10, 9.5, 9, 8.5, 8, 7.5, 7, 6, 5, 4, 3, 2, 1];
-  const gOpts = (g, v) => gradesFor(g).map(x => `<option ${x === v ? 'selected' : ''}>${x}</option>`).join('');
+  const gOpts = (g, v) => { const l = gradesFor(g); if (v && !l.includes(+v)) l.push(+v); return '<option value="">Pick one</option>' + l.sort((a, b) => b - a).map(x => `<option ${x === +v ? 'selected' : ''}>${x}</option>`).join(''); };
   openSheet(`<div class="grab"></div><h2>Add a card</h2>
-    <form id="man-form" style="display:grid;gap:12px;margin-top:10px">
+    <div class="seg" role="group" aria-label="How to add it" style="margin:10px 0 0"><button type="button" data-how="details" aria-pressed="true">Enter details</button><button type="button" data-how="cert" aria-pressed="false">Cert number</button></div>
+    <form id="cert-form" style="display:grid;gap:12px;margin-top:12px" hidden>
+      <div class="form2"><label class="f">Grader<span class="selbox"><select id="ct-gr">${GRADER_LIST.map(g => `<option ${g === g0 ? 'selected' : ''}>${g}</option>`).join('')}</select></span></label><label class="f">Cert number<input id="ct-n" autocomplete="off" inputmode="numeric" placeholder="On the label" required></label></div>
+      <button class="btn block" type="submit" id="ct-go">Find this card</button>
+      <p class="note" id="ct-msg" role="status" style="margin:0">Or <button type="button" class="link" id="ct-scan">scan the label</button> with your camera.</p></form>
+    <form id="man-form" style="display:grid;gap:12px;margin-top:12px">
+      <p class="note" id="man-note" role="status" style="margin:0" hidden></p>
       <div class="seg" role="group" aria-label="Own or watch" style="margin:0"><button type="button" data-own="1" aria-pressed="${own}">I own it</button><button type="button" data-own="0" aria-pressed="${!own}">I'm watching it</button></div>
       <label class="f">Player<input id="man-player" list="man-players" autocomplete="off" autocapitalize="words" placeholder="Luka Doncic" value="${esc(pre.player || '')}" required></label><datalist id="man-players">${players.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
       <div class="form2"><label class="f">Year<input id="man-year" inputmode="numeric" maxlength="4" pattern="(19|20)[0-9]{2}" title="Four digits, such as 2018" placeholder="2018" value="${esc(pre.year || '')}" required></label><label class="f">Set<input id="man-set" autocomplete="off" autocapitalize="words" placeholder="Prizm" value="${esc(pre.set || '')}" required></label>
       <label class="f">Parallel<input id="man-par" autocomplete="off" autocapitalize="words" placeholder="Base" value="${esc(pre.parallel && pre.parallel !== 'Base' ? pre.parallel : '')}"></label><label class="f">Numbered to<input id="man-run" inputmode="numeric" placeholder="Not numbered" value="${esc(pre.run || '')}"></label>
-      <label class="f">Grader<span class="selbox"><select id="man-gr">${['PSA', 'BGS', 'SGC', 'CGC', 'Raw'].map(g => `<option ${g === g0 ? 'selected' : ''}>${g}</option>`).join('')}</select></span></label><label class="f" id="man-gwrap" ${g0 === 'Raw' ? 'hidden' : ''}>Grade<span class="selbox"><select id="man-g">${gOpts(g0, pre.grade)}</select></span></label></div>
+      <label class="f">Grader<span class="selbox"><select id="man-gr">${['PSA', 'BGS', 'SGC', 'CGC', 'Raw'].map(g => `<option ${g === g0 ? 'selected' : ''}>${g}</option>`).join('')}</select></span></label><label class="f" id="man-gwrap" ${g0 === 'Raw' ? 'hidden' : ''}>Grade<span class="selbox"><select id="man-g" ${g0 === 'Raw' ? '' : 'required'}>${gOpts(g0, pre.grade)}</select></span></label></div>
+      <label class="f" id="man-cwrap" ${g0 === 'Raw' ? 'hidden' : ''}>Cert number (optional)<input id="man-cert" inputmode="numeric" autocomplete="off" placeholder="On the label" value="${esc(pre.cert || '')}"></label>
       <div class="form2" id="man-own" ${own ? '' : 'hidden'}><label class="f">What you paid<input id="man-cost" inputmode="decimal" placeholder="$0.00" autocomplete="off"></label><label class="f">Date bought<input id="man-date" type="date" value="${new Date().toLocaleDateString('en-CA')}"></label></div>
       <button class="btn block" type="submit" id="man-go">${own ? 'Add to collection' : 'Add to watchlist'}</button></form>`, () => {
     let mine = own; const v = (id) => $(id).value.trim();
     $$('[data-own]').forEach(b => b.onclick = () => { mine = b.dataset.own === '1'; $$('[data-own]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); $('#man-own').hidden = !mine; $('#man-go').textContent = mine ? 'Add to collection' : 'Add to watchlist'; });
-    $('#man-gr').onchange = (e) => { $('#man-gwrap').hidden = e.target.value === 'Raw'; $('#man-g').innerHTML = gOpts(e.target.value); };
+    const setGrader = (g, v) => { const raw = g === 'Raw'; $('#man-gr').value = g; $('#man-gwrap').hidden = $('#man-cwrap').hidden = raw; $('#man-g').required = !raw; $('#man-g').innerHTML = gOpts(g, v); };
+    $('#man-gr').onchange = (e) => setGrader(e.target.value);
+    const how = (h) => { $$('[data-how]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.how === h))); $('#cert-form').hidden = h !== 'cert'; $('#man-form').hidden = h === 'cert'; };
+    $$('[data-how]').forEach(b => b.onclick = () => { how(b.dataset.how); if (b.dataset.how === 'cert') $('#ct-n').focus(); });
+    $('#ct-scan').onclick = () => { closeSheet(); state.scan = null; state.scanQ = ''; if (route() === 'scan') render(); else location.hash = 'scan'; };
+    const ownedCert = (g, n) => state.collection.some(x => x.cert && String(x.cert).replace(/\D/g, '') === n.replace(/\D/g, '') && String(x.gk).startsWith(g + ' '));
+    const certForm = $('#cert-form'), noteMan = (t) => { $('#man-note').textContent = t; $('#man-note').hidden = !t; };
+    certForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const msg = $('#ct-msg'), q = parseCertInput(v('#ct-n'), $('#ct-gr').value), b = $('#ct-go');
+      if (!q) { msg.textContent = 'Enter just the digits from the label, usually 7 to 10. SGC numbers may have a dash.'; return; }
+      if (ownedCert(q.grader, q.cert)) { msg.textContent = `${q.grader} cert ${q.cert} is already in your collection.`; return; }
+      b.disabled = true; b.textContent = 'Looking it up…';
+      const r = await findCert(q.grader, q.cert);
+      if (!certForm.isConnected) return; // the sheet was closed or replaced meanwhile
+      b.disabled = false; b.textContent = 'Find this card';
+      if (r.stay) { msg.textContent = r.why; how('cert'); return; }
+      const f = r.fields;
+      if (f) { $('#man-player').value = f.player || ''; $('#man-year').value = f.year || ''; $('#man-set').value = f.set || ''; $('#man-par').value = f.parallel && f.parallel !== 'Base' ? f.parallel : ''; $('#man-run').value = f.run || ''; }
+      setGrader(q.grader, f ? f.grade : $('#man-gr').value === q.grader ? $('#man-g').value : ''); $('#man-cert').value = q.cert;
+      noteMan(r.from || r.why); how('details');
+    };
+    if (pre.cert && !pre.player) { $('#ct-n').value = pre.cert; how('cert'); certForm.requestSubmit(); }
     $('#man-form').onsubmit = async (e) => {
       e.preventDefault();
+      const graded = v('#man-gr') !== 'Raw', cq = graded && v('#man-cert') ? parseCertInput(v('#man-cert'), v('#man-gr')) : null;
+      if (graded && v('#man-cert') && !cq) { noteMan('That cert number does not look right. Enter just the digits from the label, or leave it empty.'); $('#man-note').scrollIntoView({ block: 'center' }); return; }
+      if (mine && cq && ownedCert(v('#man-gr'), cq.cert)) { noteMan(`Cert ${cq.cert} is already in your collection.`); $('#man-note').scrollIntoView({ block: 'center' }); return; }
       const run = parseInt(v('#man-run').replace(/[^0-9]/g, ''), 10) || null, set = v('#man-set'), par = v('#man-par');
       // Name the set and parallel the way sales are named, so the card finds its comps when they arrive.
       const p = E.parseTitle(`${v('#man-year')} ${set} ${par}${run ? ' /' + run : ''}`), known = p.set && p.set.toLowerCase() === set.toLowerCase();
@@ -946,7 +1000,7 @@ function openManualAdd(pre = {}) {
       const c = { player: v('#man-player').replace(/\s+/g, ' '), year: +v('#man-year'), set: known ? p.set : set, parallel: typed || named ? p.parallel : par + (run && !par.includes('/') ? ' /' + run : ''), run: run || p.run || null };
       const gk = E.gradeKey(v('#man-gr'), parseFloat($('#man-g').value)), M = model();
       closeSheet();
-      if (mine) { state.collection.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...c, gk, cost: parseFloat(v('#man-cost').replace(/[^0-9.]/g, '')) || 0, date: v('#man-date'), ...(pre.cert ? { cert: pre.cert } : {}) }); await saveCollection(); }
+      if (mine) { state.collection.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...c, gk, cost: parseFloat(v('#man-cost').replace(/[^0-9.]/g, '')) || 0, date: v('#man-date'), ...(cq ? { cert: cq.cert } : {}) }); await saveCollection(); }
       else if (!findWatch(c, gk)) { const p1 = valuePath(M, { ...c, gk }); state.watch.unshift({ ...c, gk, added: new Date().toISOString(), v0: p1 ? p1.r.value : null, above: null, below: null, deal: 15, anySale: false }); await saveWatch(); }
       toast(mine ? 'Added to your collection' : 'Added to your watchlist'); render();
     };
@@ -1387,7 +1441,7 @@ function certPanel(M, q) {
     ${subs ? `<p class="note">Subgrades: ${esc(subs)}</p>` : ''}
     ${matches.length ? `<h3 style="margin-top:16px">Price it</h3>${matches.map(m => `<button class="row" data-pick="${cardData(m, gk)}" data-cert="${esc(key)}"><span><span class="t">${esc(m.player)}</span><span class="s">${esc(cardName(m))} · ${esc(gk)}</span></span><span class="r muted">›</span></button>`).join('')}`
       : `<p class="note">No sales of this card are in the data yet, so there is nothing to price it from.</p>`}
-    <div class="btns">${verify}</div>${slabHtml}</div>`;
+    <div class="btns">${verify}<button class="btn" data-cadd="${esc(JSON.stringify({ grader, cert }))}">Add this card</button></div>${slabHtml}</div>`;
 }
 function bindCertPicks(M, root) {
   $$('[data-pick][data-cert]', root).forEach(b => b.addEventListener('click', () => {

@@ -92,6 +92,13 @@
 
   /** Looked-up certs, keyed "PSA:12345678". */
   const loadCerts = async () => (await quiet('data/certs.json', {})).certs || {};
+  /** One cert, right now, through the owner's private store (which keeps the grader keys). Returns { cert } in the certs.json
+   *  shape, or { error }: 'off' (signed out or not built), 'pending', 'limit', 'not-found', 'unsupported', 'unreachable'. */
+  async function lookupCert(grader, cert) {
+    const P = root.SlabPrivate; if (!P || !P.certLookup || !P.configured()) return { error: 'off' };
+    const late = new Promise(r => setTimeout(() => r({ error: 'unreachable' }), 12000));
+    try { const r = await Promise.race([P.certLookup(grader, cert), late]); return r && (r.cert || r.error) ? r : { error: 'unreachable' }; } catch { return { error: 'unreachable' }; }
+  }
   /** SportsCardsPro guide values: { products } or null. */
   const loadGuide = () => quiet('data/guide-prices.json', null);
   /** Which players make up each sport index. */
@@ -118,5 +125,5 @@
   }
   const privateOn = () => !!(root.SlabPrivate && root.SlabPrivate.configured());
 
-  root.SlabData = { privateSignIn, privateOn, archiveImports, archiveInfo, loadSales, withImports, loadListings, loadCerts, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
+  root.SlabData = { privateSignIn, privateOn, archiveImports, archiveInfo, loadSales, withImports, loadListings, loadCerts, lookupCert, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
 })(typeof window !== 'undefined' ? window : globalThis);
