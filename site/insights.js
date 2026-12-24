@@ -30,7 +30,7 @@
     if (st.error) return gate(st, st);
     if (r.data) return '';
     const d = st.data;
-    if (d && !d.ready) return box('Not enough sales yet', `This needs at least ${d.needSales.toLocaleString('en-US')} usable sales over ${d.needWeeks} weeks. So far there ${d.sales === 1 ? 'is' : 'are'} ${plural(d.sales, 'sale')} over ${plural(d.weeks, 'week')}. It updates every morning.`);
+    if (d && !d.ready) return box('Not enough sales yet', `This needs at least ${d.needSales.toLocaleString('en-US')} usable sales over ${d.needWeeks} weeks. So far there ${d.sales === 1 ? 'is' : 'are'} ${plural(d.sales, 'sale')} over ${plural(d.weeks, 'week')}. It updates every day.`);
     return box('Nothing here yet', 'The first results appear after the next morning update, once your private store has enough sales.');
   }
 
@@ -153,7 +153,7 @@
   }
   function viewScore(H) {
     const st = load(H, 'status'), r = load(H, 'scorecard'), stop = gate(r, st); if (stop) return stop;
-    const d = r.data, s = d.summary, how = `<div class="sec"><div class="sec-h"><h2>How it’s kept honest</h2></div><p class="note">Every morning the store saves the app’s value for ${d.valuing ? plural(d.valuing, 'card and grade').replace(/grades$/, 'grade') : 'each card'}, with its own timestamp, and nothing in the app can change it afterward. A sale is scored only against a value saved on an earlier day. Every scored sale counts, good or bad.${d.unpriced ? ` ${plural(d.unpriced, 'sale')} had no saved value and couldn’t be scored.` : ''}</p></div>`;
+    const d = r.data, s = d.summary, how = `<div class="sec"><div class="sec-h"><h2>How it’s kept honest</h2></div><p class="note">Every day the store saves the app’s value for ${d.valuing ? plural(d.valuing, 'card and grade').replace(/grades$/, 'grade') : 'each card'}, with its own timestamp, and nothing in the app can change it afterward. A sale is scored only against a value saved on an earlier day. Every scored sale counts, good or bad.${d.unpriced ? ` ${plural(d.unpriced, 'sale')} had no saved value and couldn’t be scored.` : ''}</p></div>`;
     if (!s || s.n < MIN_SCORED) return box('Keeping score', `${d.started ? `Values have been saved since ${localDay(d.started)}. ` : ''}${s ? plural(s.n, 'sale') + (s.n === 1 ? ' has' : ' have') : 'No sales have'} come in after a saved value so far. The score shows once there are ${MIN_SCORED}, so a few lucky or unlucky sales don’t set it.`) + how;
     const v = s.versus && s.versus.n >= MIN_SCORED ? s.versus : null, days = d.days.filter(x => x.n >= 5).slice(-30), better = v && v.lastSale - v.ours;
     return `<div class="hero" style="padding-top:12px"><div class="lbl">Typical miss</div><div class="v">${err(s.error)}</div><div class="sub"><span class="muted">Half of ${plural(s.n, 'sale')} landed closer than this to our value</span></div></div>
