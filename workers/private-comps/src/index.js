@@ -76,7 +76,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     const idx = cur % SEARCHES.length, w = SEARCHES[idx];
     // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
     // numbered parallel of the same card is what the grade and serial indexes learn from.
-    const maxPages = idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH;
+    const maxPages = w.pages || (idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH);
     const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from, cursor }); fetches++;
     if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } cursor = null; }
     else {
