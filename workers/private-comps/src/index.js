@@ -8,10 +8,12 @@ import SEARCHES from './searches.json';
 import { parseCert, psaLookup } from '../../../scripts/lib/certs.mjs';
 const E = globalThis.CardEngine;
 const PROVIDER = 'thecardapi';
+// Cloudflare D1 free tier (enforced since 2026-09-01): 100,000 rows written and 5,000,000 read a day, 500 MB a database.
+// A stored sale writes ~5 rows (table + 3 indexes), so at most DAILY_STORE_CAP new sales a day; status counts come from kv.
 // Builder trial (thecardapi.com/pricing, 2026-12-24): 50,000 sales rows a day, 1 year of history.
 // Cloudflare's free plan allows 50 outbound requests per run, so a run makes at most FETCHES_PER_RUN calls and
 // resumes a search's paging on the next run.
-const FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, LOOKBACK_DAYS = 365;
+const FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 18000, LOOKBACK_DAYS = 365;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
 const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', Vary: 'Origin' } : {}; };
@@ -27,15 +29,23 @@ export function toRow(r, pulledAt) {
   const p = E.parseTitle(r.title || '');
   const grader = r.grader || (p.grader === 'Raw' ? 'Raw' : p.grader), grade = r.grade ?? p.grade;
   return { id: r.id, provider: PROVIDER, pulled_at: pulledAt, source: r.source, market: r.market, date: r.date, price: r.price, price_note: r.priceNote || null,
-    sale_type: r.saleType || null, title: r.title, url: r.url || null, player: r.player, year: p.year || null, set_name: p.set || 'Unknown set', parallel: p.parallel || 'Base',
-    run: p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: E.certFromTitle(r.title) || null, lot: p.lot };
+    sale_type: r.saleType || null, title: r.title, url: r.url || null, player: r.player, year: r.year || p.year || null, set_name: p.set || 'Unknown set', parallel: p.parallel || 'Base',
+    run: r.run || p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: r.cert || E.certFromTitle(r.title) || null, lot: p.lot };
 }
 const COLS = ['id', 'provider', 'pulled_at', 'source', 'market', 'date', 'price', 'price_note', 'sale_type', 'title', 'url', 'player', 'year', 'set_name', 'parallel', 'run', 'grader', 'grade', 'gk', 'cert'];
 async function insertRows(env, rows) {
   const stmt = env.DB.prepare(`INSERT OR IGNORE INTO sales (${COLS.join(',')}) VALUES (${COLS.map(() => '?').join(',')})`);
   const batch = rows.filter(r => !r.lot && r.id && r.player).map(r => stmt.bind(...COLS.map(c => r[c] ?? null)));
-  for (let i = 0; i < batch.length; i += 100) await env.DB.batch(batch.slice(i, i + 100));
-  return batch.length;
+  let added = 0, newest = '', oldest = '';
+  for (let i = 0; i < batch.length; i += 100) { const r = await env.DB.batch(batch.slice(i, i + 100)); added += r.reduce((a, x) => a + (x.meta.changes || 0), 0); }
+  for (const r of rows) if (r.date) { if (r.date > newest) newest = r.date; if (!oldest || r.date < oldest) oldest = r.date; }
+  if (added) {
+    await kvSet(env, 'n_sales', +(await kvGet(env, 'n_sales', 0)) + added);
+    const o = await kvGet(env, 'oldest', ''), n = await kvGet(env, 'newest', '');
+    if (oldest && (!o || oldest < o)) await kvSet(env, 'oldest', oldest); if (newest > n) await kvSet(env, 'newest', newest);
+    await kvSet(env, 'updated_at', new Date().toISOString());
+  }
+  return added;
 }
 
 export async function pullSlice(env, { force = false, fetchImpl } = {}) {
@@ -46,6 +56,8 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   const today = new Date().toISOString().slice(0, 10);
   let used = (await kvGet(env, 'rows_day')) === today ? +(await kvGet(env, 'rows_used', 0)) : 0;
   if (used >= DAILY_ROW_CAP) return { skipped: 'daily row cap reached' };
+  let storedToday = (await kvGet(env, 'store_day')) === today ? +(await kvGet(env, 'stored_today', 0)) : 0;
+  if (storedToday >= DAILY_STORE_CAP) return { skipped: 'daily database write cap reached' };
   let cur = +(await kvGet(env, 'cursor', 0)) % SEARCHES.length, stored = 0, done = 0, fetches = 0, errors = [];
   let cursor = (await kvGet(env, 'page_cursor', '')) || null, pages = +(await kvGet(env, 'page_n', 0));
   // After a full pass over every search, wait 6 hours before the next pass (new sales trickle in; rows count against the daily limit).
@@ -57,7 +69,8 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   const pulledAt = new Date().toISOString();
   if (fetchImpl) globalThis.fetch = fetchImpl;
   let stop = false;
-  while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP) {
+  try {
+  while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP) {
     const idx = cur % SEARCHES.length, w = SEARCHES[idx];
     // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
     // numbered parallel of the same card is what the grade and serial indexes learn from.
@@ -68,6 +81,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
       used += r.list.length;
       const rows = TCA.rows(r.list, w).filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).map(x => toRow(x, pulledAt));
       stored += await insertRows(env, rows);
+      if (!rows.length && r.list.length && !errors.includes('rows dropped')) errors.push('rows dropped: check field mapping');
       cursor = r.next || null; pages++;
     }
     if (!cursor || pages >= maxPages) {
@@ -75,14 +89,19 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
       if (cur === 0) { await kvSet(env, 'cycle_done_at', new Date().toISOString()); if (deep) await kvSet(env, 'deep_done_at', new Date().toISOString()); if (!force) break; }
     }
   }
-  await kvSet(env, 'cursor', cur); await kvSet(env, 'page_cursor', cursor || ''); await kvSet(env, 'page_n', pages);
+  } catch (e) { errors.push('store: ' + String(e && e.message || e).slice(0, 120)); stop = true; }
+  // Saved even after a failure, so the next run doesn't refetch (and pay for) the same pages.
+  try {
+    await kvSet(env, 'cursor', cur); await kvSet(env, 'page_cursor', cursor || ''); await kvSet(env, 'page_n', pages);
+    await kvSet(env, 'store_day', today); await kvSet(env, 'stored_today', storedToday + stored);
+  } catch {}
   await kvSet(env, 'rows_day', today); await kvSet(env, 'rows_used', used);
   await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, fetches, stored, nextSearch: cur, of: SEARCHES.length, deep, errors: errors.slice(0, 5) }));
   return { searches: done, fetches, stored, rowsUsedToday: used, nextSearch: cur, deep, errors };
 }
 
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,
-  player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, grader: r.grader, grade: r.grade, cert: r.cert, private: true });
+  player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, private: true });
 
 // Terms §5: derived works made during a subscription may be kept if individual records can't be recovered from them;
 // lists of individual sales must go. Index values are kept only if the owner opts in ({"keepDerived": true}).
@@ -91,13 +110,14 @@ async function purge(env, opts = {}) {
   const a = await env.DB.prepare('DELETE FROM sales WHERE provider = ?').bind(PROVIDER).run();
   const b = keepDerived ? { meta: { changes: 0 } } : await env.DB.prepare('DELETE FROM index_values WHERE provider = ?').bind(PROVIDER).run();
   await kvSet(env, 'pull_enabled', '0'); await kvSet(env, 'last_purge', new Date().toISOString());
+  for (const k of ['n_sales', 'oldest', 'newest']) await kvSet(env, k, k === 'n_sales' ? 0 : '');
   return { deletedSales: a.meta.changes, deletedIndexValues: b.meta.changes, pullEnabled: false };
 }
 // Runs on every cron tick: deletes everything once PURGE_AFTER passes unless a paid plan was marked.
 export async function tick(env) {
   if (env.PURGE_AFTER && Date.now() >= Date.parse(env.PURGE_AFTER) && (await kvGet(env, 'subscribed')) !== '1') {
-    const c = await env.DB.prepare('SELECT COUNT(*) n FROM sales WHERE provider = ?').bind(PROVIDER).first();
-    const iv = (await kvGet(env, 'keep_derived')) === '1' ? { n: 0 } : await env.DB.prepare('SELECT COUNT(*) n FROM index_values WHERE provider = ?').bind(PROVIDER).first();
+    const c = await env.DB.prepare('SELECT 1 n FROM sales WHERE provider = ? LIMIT 1').bind(PROVIDER).first() || { n: 0 };
+    const iv = (await kvGet(env, 'keep_derived')) === '1' ? { n: 0 } : await env.DB.prepare('SELECT 1 n FROM index_values WHERE provider = ? LIMIT 1').bind(PROVIDER).first() || { n: 0 };
     if (c.n || iv.n) return purge(env);
     return { skipped: 'purged' };
   }
@@ -165,8 +185,12 @@ export async function handle(req, env) {
   if (!authed(req, env)) return json({ error: 'sign in required' }, 401, env, req);
   const q = (k) => url.searchParams.get(k);
   if (req.method === 'GET' && path === '/status') {
-    const c = await env.DB.prepare('SELECT COUNT(*) n, MIN(pulled_at) first, MAX(pulled_at) last, MIN(date) oldest, MAX(date) newest FROM sales WHERE provider = ?').bind(PROVIDER).first();
-    const iv = await env.DB.prepare('SELECT COUNT(*) n FROM index_values WHERE provider = ?').bind(PROVIDER).first();
+    // Counts kept in kv (a COUNT(*) would read every row, against D1's daily read limit). ?exact=1 recounts.
+    let c;
+    if (q('exact') === '1') { c = await env.DB.prepare('SELECT COUNT(*) n, MIN(date) oldest, MAX(date) newest FROM sales WHERE provider = ?').bind(PROVIDER).first(); await kvSet(env, 'n_sales', c.n); }
+    else c = { n: +(await kvGet(env, 'n_sales', 0)), oldest: await kvGet(env, 'oldest', null), newest: await kvGet(env, 'newest', null) };
+    c.last = await kvGet(env, 'updated_at', null);
+    const iv = await env.DB.prepare('SELECT COUNT(*) n FROM index_values WHERE provider = ?').bind(PROVIDER).first(); // small table
     return json({ provider: PROVIDER, trialEnd: env.TRIAL_END || null, purgeAfter: env.PURGE_AFTER || null, subscribed: (await kvGet(env, 'subscribed')) === '1', sales: c, indexValues: iv.n, pullEnabled: (await kvGet(env, 'pull_enabled')) === '1', lastPull: JSON.parse(await kvGet(env, 'last_pull', 'null')), searches: SEARCHES.length }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/sales') {
@@ -176,6 +200,13 @@ export async function handle(req, env) {
     for (const [k, col] of [['year', 'year'], ['set', 'set_name'], ['parallel', 'parallel'], ['gk', 'gk']]) if (q(k)) { sql += ` AND ${col} = ?`; args.push(k === 'year' ? +q(k) : q(k)); }
     const r = await env.DB.prepare(sql + ' ORDER BY date DESC LIMIT ?').bind(...args, lim).all();
     return json({ sales: r.results.map(pickRow) }, 200, env, req);
+  }
+  if (req.method === 'GET' && path === '/debug/shape') { // field NAMES and types only, never values: safe for public logs
+    const w = SEARCHES[0], r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10) });
+    if (r.error) return json({ error: r.error, text: String(r.text || '').replace(/[0-9a-f]{20,}/gi, '…').slice(0, 160) }, 200, env, req);
+    const it = r.list[0] || {}, types = Object.fromEntries(Object.entries(it).map(([k, v]) => [k, Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v]));
+    const mapped = TCA.rows(r.list, w);
+    return json({ topKeys: r.keys, items: r.list.length, hasNext: !!r.next, itemFields: types, mappedRows: mapped.length, keptAfterFilter: mapped.filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).length }, 200, env, req);
   }
   const lm = path.match(/^\/cert-lookup\/([A-Za-z]+)\/([0-9-]{5,16})$/);
   if (req.method === 'GET' && lm) return json(await certLookup(env, lm[1].toUpperCase(), lm[2]), 200, env, req);
@@ -187,8 +218,7 @@ export async function handle(req, env) {
   if (req.method === 'GET' && path === '/export') { // owner-only, for the private backtest job
     const after = q('after') || '', since = q('since') || '', lim = Math.min(2000, +q('limit') || 1000);
     const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
-    const last = await env.DB.prepare('SELECT MAX(pulled_at) t FROM sales').first();
-    return json({ sales: r.results.map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, updatedAt: last.t || null }, 200, env, req);
+    return json({ sales: r.results.map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, updatedAt: await kvGet(env, 'updated_at', null) }, 200, env, req);
   }
   if (path.startsWith('/archive')) {
     if (!env.ARCHIVE) return json({ error: 'archive not set up' }, 503, env, req);
@@ -222,6 +252,7 @@ export async function handle(req, env) {
     if ('pullEnabled' in body) await kvSet(env, 'pull_enabled', body.pullEnabled ? '1' : '0');
     if ('subscribed' in body) await kvSet(env, 'subscribed', body.subscribed ? '1' : '0');
     if ('keepDerived' in body) await kvSet(env, 'keep_derived', body.keepDerived ? '1' : '0');
+    if (body.restartPass) for (const k of ['cursor', 'page_cursor', 'page_n', 'deep_done_at', 'cycle_done_at']) await kvSet(env, k, k === 'cursor' || k === 'page_n' ? 0 : '');
     return json({ pullEnabled: (await kvGet(env, 'pull_enabled')) === '1', subscribed: (await kvGet(env, 'subscribed')) === '1', keepDerived: (await kvGet(env, 'keep_derived')) === '1' }, 200, env, req);
   }
   if (req.method === 'POST' && path === '/pull') return json(await pullSlice(env, { force: url.searchParams.get('force') === '1' }), 200, env, req);
