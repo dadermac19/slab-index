@@ -14,3 +14,6 @@ CREATE TABLE IF NOT EXISTS index_values (
   PRIMARY KEY (provider, player, date, method)
 );
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+
+-- Cert lookups answered by the store (PSA Cert API), cached so a repeat costs no call. Not Card API data: purge leaves it.
+CREATE TABLE IF NOT EXISTS certs (key TEXT PRIMARY KEY, data TEXT NOT NULL, not_found INTEGER NOT NULL DEFAULT 0, checked_at TEXT NOT NULL);

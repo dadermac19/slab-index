@@ -5,6 +5,7 @@
 import '../../../site/engine.js';
 import * as TCA from '../../../scripts/sources/thecardapi.mjs';
 import SEARCHES from './searches.json';
+import { parseCert, psaLookup } from '../../../scripts/lib/certs.mjs';
 const E = globalThis.CardEngine;
 const PROVIDER = 'thecardapi';
 // Builder trial (thecardapi.com/pricing, 2026-12-24): 50,000 sales rows a day, 1 year of history.
@@ -136,6 +137,28 @@ export async function archiveRows(env, origin, list) {
 const pickArchive = (r) => ({ id: r.id, source: r.source || (r.origin === 'community' ? 'Shared sales' : 'Your imports'), origin: r.origin, market: r.market, date: r.date, price: r.price, title: r.title, url: r.url,
   player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, archived: true });
 
+// ---------- Cert lookup for "add to collection by cert" (PSA Cert API; key stays a Worker secret)
+const PSA_DAILY = 25; // PSA's free tier
+export async function certLookup(env, grader, cert, { fetchImpl } = {}) {
+  const c = parseCert(`${grader}:${cert}`); if (!c) return { error: 'not-found', message: 'not a valid cert number' };
+  const row = await env.DB.prepare('SELECT data, not_found, checked_at FROM certs WHERE key = ?').bind(c.key).first();
+  // Found certs never change; "not found" is retried after a day (new slabs take a few days to show up).
+  if (row && (!row.not_found || Date.now() - Date.parse(row.checked_at) < 864e5)) return row.not_found ? { error: 'not-found', cached: true } : { cert: JSON.parse(row.data), cached: true };
+  if (c.grader !== 'PSA') return { error: 'unsupported' };
+  if (!env.PSA_API_KEY) return { error: 'pending' };
+  const today = new Date().toISOString().slice(0, 10);
+  const used = (await kvGet(env, 'psa_day')) === today ? +(await kvGet(env, 'psa_used', 0)) : 0;
+  if (used >= PSA_DAILY) return { error: 'limit' };
+  await kvSet(env, 'psa_day', today); await kvSet(env, 'psa_used', used + 1);
+  const r = await psaLookup(c.cert, env.PSA_API_KEY, fetchImpl || fetch);
+  if (r.stop) return { error: /limit/i.test(r.stop) ? 'limit' : 'pending' };
+  if (r.retry) return { error: 'unreachable' };
+  const now = new Date().toISOString(), entry = { ...r, grader: c.grader, cert: c.cert, notFound: !!r.notFound, checkedAt: now };
+  await env.DB.prepare('INSERT INTO certs (key, data, not_found, checked_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, not_found = excluded.not_found, checked_at = excluded.checked_at')
+    .bind(c.key, JSON.stringify(entry), r.notFound ? 1 : 0, now).run();
+  return r.notFound ? { error: 'not-found' } : { cert: entry };
+}
+
 export async function handle(req, env) {
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '') || '/';
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
@@ -154,6 +177,8 @@ export async function handle(req, env) {
     const r = await env.DB.prepare(sql + ' ORDER BY date DESC LIMIT ?').bind(...args, lim).all();
     return json({ sales: r.results.map(pickRow) }, 200, env, req);
   }
+  const lm = path.match(/^\/cert-lookup\/([A-Za-z]+)\/([0-9-]{5,16})$/);
+  if (req.method === 'GET' && lm) return json(await certLookup(env, lm[1].toUpperCase(), lm[2]), 200, env, req);
   const cm = path.match(/^\/cert\/([0-9-]{5,15})$/);
   if (req.method === 'GET' && cm) {
     const r = await env.DB.prepare('SELECT * FROM sales WHERE cert = ? ORDER BY date DESC LIMIT 50').bind(cm[1]).all();
