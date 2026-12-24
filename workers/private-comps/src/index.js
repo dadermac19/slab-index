@@ -111,6 +111,7 @@ async function purge(env, opts = {}) {
   const keepDerived = 'keepDerived' in opts ? opts.keepDerived : (await kvGet(env, 'keep_derived')) === '1';
   const a = await env.DB.prepare('DELETE FROM sales WHERE provider = ?').bind(PROVIDER).run();
   const b = keepDerived ? { meta: { changes: 0 } } : await env.DB.prepare('DELETE FROM index_values WHERE provider = ?').bind(PROVIDER).run();
+  if (!keepDerived) await env.DB.prepare('DELETE FROM derived').run().catch(() => {});
   await purgeInsights(env, keepDerived);
   await kvSet(env, 'pull_enabled', '0'); await kvSet(env, 'last_purge', new Date().toISOString());
   for (const k of ['n_sales', 'oldest', 'newest']) await kvSet(env, k, k === 'n_sales' ? 0 : '');
@@ -213,23 +214,56 @@ export async function certLookup(env, grader, cert, { fetchImpl } = {}) {
 const PUBLIC_MAX_SALES = 20;
 const pub = (body, env, req) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', ...cors(env, req) } });
 const med = (a) => { const v = [...a].sort((x, y) => x - y), n = v.length; return n ? (n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2) : null; };
+const getDerived = async (env, key) => { const r = await env.DB.prepare('SELECT json, updated_at FROM derived WHERE key = ?').bind(key).first().catch(() => null); return r ? { data: JSON.parse(r.json), updatedAt: r.updated_at } : null; };
 async function publicRoute(req, env, path, q) {
   const derived = (await kvGet(env, 'public_derived')) === '1', salesOn = derived && (await kvGet(env, 'public_sales')) === '1';
   if (path === '/public/card') {
     const empty = { sales: [], summary: null, updatedAt: null };
     const player = q('player'); if (!derived || !player) return empty;
-    let sql = 'SELECT date, price, market, title, url, grader, grade, gk, run FROM sales WHERE player = ? AND date >= ?', args = [player, new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10)];
+    let sql = 'SELECT date, price, market, title, url, grader, grade, gk, run FROM sales WHERE player = ? AND date >= ?', args = [player, new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10)];
     for (const [k, col] of [['year', 'year'], ['set', 'set_name'], ['parallel', 'parallel'], ['gk', 'gk']]) if (q(k)) { sql += ` AND ${col} = ?`; args.push(k === 'year' ? +q(k) : q(k)); }
     if (!q('set') || !q('gk')) return empty; // one exact card and grade per request
-    const r = (await env.DB.prepare(sql + " AND (price_note IS NULL OR price_note != 'best-offer-unknown') ORDER BY date DESC LIMIT 200").bind(...args).all()).results;
-    const since30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), p30 = r.filter(x => x.date >= since30).map(x => x.price), p90 = r.map(x => x.price);
+    const r = (await env.DB.prepare(sql + " AND (price_note IS NULL OR price_note != 'best-offer-unknown') ORDER BY date DESC LIMIT 2000").bind(...args).all()).results;
+    const since = (d) => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10), s30 = since(30), s90 = since(90);
+    const p30 = r.filter(x => x.date >= s30).map(x => x.price), p90 = r.filter(x => x.date >= s90).map(x => x.price);
+    // weekly medians (weeks ending Sunday), only weeks with 3+ sales: a derived series, no single sale recoverable
+    const wk = new Map(); for (const x of r) { const d = new Date(x.date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + ((7 - d.getUTCDay()) % 7)); const k = d.toISOString().slice(0, 10); (wk.get(k) || wk.set(k, []).get(k)).push(x.price); }
+    const weekly = [...wk].filter(([, v]) => v.length >= 3).map(([date, v]) => ({ date, median: med(v), n: v.length })).sort((a, b) => a.date < b.date ? -1 : 1);
+    const pc = await getDerived(env, 'cards:' + player), card = pc && pc.data.cards.find(c => String(c.year || '') === String(q('year') || c.year || '') && c.set === q('set') && c.parallel === (q('parallel') || 'Base') && c.gk === q('gk'));
     const summary = { n30: p30.length, median30: p30.length >= 3 ? med(p30) : null, n90: p90.length, median90: p90.length >= 3 ? med(p90) : null, source: 'The Card API' };
-    return { sales: salesOn ? r.slice(0, PUBLIC_MAX_SALES).map(x => ({ date: x.date, price: x.price, market: x.market, title: x.title, url: x.url, grader: x.grader, grade: x.grade, run: x.run, source: 'The Card API' })) : [], summary, updatedAt: await kvGet(env, 'updated_at', null) };
+    return { value: card ? card.value : null, weekly, sales: salesOn ? r.slice(0, PUBLIC_MAX_SALES).map(x => ({ date: x.date, price: x.price, market: x.market, title: x.title, url: x.url, grader: x.grader, grade: x.grade, run: x.run, source: 'The Card API' })) : [], summary, updatedAt: await kvGet(env, 'updated_at', null) };
   }
   if (path === '/public/index') {
-    const player = q('player'); if (!derived || !player) return { values: [], updatedAt: null };
+    const player = q('sport') ? 'sport:' + q('sport') : q('player'); if (!derived || !player) return { values: [], updatedAt: null };
     const r = await env.DB.prepare('SELECT date, value FROM index_values WHERE provider = ? AND player = ? AND method = ? ORDER BY date').bind(PROVIDER, player, q('method') || 'adjusted').all();
     return { values: r.results, updatedAt: await kvGet(env, 'index_updated_at', null) };
+  }
+  if (path === '/public/ratios') {
+    const kind = q('kind'), empty = kind === 'parallel-list' ? { versions: [], sets: [] } : kind === 'parallel' ? { now: null, series: [], updatedAt: null } : { T: 0, t0: null, grade: {}, series: {}, updatedAt: null };
+    if (!derived) return empty;
+    if (kind === 'grade') { const d = await getDerived(env, 'grade'); return d ? { ...d.data, updatedAt: d.updatedAt } : empty; }
+    if (kind === 'parallel-list') { const d = await getDerived(env, 'parallel-list'); return d ? { ...d.data, updatedAt: d.updatedAt } : empty; }
+    if (kind === 'parallel') {
+      const d = await getDerived(env, 'parallel:' + (q('set') || '*')); const p = d && d.data.pairs[(q('a') || '') + '|' + (q('b') || '')];
+      return p ? { now: p.now, series: p.series, updatedAt: d.updatedAt } : empty;
+    }
+    return empty;
+  }
+  if (path === '/public/cards') {
+    const qq = String(q('q') || '').toLowerCase().trim(); if (!derived || qq.length < 2) return { cards: [] };
+    const list = await getDerived(env, 'cards-players'); if (!list) return { cards: [] };
+    const words = qq.split(/\s+/), players = list.data.players.filter(p => words.some(w => w.length > 1 && p.player.toLowerCase().includes(w))).slice(0, 5), out = [];
+    for (const p of players) {
+      const d = await getDerived(env, 'cards:' + p.player); if (!d) continue;
+      const rest = words.filter(w => !p.player.toLowerCase().includes(w)), seen = new Set();
+      for (const c of d.data.cards) {
+        const hay = `${c.year || ''} ${c.set} ${c.parallel} ${c.gk}`.toLowerCase(); if (!rest.every(w => hay.includes(w))) continue;
+        const k = `${c.year}|${c.set}|${c.parallel}`; if (seen.has(k)) continue; seen.add(k);
+        out.push({ player: p.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run, n: c.n }); if (out.length >= 30) break;
+      }
+      if (out.length >= 30) break;
+    }
+    return { cards: out };
   }
   if (path === '/public/indexes') {
     if (!derived) return { players: [], updatedAt: null };
@@ -311,6 +345,12 @@ export async function handle(req, env) {
   if (req.method === 'GET' && path === '/index-values') {
     const r = await env.DB.prepare('SELECT player, date, method, value FROM index_values WHERE provider = ? AND (? IS NULL OR player = ?) ORDER BY player, date').bind(PROVIDER, q('player'), q('player')).all();
     return json({ values: r.results }, 200, env, req);
+  }
+  if (req.method === 'POST' && path === '/derived') {
+    const b = await req.json().catch(() => ({})); if (!b.key || b.data === undefined) return json({ error: 'key and data required' }, 400, env, req);
+    const txt = JSON.stringify(b.data); if (txt.length > 1_900_000) return json({ error: 'too large' }, 413, env, req);
+    await env.DB.prepare('INSERT INTO derived (key, json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at').bind(String(b.key), txt, new Date().toISOString()).run();
+    return json({ saved: b.key }, 200, env, req);
   }
   if (req.method === 'POST' && path === '/index-values') {
     const body = await req.json(), now = new Date().toISOString();
