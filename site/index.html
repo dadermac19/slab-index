@@ -354,8 +354,22 @@ async function saveCollection() {
 }
 // Sales that feed values and indexes: not from an excluded market, and not a Best Offer whose real price is unknown.
 const inModel = (s) => !(state.modelExclude || []).includes(s.market || s.source) && s.priceNote !== 'best-offer-unknown';
-const importedSales = () => state.imports.flatMap(b => (b.rows || []).map(unpackRow));
-const allSales = () => state.allSales || (state.allSales = [...state.feedSales, ...importedSales()]);
+const importRows = (b) => (b.rows || []).map(unpackRow);
+// Feeds plus saved imports, each sale once. Rebuilt whenever either changes.
+let salesFrom = [];
+const allSales = () => {
+  const from = [state.feedSales, state.imports, state.imports.length];
+  if (!state.allSales || from.some((x, i) => x !== salesFrom[i])) { salesFrom = from; state.allSales = SlabData.withImports(state.feedSales, state.imports.map(importRows)); }
+  return state.allSales;
+};
+// ---------- permanent archive (owner only). An import is marked `archived` once its sales are in.
+const toArchive = () => state.imports.filter(b => !b.archived);
+const archiveWords = (r) => [`${r.added.toLocaleString('en-US')} added to your archive`, r.duplicates && `${r.duplicates.toLocaleString('en-US')} already there`, r.refused && `${r.refused.toLocaleString('en-US')} left out (no card title, or several cards in one sale)`].filter(Boolean).join(', ') + '.';
+async function markArchived(list) {
+  for (const b of list) { b.archived = true; if (state.db && !b.id.startsWith('local-')) await state.db.collection('imports').doc(b.id).update({ archived: true }).catch(() => {}); }
+  if (list.some(b => b.id.startsWith('local-'))) localSet('slab-imports', state.imports);
+}
+
 function model() {
   if (!state.model) {
     state.allSales = null; state.cache = new Map();
@@ -1159,6 +1173,7 @@ function viewImport() {
     ${pv.rows.slice(0, 100).map(r => `<div class="row"><span><span class="t">${esc(r.player)} · ${esc([r.year, r.set, r.parallel].filter(Boolean).join(' '))}</span><span class="s">${esc(fmtDate(r.date))} · ${esc(E.gradeKey(r.grader, r.grade))}${r.set === 'Unknown set' ? ' · set not found' : ''}</span></span><span class="r">${money(r.price)}</span></div>`).join('')}
     ${pv.skipped.length ? `<details><summary>Skipped lines</summary>${pv.skipped.slice(0, 50).map(s => `<div class="row"><span><span class="t">${esc(s.reason)}</span><span class="s">${esc(s.text)}</span></span><span class="r muted">#${s.line}</span></div>`).join('')}</details>` : ''}</div>` : ''}
   <div class="sec"><div class="sec-h"><h2>Saved imports</h2></div>${state.imports.length ? state.imports.map(b => `<div class="row"><span><span class="t">${esc(b.label)}</span><span class="s">${esc(b.source || '')} · ${esc(b.createdAt ? fmtDate(b.createdAt) : '')}</span></span><button class="link" data-del="${esc(b.id)}">Remove</button></div>`).join('') : '<p class="note">Nothing imported yet.</p>'}
+  ${state.imports.length && SlabData.privateOn() ? '<p class="note">Removing an import here leaves its sales in your archive.</p>' : ''}
   ${feedsOn().length ? `<p class="note">Plus ${state.feedSales.length.toLocaleString('en-US')} sales from ${esc(feedsOn().map(f => f.name.toLowerCase()).join(' and '))}.</p>` : ''}</div>` };
 }
 function bindImport() {
@@ -1185,15 +1200,17 @@ function bindImport() {
   if (save) save.addEventListener('click', async () => {
     save.disabled = true;
     const rows = state.preview.rows, k = state.previewForm, label = `${k.player || 'Mixed players'} · ${rows.length} sales`;
+    const archived = await SlabData.archiveImports(rows); // null when signed out; a failure never blocks the save here
     try {
       for (let i = 0; i < rows.length; i += 1500) {
         const doc = { label, source: k.source, player: k.player, createdAt: new Date().toISOString(), rows: rows.slice(i, i + 1500).map(packRow) };
+        if (archived && !archived.error) doc.archived = true;
         if (state.db) await state.db.collection('imports').add(doc);
         else { state.imports.push({ id: 'local-' + Date.now() + i, ...doc }); localSet('slab-imports', state.imports); }
       }
       state.preview = null; state.previewForm = null; state.model = null;
       try { sessionStorage.removeItem('slab-draft'); } catch {}
-      state.importMsg = `Saved ${rows.length} sales. Every screen now uses your real sales.`; render();
+      state.importMsg = `Saved ${rows.length} sales. Every screen now uses your real sales.${!archived ? '' : archived.error ? ' They did not reach your archive. You can back them up from Data sources.' : ' ' + archiveWords(archived)}`; render();
     } catch (e) {
       save.disabled = false;
       $('#imp-msg').textContent = e && e.code === 'quota_exceeded' ? 'Storage is full. Remove an old import and try again.' : e && (e.code === 'permission_denied' || e.code === 'not_granted') ? 'You can view this app but not save to it. Ask the owner for edit access.' : 'Could not save. Check your connection and try again.';
@@ -1454,13 +1471,13 @@ function viewSources() {
   const on = (t, good) => `<span class="r" style="font-size:13px;font-weight:600"><span class="${good ? 'up' : 'muted'}">${t}</span></span>`;
   const row = (name, what, st) => `<div class="row"><span><span class="t">${esc(name)}</span><span class="s" style="white-space:normal">${esc(what)}</span></span>${st}</div>`;
   const feeds = (state.feeds || []).filter(f => f.count || f.status === 'error' || (f.id === 'comps' && !feedsOn().length));
-  const imported = realCount() - state.feedSales.length;
+  const imported = state.imports.reduce((a, b) => a + (b.rows || []).length, 0), waiting = toArchive().reduce((a, b) => a + (b.rows || []).length, 0);
   return { title: 'Data sources', body: `<div class="sec" style="padding-top:8px"><div class="sec-h"><h2>Sold prices</h2></div>
       <p class="note" style="margin-top:0">These set every value, comp and index. The same sale from two places is counted once.</p>
       ${feeds.map(f => row(f.name, f.count ? `${f.count.toLocaleString('en-US')} sales${f.updatedAt ? ', updated ' + fmtDate(f.updatedAt) : ''}` : f.status === 'error' ? 'Could not be reached just now' : 'No source is switched on', on(f.count ? 'On' : f.status === 'error' ? 'Error' : 'Off', f.count))).join('')}
       ${row('Your imports', imported ? `${imported.toLocaleString('en-US')} sales, saved on this device` : 'Sold listings you paste in, from 130point or an auction archive', on(imported ? 'On' : 'None', imported))}
       <a class="btn ghost block" href="#import" style="margin-top:12px">Import sales</a></div>
-    <details class="lined"><summary>Private store<span class="n">${SlabData.privateOn() ? 'Signed in' : 'Owner only'}</span></summary>${SlabData.privateOn() ? '<p class="note" style="margin-top:0">Sales from your private store show only on this device.</p><button class="btn ghost block" id="pv-out" style="margin-bottom:14px">Sign out</button>'
+    <details class="lined"${SlabData.privateOn() && (waiting || state.archiveMsg) ? ' open' : ''}><summary>Private store<span class="n">${SlabData.privateOn() ? 'Signed in' : 'Owner only'}</span></summary>${SlabData.privateOn() ? '<p class="note" style="margin-top:0">Sales from your private store show only on this device.</p>' + `<p class="note" id="ar-info">Sales you import are also kept in your permanent archive.</p>${waiting ? `<button class="btn block" id="ar-go" style="margin-bottom:8px">Back up my saved imports (${waiting.toLocaleString('en-US')} sales)</button>` : ''}<p class="note" id="ar-msg" role="status">${esc(state.archiveMsg || '')}</p>` + '<button class="btn ghost block" id="pv-out" style="margin-bottom:14px">Sign out</button>'
       : '<form id="pv-form" style="display:grid;gap:12px;padding-bottom:16px"><label class="f">Store address<input id="pv-url" type="url" required placeholder="https://" autocomplete="off"></label><label class="f">Token<input id="pv-tok" type="password" required autocomplete="current-password"></label><button class="btn block" type="submit">Sign in</button><p class="note" id="pv-msg" role="status" style="margin:0">Kept only in this browser.</p></form>'}</details>
     <div class="sec"><div class="sec-h"><h2>Live listings</h2></div>
       ${row('eBay', asksFresh() ? `${state.asks.length.toLocaleString('en-US')} listings, updated ${new Date(state.asksAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Refreshes about every hour', on(asksFresh() ? 'On' : 'Waiting', asksFresh()))}
@@ -1472,7 +1489,15 @@ function viewSources() {
 
 function bindSources(M, root) {
   const reload = () => { state.loading = !realCount(); loadAllSales(); };
-  const out = $('#pv-out', root); if (out) out.onclick = async () => { await SlabData.privateSignIn(); toast('Signed out'); reload(); };
+  const out = $('#pv-out', root); if (out) out.onclick = async () => { await SlabData.privateSignIn(); state.archiveMsg = ''; toast('Signed out'); reload(); };
+  const info = $('#ar-info', root); if (info) SlabData.archiveInfo().then(a => { if (a) info.textContent = a.n ? `Your permanent archive holds ${a.n.toLocaleString('en-US')} sales, ${fmtDate(a.oldest)} to ${fmtDate(a.newest)}. Sales you import are added to it.` : 'Your permanent archive is empty. Sales you import are added to it.'; });
+  const go = $('#ar-go', root); if (go) go.onclick = async () => {
+    go.disabled = true; go.textContent = 'Backing up…';
+    const list = toArchive(), r = await SlabData.archiveImports(list.flatMap(importRows));
+    if (r && !r.error) await markArchived(list);
+    state.archiveMsg = r && !r.error ? archiveWords(r) : 'The backup did not finish. Your imports are safe here; try again in a minute.';
+    render();
+  };
   const form = $('#pv-form', root); if (form) form.onsubmit = async (e) => {
     e.preventDefault(); const b = $('button', form), msg = $('#pv-msg', form); b.disabled = true; msg.textContent = 'Signing in…';
     const err = await SlabData.privateSignIn($('#pv-url', form).value, $('#pv-tok', form).value);
@@ -2161,7 +2186,7 @@ function openSheet(html, bind) { const s = $('#sheet'); s.innerHTML = html; s.cl
 function closeSheet() { $('#sheet').classList.remove('open'); $('#scrim').classList.remove('open'); }
 $('#scrim').onclick = () => { closeSheet(); closeDrawer(); };
 let toastT; function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
-const realCount = () => state.feedSales.length + state.imports.reduce((a, b) => a + (b.rows || []).length, 0);
+const realCount = () => allSales().length;
 function openMenu() {
   openSheet(`<div class="grab"></div><h2>Data</h2>
     <p class="note">${realCount() ? `Every screen runs on ${realCount().toLocaleString('en-US')} sold prices.` : ''} ${esc(feedLine())}</p>
