@@ -6,6 +6,14 @@
 //   3. the watchlist's set queries, paged deep
 //   4. remaining index-constituent queries
 import { readFile, writeFile } from 'node:fs/promises';
+// The Card API's sales start in January 2026 and are thin before June 2026 (measured 2026-12-24 with count-sales:
+// "Topps Chrome" 4k in Jan, 23k in May, 620k in June, ~300-600k a month since). Newest-first paging only reaches the
+// last few days of a busy query, so searches are split into date windows to spread sales over the months, which
+// lets ratios be followed over time. Pages are 100 sales.
+const MONTHS = ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
+const monthEnd = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10); };
+const MONTHLY = MONTHS.map(m => ({ from: m + '-01', to: monthEnd(m), tag: m }));
+const BIMONTHLY = [['2026-06', '2026-07'], ['2026-08', '2026-09'], ['2026-10', '2026-11'], ['2026-12', '2026-12']].map(([a, b]) => ({ from: a + '-01', to: monthEnd(b), tag: a }));
 const ix = JSON.parse(await readFile('site/indexes.json', 'utf8'));
 const watch = JSON.parse(await readFile('config/watchlist.json', 'utf8')).searches;
 const PRODUCTS = {
@@ -22,15 +30,16 @@ const players = [...EXTRA];
 for (const [sport, list] of Object.entries(ix.sports || {})) for (const c of list) players.push({ player: c.player, sport, products: PRODUCTS[sport] || ['Topps Chrome', 'Prizm'] });
 const last = (p) => p.split(' ').slice(-1)[0];
 const out = [], seen = new Set();
-const add = (s) => { const k = s.query.toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(s); } };
+const add = (s) => { const k = s.query.toLowerCase() + '|' + (s.from || ''); if (!seen.has(k)) { seen.add(k); out.push(s); } };
 // 1. round-robin over products so one pass covers every player in a product before going to the next
 const maxP = Math.max(...players.map(p => p.products.length));
-for (let i = 0; i < maxP; i++) for (const p of players) if (p.products[i]) add({ player: p.player, sport: p.sport, query: `${p.player} ${p.products[i]}`, mustContain: last(p.player), pages: 4, kind: 'product' });
+// newest month first, so the most recent ratios fill in before older ones
+for (const win of [...MONTHLY].reverse()) for (let i = 0; i < maxP; i++) for (const p of players) if (p.products[i]) add({ player: p.player, sport: p.sport, query: `${p.player} ${p.products[i]}`, mustContain: last(p.player), pages: 1, kind: 'product', from: win.from, to: win.to });
 // 2. print runs and autographs
-for (const r of RUNS) for (const p of players) add({ player: p.player, sport: p.sport, query: `${p.player} ${r}`, mustContain: last(p.player), pages: 4, kind: 'run' });
+for (const win of [...BIMONTHLY].reverse()) for (const r of RUNS) for (const p of players) add({ player: p.player, sport: p.sport, query: `${p.player} ${r}`, mustContain: last(p.player), pages: 1, kind: 'run', from: win.from, to: win.to });
 // 3. watchlist set queries, deep
-for (const w of watch) add({ player: w.player, sport: w.sport || '', query: w.query, mustContain: w.mustContain || '', pages: 100, kind: 'deep' });
+for (const win of MONTHLY) for (const w of watch) add({ player: w.player, sport: w.sport || '', query: w.query, mustContain: w.mustContain || '', pages: 10, kind: 'deep', from: win.from, to: win.to });
 // 4. remaining constituent queries
-for (const [sport, list] of Object.entries(ix.sports || {})) for (const c of list) for (const q of c.queries || [c.player]) add({ player: c.player, sport, query: q, mustContain: last(c.player), pages: 25, kind: 'player' });
+for (const [sport, list] of Object.entries(ix.sports || {})) for (const c of list) for (const q of c.queries || [c.player]) add({ player: c.player, sport, query: q, mustContain: last(c.player), pages: 5, kind: 'player' });
 await writeFile('workers/private-comps/src/searches.json', JSON.stringify(out, null, 1));
 console.log(`${out.length} searches: ${['product', 'run', 'deep', 'player'].map(k => out.filter(s => s.kind === k).length + ' ' + k).join(', ')}`);

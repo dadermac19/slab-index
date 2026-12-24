@@ -15,7 +15,7 @@ const PROVIDER = 'thecardapi';
 // Builder trial (thecardapi.com/pricing, 2026-12-24): 50,000 sales rows a day, 1 year of history.
 // Cloudflare's free plan allows 50 outbound requests per run, so a run makes at most FETCHES_PER_RUN calls and
 // resumes a search's paging on the next run.
-const FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 28000, LOOKBACK_DAYS = 365;
+const PAGE_SIZE = 100, FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 28000, LOOKBACK_DAYS = 365;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
 const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', Vary: 'Origin' } : {}; };
@@ -72,14 +72,16 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   const from = new Date(Date.now() - (deep ? LOOKBACK_DAYS : 14) * 864e5).toISOString().slice(0, 10);
   const pulledAt = new Date().toISOString();
   if (fetchImpl) globalThis.fetch = fetchImpl;
-  let stop = false, runOldest = '', runNewest = '';
+  let stop = false, runOldest = '', runNewest = '', skipped = 0;
   try {
   while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP) {
     const idx = cur % SEARCHES.length, w = SEARCHES[idx];
     // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
     // numbered parallel of the same card is what the grade and serial indexes learn from.
     const maxPages = w.pages || (idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH);
-    const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from, cursor }); fetches++;
+    // After the first full pass, closed date windows are done: only windows reaching into the last 14 days are refetched.
+    if (!deep && w.to && w.to < from) { cursor = null; pages = 0; done++; cur = (cur + 1) % SEARCHES.length; if (cur === 0) { await kvSet(env, 'cycle_done_at', new Date().toISOString()); break; } if (++skipped > SEARCHES.length) break; continue; }
+    const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: w.from || from, to: w.to, cursor, limit: PAGE_SIZE }); fetches++;
     if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } cursor = null; }
     else {
       used += r.list.length;
@@ -328,8 +330,8 @@ export async function handle(req, env) {
     const w = SEARCHES[0], r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10) });
     if (r.error) return json({ error: r.error, text: String(r.text || '').replace(/[0-9a-f]{20,}/gi, '…').slice(0, 160) }, 200, env, req);
     const it = r.list[0] || {}, types = Object.fromEntries(Object.entries(it).map(([k, v]) => [k, Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v]));
-    const mapped = TCA.rows(r.list, w);
-    return json({ topKeys: r.keys, pagination: r.pagination, meta: r.meta, items: r.list.length, hasNext: !!r.next, itemFields: types, mappedRows: mapped.length, keptAfterFilter: mapped.filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).length }, 200, env, req);
+    const mapped = TCA.rows(r.list, w), enums = (k) => [...new Set(r.list.map(x => x[k]).filter(v => v != null).map(String))].slice(0, 12);
+    return json({ topKeys: r.keys, pagination: r.pagination, meta: r.meta, saleTypes: enums('sale_type'), listingTypes: enums('listing_type'), platforms: enums('platform'), graders: enums('grading_company'), items: r.list.length, hasNext: !!r.next, itemFields: types, mappedRows: mapped.length, keptAfterFilter: mapped.filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).length }, 200, env, req);
   }
   const lm = path.match(/^\/cert-lookup\/([A-Za-z]+)\/([0-9-]{5,16})$/);
   if (req.method === 'GET' && lm) return json(await certLookup(env, lm[1].toUpperCase(), lm[2]), 200, env, req);
