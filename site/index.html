@@ -345,6 +345,7 @@ async function loadAllSales(refresh = false) {
     if (state.loading) await Promise.race([go, new Promise(ok => setTimeout(ok, 1500))]);
   }
   state.loading = false; render();
+  if (model()) loadBetter([...state.collection, ...state.watch]);
 }
 // New sales arrive on their own: checked every half hour while the app is open, and when someone comes back to it.
 const REFRESH_MS = 30 * 60e3;
@@ -414,9 +415,31 @@ function model() {
   if (!state.model) {
     state.allSales = null; state.cache = new Map();
     const s = allSales().filter(inModel);
-    state.model = { m: s.length ? E.buildModel(s) : null };
+    const m = s.length ? E.buildModel(s) : null;
+    if (m) { const plain = m.value; m.value = (t) => { const v = plain(t), b = v && better.get(valueKey(t, t.gk)); return b ? { ...v, ...b } : v; }; } // every screen and tool prices a card the same way
+    state.model = { m };
   }
   return state.model.m;
+}
+
+// ---------- the nightly valuation (owner only). It replaces the in-app value card by card, but only while its own test on real
+// sales says it is the more accurate of the two. Until then, or when a card isn't in it, the in-app value stands.
+const better = new Map(), betterAsked = new Set(); let betterOn = null;
+const valueKey = (c, gk) => [c.player, `${c.year} ${c.set}`, c.parallel, c.run || '', gk].join('|');
+const groupOf = (x, c, gk) => x.year === c.year && x.set === c.set ? x.parallel === c.parallel ? x.gk === gk ? 'Exact card and grade' : 'Same card, other grades' : 'Same set, other parallels' : 'Other sets of this player';
+async function loadBetter(items) {
+  if (!SlabData.privateOn()) return;
+  if (!betterOn) betterOn = SlabData.insights('accuracy').then(r => !!(r && r.data && r.data.use));
+  if (!await betterOn) return;
+  let got = 0;
+  for (const c of items) {
+    const k = valueKey(c, c.gk); if (!c.gk || betterAsked.has(k)) continue; betterAsked.add(k);
+    const d = ((await SlabData.insights('value', k)) || {}).data; if (!d || !(d.value > 0)) continue;
+    better.set(k, { nightly: true, value: d.value, lo: d.lo, hi: d.hi, seFair: d.seFair, n: d.n, groups: d.groups || [], more: d.more || null, accuracy: d.accuracy || null,
+      rows: (d.rows || []).map(x => ({ s: { date: x.date, price: x.price, year: x.year, set: x.set, parallel: x.parallel, gk: x.gk }, implied: x.implied, share: x.share, adj: x.adj || {}, group: x.group || groupOf(x, c, c.gk) })) });
+    if (state.cache) state.cache.delete(cardKey(c) + '|' + c.gk); got++;
+  }
+  if (got && !refreshBusy()) render();
 }
 
 // ---------- value paths (weekly model value of one card+grade, back through time)
@@ -946,6 +969,7 @@ function viewCard(M) {
   const grades = Object.keys(M.grade).filter(g => real(M, g) || here.includes(g)).sort((a, b) => (here.includes(b) - here.includes(a)) || gradeOrder(a, b));
   if (!state.gk) state.gk = defaultGk(M, c);
   const gk = state.gk, p = valuePath(M, { ...c, gk });
+  loadBetter([{ ...c, gk }]);
   const r = p.r;
   const sold = cardSales(c, gk), good = sold.filter(s => inModel(s) && !s._odd), last = good[0];
   // The graph is this card's own sales. With fewer than two in range it falls back to our weekly value, and says it is an estimate.
@@ -1233,7 +1257,7 @@ function breakdown(M, c, gk, opts = {}) {
 }
 const fxAdj = (v) => { const m = Math.exp(v); return Math.abs(v) < 0.005 ? '–' : '×' + (m >= 10 ? m.toFixed(0) : m.toFixed(2)); };
 // One sale turned into this card: what it sold for, each adjustment, what it points to and how much it counted.
-const ADJ_NAMES = { grade: 'grade', parallel: 'version', set: 'set', time: 'price move since' };
+const ADJ_NAMES = { grade: 'grade', parallel: 'version', set: 'set', time: 'price move since', player: "player's rare cards", card: "this card's own premium", fit: 'evening out' };
 const adjText = (adj) => Object.entries(adj).filter(([, v]) => Math.abs(v) >= 0.005).map(([k, v]) => `<span>${fxAdj(v)} ${esc(ADJ_NAMES[k] || k)}</span>`).join('') || '<span>No adjustment needed</span>';
 const compRow = (x) => `<div class="row"><span><span class="t">${esc(cardName(x.s))} · ${esc(x.s.gk)}</span><span class="s">${esc(fmtDate(x.s.date))} · sold ${money(x.s.price)}${x.s.url ? ` · <a href="${esc(x.s.url)}" target="_blank" rel="noopener">${esc(x.s.source || 'listing')}</a>` : x.s.source ? ' · ' + esc(x.s.source) : ''}</span></span><span class="r">${money(x.implied)}<small>counts ${x.share > 0 && x.share < 0.0005 ? 'under 0.1' : (x.share * 100).toFixed(1)}%</small></span><span class="adj">${adjText(x.adj)}</span></div>`;
 // ---------- HOW WE GOT THE VALUE (layer): the blend, the ratios, every sale used, and how accurate it has been
@@ -1246,15 +1270,15 @@ function viewValue(M) {
   const grM = Math.exp(r.parts.gT), parM = Math.exp(r.parts.vT);
   const group = (x) => {
     const rows = r.rows.filter(y => y.group === x.label), n = open[x.label] === 'all' ? 200 : 8;
-    return `<details class="vg" data-vg="${esc(x.label)}" ${open[x.label] ? 'open' : ''}><summary><span style="flex:1;min-width:0"><span class="t" style="display:block">${esc(x.label)}</span><span class="s">${x.n} sale${x.n === 1 ? '' : 's'}, points to ${money(x.est)}</span></span><span class="n">${(x.share * 100).toFixed(0)}%</span></summary>
-      <span class="hbar" style="display:block;margin:0 0 8px"><i style="width:${(x.share * 100).toFixed(1)}%"></i></span><p class="note" style="margin-top:0">${esc(GROUP_WHY[x.label] || '')}. The sales that count most come first.</p>
+    return `<details class="vg" data-vg="${esc(x.label)}" ${open[x.label] ? 'open' : ''}><summary><span style="flex:1;min-width:0"><span class="t" style="display:block">${esc(x.label)}</span><span class="s">${x.n} sale${x.n === 1 ? '' : 's'}, ${x.est ? 'points to ' + money(x.est) : 'too few to use'}</span></span><span class="n">${(x.share * 100).toFixed(0)}%</span></summary>
+      <span class="hbar" style="display:block;margin:0 0 8px"><i style="width:${(x.share * 100).toFixed(1)}%"></i></span><p class="note" style="margin-top:0">${GROUP_WHY[x.label] ? esc(GROUP_WHY[x.label]) + '. ' : ''}${rows.length ? 'The sales that count most come first.' : 'None of these is among the sales that count most.'}</p>
       ${rows.slice(0, n).map(compRow).join('')}${rows.length > n ? (n === 8 ? `<button class="btn ghost block" data-vg-all="${esc(x.label)}" style="margin:12px 0">Show ${rows.length > 200 ? 'the top 200' : 'all ' + rows.length}</button>` : `<p class="note">The other ${(rows.length - n).toLocaleString('en-US')} count for less.</p>`) : ''}</details>`;
   };
   return { title: 'How we got it', body: `<div class="hero" style="padding-top:8px"><div class="lbl">${esc(c.player)} · ${esc(cardName(c))} · ${esc(gk)}</div><div class="v">${money(r.value)}</div>
       <div class="sub"><span class="muted">8 in 10 sales should land between ${money(r.lo)} and ${money(r.hi)}</span></div></div>
     <div class="sec"><div class="sec-h"><h2>The blend</h2><span class="more">${r.n} sale${r.n === 1 ? '' : 's'}</span></div>
       <p class="note" style="margin-top:0">Every sale below is converted into this exact card and grade, then averaged. Closer matches and newer sales count more. Tap a group to see its sales.</p>
-      ${compStrip(r)}${used.map(group).join('')}</div>
+      ${compStrip(r)}${used.map(group).join('')}${r.more && r.more.n ? `<p class="note">Showing the sales that count most. ${r.more.n.toLocaleString('en-US')} more make up the other ${(r.more.share * 100).toFixed(0)}%.</p>` : ''}</div>
     <div class="sec"><div class="sec-h"><h2>The ratios behind it</h2></div>
       ${gk === 'PSA 9' ? '' : `<button class="row" data-ix-grade="${esc(gk)}"><span><span class="t">${esc(gk)} vs PSA 9</span><span class="s">${g.src === 'assumed' ? 'Assumed until there are enough sales in this grade' : `Measured on ${(g.n || 0).toLocaleString('en-US')} sales. See its index ›`}</span></span><span class="r">${mult(grM)}</span></button>`}
       <div class="row"><span><span class="t">${esc(c.parallel)} vs Base</span><span class="s" style="white-space:normal">${c.parallel === 'Base' ? 'This is the base card' : parInfo && parInfo.src === 'estimated' ? `From ${parInfo.n.toLocaleString('en-US')} sales in ${esc(setKey)}, blended with the print-run curve` : 'From the print-run curve across all sets, because this set has too few sales'}</span></span><span class="r">${mult(parM, parM >= 10 ? 0 : 2)}</span></div></div>
@@ -1262,7 +1286,15 @@ function viewValue(M) {
       ${r.exactCount || r.baseline ? `<div class="kv one">${r.exactCount ? `<div><span>Its ${r.exactCount === 1 ? 'one sale' : r.exactCount + ' sales'} in 13 weeks${r.exactCount === 1 ? '' : ', median'}</span><span>${money(r.exactMedian)}</span></div>` : ''}${r.baseline ? `<div><span>Last sale, moved with the market</span><span>${money(r.baseline.value)}</span></div>` : ''}</div>` : ''}</div>
     <div class="sec" id="acc">${accuracyHtml(c, gk, r)}</div>` };
 }
+// The nightly valuation comes with its own test: sales it had not seen, compared with what it said beforehand.
+function nightlyAccuracy(t) {
+  const head = '<div class="sec-h"><h2>How accurate is this?</h2></div>', link = '<a class="row" href="#insights" data-push><span><span class="t">Our daily track record</span><span class="s">Values saved before each sale, then scored</span></span><span class="r muted">›</span></a>';
+  if (!t || t.medianMiss == null) return `${head}<p class="note" style="margin-top:0">Not measured for cards like this one yet. It needs at least 30 test sales.</p>${link}`;
+  return `${head}<div style="font-size:32px;font-weight:600;letter-spacing:-0.03em;line-height:1.15">${t.medianMiss}%</div><p class="note" style="margin-top:4px">Typical miss. Half of ${t.sales.toLocaleString('en-US')} test sales landed closer than this${t.of ? `. Group: ${esc(t.of)}` : ''}.</p>
+    <div class="kv one"><div><span>Landed inside our range (aim: 80%)</span><span>${t.inRange}%</span></div>${t.cards ? `<div><span>Different cards tested</span><span>${t.cards.toLocaleString('en-US')}</span></div>` : ''}${t.appMiss != null ? `<div><span>Miss from our simpler method</span><span>${t.appMiss}%</span></div>` : ''}</div>${link}`;
+}
 function accuracyHtml(c, gk, r) {
+  if (r.nightly) return nightlyAccuracy(r.accuracy);
   const a = state.accuracy, head = '<div class="sec-h"><h2>How accurate is this?</h2></div>', link = SlabData.privateOn() ? '<a class="row" href="#insights" data-push><span><span class="t">Our daily track record</span><span class="s">Values saved before each sale, then scored</span></span><span class="r muted">›</span></a>' : '';
   if (!a || a.sales !== state.allSales) return head + '<p class="note" role="status" style="margin-top:0">Testing our values against recent real sales…</p>';
   if (a.failed) return head + '<p class="note" style="margin-top:0">The accuracy test could not run just now.</p>';
