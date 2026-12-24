@@ -13,7 +13,7 @@ on:
         description: "deploy + backtest, or control the store"
         type: choice
         default: deploy
-        options: [deploy, status, pull-on, pull-off, pull-now, check-api-fields, restart-pass, purge-all-card-api-data]
+        options: [deploy, status, pull-on, pull-off, pull-now, check-api-fields, count-sales, restart-pass, purge-all-card-api-data]
 permissions:
   contents: read
 concurrency: { group: private-comps, cancel-in-progress: false }
@@ -125,6 +125,16 @@ jobs:
             pull-now) curl -sf -X POST -H "$A" "$U/pull?force=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({searches:j.searches,fetches:j.fetches,stored:j.stored,rowsUsedToday:j.rowsUsedToday,errors:j.errors,skipped:j.skipped}))})' ;;
             restart-pass) curl -sf -X POST -H "$A" -d '{"restartPass":true}' "$U/settings" ;;
             check-api-fields) curl -sf -H "$A" "$U/debug/shape" ;;
+            count-sales)
+              # How many sales the API holds per query and month (totals only), and whether limit=100 is honoured.
+              curl -sf -H "$A" "$U/debug/count?q=Topps%20Chrome&limit=100" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log("limit=100 →",j.items,"per page")})'
+              for q in "Topps Chrome" "Prizm" "Bowman Chrome" "PSA 10" "Luka Doncic" "Fernando Mendoza"; do
+                for m in 2024-01 2024-07 2025-01 2025-04 2025-07 2025-10 2026-01 2026-03 2026-05 2026-06 2026-07 2026-09 2026-11 2026-12; do
+                  to=$(date -u -d "$m-01 +1 month -1 day" +%Y-%m-%d)
+                  curl -sf -H "$A" "$U/debug/count?q=$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$q")&from=$m-01&to=$to" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({q:j.q,month:j.from&&j.from.slice(0,7),total:j.pagination&&j.pagination.total,oldest:j.oldest&&j.oldest.slice(0,10),newest:j.newest&&j.newest.slice(0,10),error:j.error}))})'
+                  sleep 1
+                done
+              done ;;
             purge-all-card-api-data) curl -sf -X POST -H "$A" -d '{"confirm":"DELETE-CARD-API"}' "$U/purge" ;;
           esac
           echo; curl -sf -H "$A" "$U/status" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({salesStored:j.sales.n,oldestSale:j.sales.oldest,newestSale:j.sales.newest,indexValues:j.indexValues,pullEnabled:j.pullEnabled,subscribed:j.subscribed,trialEnd:j.trialEnd,purgeAfter:j.purgeAfter,lastPull:j.lastPull&&{at:j.lastPull.at,stored:j.lastPull.stored,errors:j.lastPull.errors}}))})'
