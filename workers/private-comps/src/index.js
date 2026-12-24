@@ -7,7 +7,10 @@ import * as TCA from '../../../scripts/sources/thecardapi.mjs';
 import SEARCHES from './searches.json';
 const E = globalThis.CardEngine;
 const PROVIDER = 'thecardapi';
-const SEARCHES_PER_RUN = 8, PAGES_PER_SEARCH = 3, TOP_SEARCHES = 10, TOP_PAGES = 10, DAILY_ROW_CAP = 45000, LOOKBACK_DAYS = 90;
+// Builder trial (thecardapi.com/pricing, 2026-12-24): 50,000 sales rows a day, 1 year of history.
+// Cloudflare's free plan allows 50 outbound requests per run, so a run makes at most FETCHES_PER_RUN calls and
+// resumes a search's paging on the next run.
+const FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, LOOKBACK_DAYS = 365;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
 const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', Vary: 'Origin' } : {}; };
@@ -42,33 +45,39 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   const today = new Date().toISOString().slice(0, 10);
   let used = (await kvGet(env, 'rows_day')) === today ? +(await kvGet(env, 'rows_used', 0)) : 0;
   if (used >= DAILY_ROW_CAP) return { skipped: 'daily row cap reached' };
-  const from = new Date(Date.now() - LOOKBACK_DAYS * 864e5).toISOString().slice(0, 10);
-  let cur = +(await kvGet(env, 'cursor', 0)) % SEARCHES.length, stored = 0, done = 0, errors = [];
+  let cur = +(await kvGet(env, 'cursor', 0)) % SEARCHES.length, stored = 0, done = 0, fetches = 0, errors = [];
+  let cursor = (await kvGet(env, 'page_cursor', '')) || null, pages = +(await kvGet(env, 'page_n', 0));
   // After a full pass over every search, wait 6 hours before the next pass (new sales trickle in; rows count against the daily limit).
   const lastCycle = Date.parse(await kvGet(env, 'cycle_done_at', '') || 0);
-  if (!force && cur === 0 && Date.now() - lastCycle < 6 * 3600e3) return { skipped: 'waiting for next pass' };
+  if (!force && cur === 0 && !cursor && Date.now() - lastCycle < 6 * 3600e3) return { skipped: 'waiting for next pass' };
+  // Deep history only on the first pass; later passes only fetch the last 2 weeks.
+  const deep = !(await kvGet(env, 'deep_done_at', ''));
+  const from = new Date(Date.now() - (deep ? LOOKBACK_DAYS : 14) * 864e5).toISOString().slice(0, 10);
   const pulledAt = new Date().toISOString();
   if (fetchImpl) globalThis.fetch = fetchImpl;
-  for (; done < SEARCHES_PER_RUN && used < DAILY_ROW_CAP; done++) {
-    const w = SEARCHES[(cur + done) % SEARCHES.length];
-    // The watchlist (most-traded cards, first in searches.json) gets deeper paging: every grade and numbered parallel
-    // of the same card is what the grade and serial indexes learn from.
-    const idx = (cur + done) % SEARCHES.length, maxPages = idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH;
-    let cursor = null, pages = 0;
-    do {
-      const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from, cursor });
-      if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { done = SEARCHES_PER_RUN; } break; }
+  let stop = false;
+  while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP) {
+    const idx = cur % SEARCHES.length, w = SEARCHES[idx];
+    // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
+    // numbered parallel of the same card is what the grade and serial indexes learn from.
+    const maxPages = idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH;
+    const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from, cursor }); fetches++;
+    if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } cursor = null; }
+    else {
       used += r.list.length;
       const rows = TCA.rows(r.list, w).filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).map(x => toRow(x, pulledAt));
       stored += await insertRows(env, rows);
-      cursor = r.next; pages++;
-    } while (cursor && pages < maxPages && used < DAILY_ROW_CAP);
+      cursor = r.next || null; pages++;
+    }
+    if (!cursor || pages >= maxPages) {
+      cursor = null; pages = 0; done++; cur = (cur + 1) % SEARCHES.length;
+      if (cur === 0) { await kvSet(env, 'cycle_done_at', new Date().toISOString()); if (deep) await kvSet(env, 'deep_done_at', new Date().toISOString()); if (!force) break; }
+    }
   }
-  if (cur + done >= SEARCHES.length) await kvSet(env, 'cycle_done_at', new Date().toISOString());
-  await kvSet(env, 'cursor', (cur + done) % SEARCHES.length);
+  await kvSet(env, 'cursor', cur); await kvSet(env, 'page_cursor', cursor || ''); await kvSet(env, 'page_n', pages);
   await kvSet(env, 'rows_day', today); await kvSet(env, 'rows_used', used);
-  await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, stored, errors: errors.slice(0, 5) }));
-  return { searches: done, stored, rowsUsedToday: used, errors };
+  await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, fetches, stored, nextSearch: cur, of: SEARCHES.length, deep, errors: errors.slice(0, 5) }));
+  return { searches: done, fetches, stored, rowsUsedToday: used, nextSearch: cur, deep, errors };
 }
 
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,

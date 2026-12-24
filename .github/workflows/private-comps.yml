@@ -31,6 +31,15 @@ jobs:
       - id: ready
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "::notice::No Cloudflare secrets yet; skipping deploy."; echo "go=0" >> "$GITHUB_OUTPUT"; else echo "go=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Check the Cloudflare token (prints only yes/no)
+        if: steps.ready.outputs.go == '1'
+        run: |
+          ck() { curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(process.argv[1]+": "+(j.success?"ok":"FAILED "+JSON.stringify((j.errors||[]).map(e=>e.code+" "+e.message))))}catch{console.log(process.argv[1]+": unreadable")}})' "$2"; }
+          ck user/tokens/verify "token valid"
+          ck "accounts/$CLOUDFLARE_ACCOUNT_ID" "account id matches token"
+          ck "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" "Workers access"
+          ck "accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database" "D1 access"
+          ck "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" "workers.dev subdomain"
       - if: steps.ready.outputs.go == '1'
         working-directory: workers/private-comps
         env:
