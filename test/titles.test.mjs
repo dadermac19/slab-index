@@ -1,0 +1,23 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+await import('../site/engine.js');
+const E = globalThis.CardEngine, p = (t) => { const r = E.parseTitle(t); return [r.parallel, r.run ?? null, r.grader, r.grade]; };
+test('season years are not print runs, and do not hide a real one', () => {
+  assert.deepEqual(p('23/24 Prizm Wembanyama Silver PSA 10'), ['Silver', null, 'PSA', 10]);
+  assert.deepEqual(p('2018/19 Prizm Luka Doncic Blue 12/199 PSA 10'), ['Blue /199', 199, 'PSA', 10]);
+  assert.deepEqual(p('2018 Prizm Luka Gold 24/25 PSA 10'), ['Gold /25', 25, 'PSA', 10]);
+  assert.deepEqual(p('2018 Prizm Luka Doncic Gold 7/10 PSA 9'), ['Gold /10', 10, 'PSA', 9]);
+});
+test('a slab grade with an autograph grade is a grade, not a print run', () => {
+  assert.deepEqual(p('2018 National Treasures Luka RPA 45/99 BGS 9/10'), ['Patch /99 Auto', 99, 'BGS', 9]);
+  assert.deepEqual(p('2019 Prizm Luka Auto BGS 9.5/10'), ['Auto', null, 'BGS', 9.5]);
+  assert.deepEqual(p('2019 Prizm Gold 5/10 PSA 10'), ['Gold /10', 10, 'PSA', 10]);
+});
+test('inserts are not base cards', () => {
+  assert.equal(p('2017 Donruss Mahomes Downtown PSA 10')[0], 'Downtown'); assert.equal(p('2018 Prizm Emergent Luka PSA 10')[0], 'Emergent'); assert.equal(p('2018 Prizm Luka Doncic RC #280 PSA 10')[0], 'Base');
+});
+test('an autograph and the same print run without one are compared as two versions', () => {
+  const rows = []; for (let w = 0; w < 20; w++) for (let q = 0; q < 4; q++) for (const [par, m] of [['Gold /25', 1], ['Gold /25 Auto', 4]]) rows.push({ date: new Date(Date.UTC(2026, 0, 5 + 7 * w)).toISOString().slice(0, 10), player: 'P' + q, year: 2020, set: 'Prizm', parallel: par, run: 25, grader: 'PSA', grade: 9, price: 100 * m });
+  const M = E.buildModel(rows); assert.deepEqual(M.versions.map(v => [v.key, v.run]).sort(), [['/25 Auto', 25], ['/25', 25]]);
+  assert.ok(Math.abs(M.versionNow('/25 Auto', '/25').ratio - 4) < 0.1);
+});

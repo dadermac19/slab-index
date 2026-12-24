@@ -260,8 +260,9 @@
     // ---- Parallel index: how much more one version sells for than another (/49 vs /149, Silver vs Base).
     // Numbered cards are grouped by print run, whatever the colour is called. Each sale has its grade multiple and its player's
     // price trend taken out, then the two versions are compared inside the same player and set, so only the parallel differs.
-    const versionOf = (s) => s.run ? '/' + (+s.run) : s.parallel;
-    const versions = [...count(sales, versionOf)].map(([key, n]) => ({ key, n, run: key[0] === '/' ? +key.slice(1) : null }))
+    // Autographs are a different product from the same print run without one, so they are never mixed.
+    const autoRe = /\bauto\b/i, versionOf = (s) => s.run ? '/' + (+s.run) + (autoRe.test(s.parallel) ? ' Auto' : '') : s.parallel;
+    const versions = [...count(sales, versionOf)].map(([key, n]) => ({ key, n, run: key[0] === '/' ? parseInt(key.slice(1), 10) : null }))
       .sort((a, b) => (a.run || (a.key === 'Base' ? 1e9 : 1e8)) - (b.run || (b.key === 'Base' ? 1e9 : 1e8)) || b.n - a.n);
     const resSd = Math.max(0.15, Math.min(0.6, Math.sqrt(mean(sales.map(s => s.resid * s.resid))) || 0.3));
     const compareVersions = (a, b, from, to, setKey) => {
@@ -281,7 +282,7 @@
     const versionNow = (a, b, setKey) => {
       const m = compareVersions(a, b, T - 51, T, setKey);
       if (solid(m)) return { ratio: Math.exp(m.log), se: m.se, n: m.na + m.nb, src: 'sales' };
-      const va = versions.find(v => v.key === a), vb = versions.find(v => v.key === b); if (!va || !vb) return null;
+      const va = versions.find(v => v.key === a), vb = versions.find(v => v.key === b); if (!va || !vb || autoRe.test(a) !== autoRe.test(b)) return null; // the print-run curve says nothing about what an autograph adds
       return { ratio: Math.exp(pooledVal(a, va.run) - pooledVal(b, vb.run)), se: NaN, n: m ? m.na + m.nb : 0, src: 'curve' };
     };
     const versionSeries = (a, b, setKey) => {
@@ -290,7 +291,7 @@
       return out;
     };
 
-    const model = { versions, versionNow, versionSeries, sales, T, t0, weekDate, daily, ratioSeries, ratioNow, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer };
+    const model = { versions, versionOf, versionNow, versionSeries, sales, T, t0, weekDate, daily, ratioSeries, ratioNow, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer };
     model.value = (target) => valueCard(model, target);
     return model;
   }
@@ -367,12 +368,13 @@
     'X-Fractor', 'Xfractor', 'Prism', 'Speckle', 'Lava', 'Atomic', 'Raywave', 'Mini-Diamond', 'Geometric', 'Pulsar', 'Nebula', 'Galactic',
     'Magenta', 'Yellow', 'Fuchsia', 'Rose Gold', 'Padparadscha'];
   const COLORS_LONGEST_FIRST = [...COLORS].sort((a, b) => b.length - a.length);
+  const INSERTS = ['Downtown', 'Uptowns', 'Kaboom', 'Color Blast', 'Stained Glass', 'Case Hit', 'Emergent', 'Instant Impact', 'Fireworks', 'Luck of the Lottery', 'Sensational Swatches', 'Manga', 'Night Moves', 'Thunderbirds', 'Prizmatic', 'Widescreen', 'Groovy', 'Micro Mosaic', 'My House', 'Rookie Signatures', 'Dominance'];
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
   function parseTitle(title) {
     const t = ' ' + title.replace(/\s+/g, ' ') + ' ';
     const out = {};
-    const gm = t.match(/\b(PSA|BGS|SGC|CGC|CSG|HGA|TAG)\s*(?:GEM\s*(?:MINT|MT)|MINT|MT|NM-MT|NM|EX-MT|EX|VG-EX|VG|GOOD|PR)?\s*(10|9\.5|[1-9](?:\.5)?)(?!\d|\/)/i);
+    const gm = t.match(/\b(PSA|BGS|SGC|CGC|CSG|HGA|TAG)\s*(?:GEM\s*(?:MINT|MT)|MINT|MT|NM-MT|NM|EX-MT|EX|VG-EX|VG|GOOD|PR)?\s*(10|9\.5|[1-9](?:\.5)?)(?:(?!\d|\/)|(?=\/(?:10|9(?:\.5)?)(?!\d)))/i); // "BGS 9.5/10" is card grade / autograph grade
     if (gm) { out.grader = gm[1].toUpperCase(); out.grade = parseFloat(gm[2]); } else { out.grader = 'Raw'; out.grade = 0; }
     const ym = t.match(/\b(19[4-9]\d|20[0-3]\d)(?:[-/](\d{2}))?\b/);
     if (ym) out.year = +ym[1];
@@ -382,8 +384,12 @@
     if (pick.length) out.set = pick.sort((a, b) => b.s.length - a.s.length)[0].s;
     if (out.set === 'Topps Sapphire') out.set = 'Topps Chrome Sapphire'; if (out.set === 'Bowman Sapphire') out.set = 'Bowman Chrome Sapphire';
     if (out.set === 'Cosmic Chrome') out.set = 'Topps Cosmic Chrome';
-    if (out.set === 'Topps Chrome Black' && out.year && out.year < 2021) out.set = 'Topps Chrome'; // the Black product started in 2021; earlier "Chrome Black" is a parallel if (out.set === 'Donruss Optic') out.set = 'Optic';
-    const rm = t.match(/(?:^|[\s#(])(?:\d{1,4})?\s?\/\s?(\d{1,4})(?=[\s),.]|$)/);
+    if (out.set === 'Topps Chrome Black' && out.year && out.year < 2021) out.set = 'Topps Chrome'; // the Black product started in 2021; earlier "Chrome Black" is a parallel
+    if (out.set === 'Donruss Optic') out.set = 'Optic';
+    // Season years ("2018/19", "23/24") and a slab's autograph grade ("BGS 9/10") are not print runs.
+    const nums = (gm ? t.replace(gm[0], (m) => m + ' ').replace(new RegExp(reEsc(gm[0]) + ' \\/(?:10|9(?:\\.5)?)(?!\\d)', 'i'), gm[0]) : t)
+      .replace(/\b(?:19|20)\d{2}\s?\/\s?(?:\d{4}|\d{2})\b/g, ' ').replace(/^(\s*)(\d{2})\/(\d{2})(?=\s)/, (m, sp, a, b) => (+a + 1) % 100 === +b ? sp : m);
+    const rm = nums.match(/(?:^|[\s#(])(?:\d{1,4})?\s?\/\s?(\d{1,4})(?=[\s),.]|$)/);
     if (rm && +rm[1] > 0 && +rm[1] < 10000 && !(ym && rm[0].includes(ym[1]))) out.run = +rm[1];
     if (/\b1\s?\/\s?1\b/.test(t) || /superfractor/i.test(t)) out.run = 1;
     const colors = [];
@@ -393,9 +399,12 @@
       const re = new RegExp('\\b' + reEsc(c) + '\\b', 'i');
       if (re.test(rest) && !(c === 'Gold' && /gold\s*standard/i.test(rest))) { colors.push(c); rest = rest.replace(re, ' '); }
     }
-    const auto = /\b(auto|autograph|autographed|signature|signed)\b/i.test(t);
+    const auto = /\b(auto|autos|autograph|autographs|autographed|signature|signatures|signed|rpa)\b/i.test(t);
+    // Inserts and memorabilia cards are different cards, not the base card of the set.
+    const inserts = INSERTS.filter(n => new RegExp('\\b' + reEsc(n) + '\\b', 'i').test(t));
+    if (/\b(patch|rpa|jersey|relic|memorabilia)\b/i.test(t) && !/\bjersey (number|#|no)/i.test(t)) inserts.push('Patch');
     const ordered = colors.sort((a, b) => t.toLowerCase().indexOf(a.toLowerCase()) - t.toLowerCase().indexOf(b.toLowerCase()));
-    let par = ordered.join(' ');
+    let par = inserts.concat(ordered).join(' ');
     if (out.run) par = (par ? par + ' ' : '') + '/' + out.run;
     if (auto) par = (par ? par + ' ' : '') + 'Auto';
     out.parallel = par || 'Base';
