@@ -292,7 +292,7 @@ const state = {
   constituents: null, imports: [], feedSales: [], feeds: [], loading: true, loadFailed: false, model: null,
   tab: 0, card: null, gk: null, showAllComps: false, setSel: null, preview: null, previewForm: null, db: null, dbNote: '',
   collection: [], collRef: null, collNote: '', homeRange: '3M', cardRange: '1Y', salesRange: '1M', cmp: 'PSA 10|PSA 9', cmpRange: '1Y',
-  collSort: 'value', cardCmp: 'none', recent: [], scans: [], scanQ: '', scan: null, certs: {}, certQuery: '', certGrader: 'PSA', modelExclude: ['CardHobby'], guide: null, lsSrc: 'All', lsAll: false, allSales: null,
+  collSort: 'value', cardCmp: 'value', cardView: 'price', cardCert: '', cardCertGk: null, recent: [], scans: [], scanQ: '', scan: null, certs: {}, certQuery: '', certGrader: 'PSA', modelExclude: ['CardHobby'], guide: null, lsSrc: 'All', lsAll: false, allSales: null,
 };
 const localGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const localSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -366,9 +366,22 @@ const allSales = () => {
 // ---------- permanent archive (owner only). An import is marked `archived` once its sales are in.
 const toArchive = () => state.imports.filter(b => !b.archived);
 const archiveWords = (r) => [`${r.added.toLocaleString('en-US')} added to your archive`, r.duplicates && `${r.duplicates.toLocaleString('en-US')} already there`, r.refused && `${r.refused.toLocaleString('en-US')} left out (no card title, or several cards in one sale)`].filter(Boolean).join(', ') + '.';
-async function markArchived(list) {
-  for (const b of list) { b.archived = true; if (state.db && !b.id.startsWith('local-')) await state.db.collection('imports').doc(b.id).update({ archived: true }).catch(() => {}); }
-  if (list.some(b => b.id.startsWith('local-'))) localSet('slab-imports', state.imports);
+// Copies imports to the archive one at a time. `arch` keeps the ids each one added, so removing it can take them back out.
+async function archiveList(list) {
+  const sum = { added: 0, duplicates: 0, refused: 0 };
+  for (const b of list) {
+    const r = await SlabData.archiveImports(importRows(b));
+    if (!r || r.error) { sum.error = (r && r.error) || 'signed out'; break; }
+    for (const k of ['added', 'duplicates', 'refused']) sum[k] += r[k] || 0;
+    b.archived = true; b.arch = [...(b.arch || []), ...(r.newIds || [])];
+    if (state.db && b.id && !b.id.startsWith('local-')) await state.db.collection('imports').doc(b.id).update({ archived: true, arch: b.arch }).catch(() => {});
+  }
+  if (list.some(b => b.id && b.id.startsWith('local-'))) localSet('slab-imports', state.imports);
+  return sum;
+}
+async function removeImport(id) {
+  if (state.db && !id.startsWith('local-')) await state.db.collection('imports').doc(id).delete();
+  else { state.imports = state.imports.filter(x => x.id !== id); localSet('slab-imports', state.imports); state.model = null; render(); }
 }
 
 function model() {
@@ -427,7 +440,7 @@ function smoothPath(P) {
   return d;
 }
 // pts: [{x, y, label}] ; head: {v: el id, s: el id, fmt(y), sub(p, first)}
-function lineChart(id, pts, { fmt, sub, dots = [], cls: c = '', base = true, label = 'chart', ref = null, band = null }) {
+function lineChart(id, pts, { fmt, sub, dots = [], cls: c = '', base = true, label = 'chart', ref = null, band = null, straight = false }) {
   const W = 360, H = c === 'sm' ? 160 : 210, T = 12, B = 12, L = 0, R = 0;
   if (pts.length < 2) return '<div class="empty">Not enough sales to chart yet.</div>';
   const xs = pts.map(p => p.x); const x0 = Math.min(...xs), x1 = Math.max(...xs);
@@ -441,7 +454,8 @@ function lineChart(id, pts, { fmt, sub, dots = [], cls: c = '', base = true, lab
   for (const p of dots) if (p.x >= x0) o += `<circle cx="${sx(p.x).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="2.4" fill="${p.hollow ? 'none' : 'var(--trend)'}" stroke="var(--trend)" stroke-width="1" opacity="${p.hollow ? 0.45 : 0.6}" vector-effect="non-scaling-stroke"><title>${esc(p.tip || '')}</title></circle>`;
   if (band && band.length > 1) o += `<path d="M${band.map(b => sx(b.x).toFixed(1) + ',' + sy(b.hi).toFixed(1)).join('L')}L${band.slice().reverse().map(b => sx(b.x).toFixed(1) + ',' + sy(b.lo).toFixed(1)).join('L')}Z" fill="var(--trend)" opacity="0.12"/>`;
   if (ref) o += `<path d="${smoothPath(ref.map((y, i) => [P[i][0], sy(y)]))}" fill="none" stroke="var(--faint)" stroke-width="1.6" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`;
-  o += `<path d="${smoothPath(P)}" fill="none" stroke="var(--trend)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+  // Real sales are joined with straight lines: a smoothed curve would dip past prices nobody paid.
+  o += `<path d="${straight ? 'M' + P.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('L') : smoothPath(P)}" fill="none" stroke="var(--trend)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
   o += `<line class="sx" x1="0" x2="0" y1="0" y2="${H}" stroke="var(--faint)" stroke-width="1" vector-effect="non-scaling-stroke" visibility="hidden"/>`;
   return o + '</svg>';
 }
@@ -600,7 +614,7 @@ function bindHome(M, root) {
 const ALLOC = ['var(--ink)', 'color-mix(in srgb, var(--ink) 70%, var(--bg))', 'color-mix(in srgb, var(--ink) 48%, var(--bg))', 'color-mix(in srgb, var(--ink) 30%, var(--bg))', 'color-mix(in srgb, var(--ink) 17%, var(--bg))', 'color-mix(in srgb, var(--ink) 9%, var(--bg))'];
 function viewCollection(M) {
   const rows = collectionRows(M);
-  if (!rows.length) return `<div class="empty" style="padding-top:56px"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="1.4" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="1.5"/><path d="M6 8h12"/></svg><h2 style="margin:0">Start your collection</h2><p class="note" style="max-width:300px;margin:0 auto">Add the cards you own with what you paid. Their values update with every new sale, and you'll see your gain or loss at a glance.</p><div class="btns" style="width:100%;max-width:320px">${M ? '<a class="btn" href="#search" data-push>Find a card</a>' : '<button class="btn" data-manual>Add a card</button>'}<button class="btn ghost" data-goto="1">Scan a slab</button></div></div>${state.sold.length ? soldSec() + '<div class="sec"><button class="btn ghost block" id="coll-csv">Export CSV for taxes</button></div>' : ''}`;
+  if (!rows.length) return `<div class="empty" style="padding-top:56px"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="1.4" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="1.5"/><path d="M6 8h12"/></svg><h2 style="margin:0">Start your collection</h2><p class="note" style="max-width:300px;margin:0 auto">Add the cards you own with what you paid. Their values update with every new sale, and you'll see your gain or loss at a glance.</p><div class="btns" style="width:100%;max-width:320px"><button class="btn" data-manual>Add a card</button><button class="btn ghost" data-goto="1">Scan a slab</button></div></div>${state.sold.length ? soldSec() + '<div class="sec"><button class="btn ghost block" id="coll-csv">Export CSV for taxes</button></div>' : ''}`;
   const priced = rows.filter(r => r.p);
   if (!priced.length) {
     const paid = paidTotal(), real1 = state.sold.reduce((a, s) => a + s.realized, 0);
@@ -690,6 +704,13 @@ function viewIndexes(M) {
 }
 function bindIndexes(M, root) {
   $$('[data-ixtab]', root).forEach(b => b.onclick = () => openIndexTab(b.dataset.ixtab));
+  if (!M) {
+    const A = $('#ec-a', root), B = $('#ec-b', root), k = state.ixTab === 'grades' ? 'cmp' : 'pcmp';
+    if (A) {
+      const set = (a, b) => { state[k] = a + '|' + b; paint('grades'); }, [a0, b0] = state[k].split('|');
+      A.onchange = () => set(A.value, A.value === b0 ? a0 : b0); B.onchange = () => set(B.value === a0 ? b0 : a0, B.value); $('#ec-swap', root).onclick = () => set(b0, a0);
+    }
+  }
   if (!M) { bindSetup(root); $$('[data-cmp]', root).forEach(b => b.onclick = () => { state.cmp = b.dataset.cmp; paint('grades'); }); $$('[data-pcmp]', root).forEach(b => b.onclick = () => { state.pcmp = b.dataset.pcmp; paint('grades'); }); return; }
   ({ grades: bindGrades, parallels: bindParallels }[state.ixTab] || bindPIndex)(M, root);
 }
@@ -700,7 +721,9 @@ function viewIndexesEmpty() {
   const chips = (attr, cur, list) => `<div class="chips" style="margin-top:12px">${list.map(([a, b]) => `<button data-${attr}="${esc(a + '|' + b)}" aria-pressed="${cur === a + '|' + b}">${esc(a)} / ${esc(b)}</button>`).join('')}</div>`;
   if (t === 'grades' || t === 'parallels') {
     const g = t === 'grades', [a, b] = (g ? state.cmp : state.pcmp).split('|');
-    return `<div class="hero"><div class="lbl">${esc(a)} vs ${esc(b)} ${infoBtn(g ? 'grade' : 'parallel')}</div><div class="v muted">–</div><div class="sub muted">${g ? `How much more a ${esc(a === 'Raw' ? 'raw copy' : a)} sells for than ${esc(b === 'Raw' ? 'a raw copy' : 'a ' + b)} of the same card` : `How much more ${esc(a)} sells for than ${esc(b)}, same player and set`}</div></div>
+    const list = g ? ['PSA 10', 'PSA 9', 'PSA 8', 'PSA 7', 'BGS 10', 'BGS 9.5', 'BGS 9', 'SGC 10', 'SGC 9.5', 'SGC 9', 'CGC 10', 'CGC 9.5', 'CGC 9', 'Raw'] : [...new Set(PAR_PRESETS.flat())];
+    const pick = (id, sel, label) => `<span class="selbox"><select id="${id}" aria-label="${label}">${[...new Set([sel, ...list])].sort((x, y) => list.indexOf(x) - list.indexOf(y)).map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></span>`;
+    return `<div class="hero"><div class="pair">${pick('ec-a', a, 'Compare')}<button class="ib swap" id="ec-swap" aria-label="Swap the two"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg></button>${pick('ec-b', b, 'With')}${infoBtn(g ? 'grade' : 'parallel')}</div><div class="v muted" style="margin-top:12px">–</div><div class="sub muted">${g ? `How much more a ${esc(a === 'Raw' ? 'raw copy' : a)} sells for than ${esc(b === 'Raw' ? 'a raw copy' : 'a ' + b)} of the same card` : `How much more ${esc(a)} sells for than ${esc(b)}, same player and set`}</div></div>
       <div class="ghostchart">The chart starts with ${g ? '25 sales of each grade' : 'cards that sold in both versions'}</div>
       <div class="sec" style="padding-top:4px">${g ? chips('cmp', state.cmp, CMP_PRESETS) : chips('pcmp', state.pcmp, PAR_PRESETS)}</div>${box}`;
   }
@@ -833,6 +856,32 @@ function viewCardUnpriced(M, c) {
     ${sold ? lastSoldSec(c, gk) : ''}${asksSec(c, gk)}`,
     dock: `<div class="dock trend-up"><div class="info"><b>${esc(gk)}</b>${owned.length ? `You own ${owned.length}` : 'Not in your collection'}</div>${starBtn(c, gk)}<button class="btn" id="add-btn">${owned.length ? 'Add another' : 'Add to collection'}</button></div>` };
 }
+// Every sale of one card in one grade, newest first. `_odd`: far from its usual price, so probably another card, a lot or a typo.
+function cardSales(c, gk) {
+  const list = allSales().filter(s => sameCard(s, c) && E.gradeKey(s.grader, s.grade) === gk).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const ok = list.filter(s => s.priceNote !== 'best-offer-unknown'), lm = median(ok.map(s => Math.log(s.price)));
+  for (const s of list) s._odd = lm != null && ok.length >= 5 && Math.abs(Math.log(s.price) - lm) > Math.log(3);
+  return list;
+}
+// Sale prices as chart points: one per day, or one per week once there are too many days to read. Same-day sales use the median.
+function salePts(M, sales, rangeKey) {
+  const weekOf = (s) => (Date.parse(s.date) - M.t0) / (7 * DAY), from = M.T + 1 - RANGE_W[rangeKey];
+  const inRange = sales.filter(s => weekOf(s) >= from), days = new Set(inRange.map(s => s.date)).size, weekly = days > 90, by = new Map();
+  for (const s of inRange) { const k = weekly ? Math.floor(weekOf(s)) : s.date; if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
+  return [...by.values()].map(g => {
+    const n = g.length, when = weekly ? 'Week of ' + fmtDate(M.weekDate(Math.floor(weekOf(g[0])))) : fmtDate(g[0].date);
+    return { x: weekly ? Math.floor(weekOf(g[0])) + 0.5 : weekOf(g[0]), y: median(g.map(s => s.price)), n, label: n > 1 ? `${when} · median of ${n}` : when };
+  }).sort((a, b) => a.x - b.x);
+}
+// How many sold per week, or per month over longer ranges, with the empty ones kept.
+function countPts(M, sales, rangeKey) {
+  const byWeek = RANGE_W[rangeKey] <= 26, out = new Map(), end = M.t0 + (M.T + 1) * 7 * DAY - DAY;
+  const first = Math.max(end - RANGE_W[rangeKey] * 7 * DAY, sales.length ? Math.min(...sales.map(s => Date.parse(s.date))) : end);
+  const key = (t) => byWeek ? Math.floor((t - M.t0) / (7 * DAY)) : new Date(t).toISOString().slice(0, 7);
+  for (let t = first; t <= end; t += DAY) { const k = key(t); if (!out.has(k)) out.set(k, { x: out.size, y: 0, label: byWeek ? 'Week of ' + fmtDate(M.weekDate(k)) : new Date(k + '-15').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) }); }
+  for (const s of sales) { const t = Date.parse(s.date), k = key(t); if (t >= first && out.has(k)) out.get(k).y++; }
+  return [...out.values()];
+}
 function viewCard(M) {
   const c = state.card; if (!c) return { body: '<div class="empty">Pick a card from search.</div>' };
   if (!valuePath(M, { ...c, gk: state.gk || defaultGk(M, c) })) return viewCardUnpriced(M, c);
@@ -843,13 +892,18 @@ function viewCard(M) {
   if (!state.gk) state.gk = defaultGk(M, c);
   const gk = state.gk, p = valuePath(M, { ...c, gk });
   const r = p.r;
-  const pts = weeklyPts(M, p.ys, state.cardRange), f = pts[0], l = pts[pts.length - 1];
-  const from = pts[0].x;
-  const cmpL = state.cardCmp === 'player' ? M.d.get(c.player) : state.cardCmp === 'market' ? M.market : null;
-  const cmpRef = cmpL ? pts.map(q => f.y * Math.exp(cmpL[q.x] - cmpL[from])) : null;
+  const sold = cardSales(c, gk), good = sold.filter(s => inModel(s) && !s._odd), last = good[0];
+  // The graph is this card's own sales. With fewer than two in range it falls back to our weekly value, and says it is an estimate.
+  const sp = salePts(M, good, state.cardRange), own = sp.length > 1, count = state.cardView === 'count' && good.length > 0;
+  const pts = own ? sp : weeklyPts(M, p.ys, state.cardRange), f = pts[0], l = pts[pts.length - 1];
+  const wk = (x) => Math.max(0, Math.min(M.T, Math.floor(x)));
+  const cmp = state.cardCmp === 'value' && !own ? 'none' : state.cardCmp;
+  const cmpL = cmp === 'player' ? M.d.get(c.player) : cmp === 'market' ? M.market : null;
+  const cmpRef = cmp === 'value' ? pts.map(q => p.ys[wk(q.x)]) : cmpL ? pts.map(q => f.y * Math.exp(cmpL[wk(q.x)] - cmpL[wk(f.x)])) : null;
   const cmpCh = cmpRef ? cmpRef[cmpRef.length - 1] / cmpRef[0] - 1 : NaN;
   const same = M.sales.filter(s => s.player === c.player && s.setKey === setKey && s.parallel === c.parallel);
-  const dots = same.filter(s => s.week >= from && s.gk === gk).map(s => ({ x: s.week, y: s.price, tip: `${fmtDate(s.date)} · ${s.gk} · ${money(s.price)}` }));
+  const dots = own ? pts.map(q => ({ x: q.x, y: q.y, tip: `${q.label} · ${money(q.y)}` })) : [];
+  const bars = count ? countPts(M, good, state.cardRange) : [], nIn = bars.reduce((a, b) => a + b.y, 0);
   const parM = Math.exp(r.parts.vT), grM = Math.exp(r.parts.gT), eqBase = r.value / (parM * grM);
   const comps = state.showAllComps ? r.rows : r.rows.slice(0, 10);
   const fx = (v) => { const m = Math.exp(v); return Math.abs(v) < 0.005 ? '–' : '×' + (m >= 10 ? m.toFixed(0) : m.toFixed(2)); };
@@ -857,28 +911,31 @@ function viewCard(M) {
   const ladder = grades.map(g => ({ g, v: valuePath(M, { ...c, gk: g }), n: same.filter(s => s.gk === g).length })).filter(x => x.v).sort((a, b) => b.v.r.value - a.v.r.value);
   const pars = M.cards.filter(x => x.player === c.player && x.setKey === setKey).map(x => ({ x, v: valuePath(M, { ...x, gk }) })).filter(o => o.v).sort((a, b) => a.v.r.value - b.v.r.value);
   const owned = state.collection.filter(it => cardKey(it) === cardKey(c));
-  const lastSale = same.filter(s => s.gk === gk).sort((a, b) => b.t - a.t)[0];
   const body = `<div class="${trendOf(l.y, f.y)}">
     <div class="sec" style="padding:2px 20px 0"><div class="chips" role="group" aria-label="Grade">${grades.map(g => `<button data-gk="${esc(g)}" aria-pressed="${g === gk}" class="${here.includes(g) ? '' : 'dim'}">${esc(g)}</button>`).join('')}</div></div>
-    <div class="hero" style="padding-top:14px"><div class="lbl">${esc(cardName(c))}</div><div class="v" id="cv-v">${money(r.value)}</div><div class="sub" id="cv-s">${changeLine(l.y, f.y, rangeTxt(M, state.cardRange))}</div>${gk.startsWith('BGS') ? `<a class="link" href="#subgrades" onclick="event.preventDefault();document.getElementById('subgrades').scrollIntoView({behavior:'smooth'})" style="display:inline-block;margin-top:6px">${bgsFromSubs(state.subs[subsKey(c)]) ? 'With your subgrades: ' + money((valueItem(M, { ...c, gk, subs: state.subs[subsKey(c)] }) || {}).value) + ' ›' : 'Add BGS subgrades ›'}</a>` : ''}</div>
-    ${lineChart('cv', pts, { fmt: money, sub: subMoney(), dots, ref: cmpRef, label: gk + ' value over time' })}
+    <div class="hero" style="padding-top:14px"><div class="lbl">${esc(cardName(c))}</div>
+      <div class="lbl" style="font-size:13px;margin-top:2px">${count ? `${esc(gk)} copies sold` : own ? 'Last sold ' + esc(fmtDate(last.date)) : 'Estimated value, not a sale'}</div>
+      <div class="v" id="cv-v">${count ? nIn.toLocaleString('en-US') : money(own ? last.price : r.value)}</div>
+      <div class="sub" id="cv-s">${count ? `<span class="muted">${esc(rangeTxt(M, state.cardRange))}</span>` : changeLine(l.y, f.y, own ? 'since ' + f.label.replace(/ · .*/, '').replace('Week', 'week') : rangeTxt(M, state.cardRange))}</div></div>
+    ${count ? barChart('cv', bars, { fmt: (v) => v + ' sold', sub: (q) => `<span class="muted">${esc(q.label)}</span>`, label: gk + ' copies sold over time' }) : lineChart('cv', pts, { fmt: money, sub: subMoney(), dots, ref: cmpRef, straight: own, label: own ? gk + ' sale prices over time' : gk + ' estimated value over time' })}
     ${ranges('cardRange', ['3M', '6M', '1Y', 'All'])}
-    <div class="cmp"><span>Compare</span><div class="seg" role="group" aria-label="Compare with">${[['none', 'Off'], ['player', 'Player'], ['market', 'Market']].map(([k, t]) => `<button data-cmpv="${k}" aria-pressed="${state.cardCmp === k}">${t}</button>`).join('')}</div></div>
-    ${cmpRef ? `<p class="note" style="padding:0 20px;margin:6px 0 0"><span style="display:inline-block;width:14px;border-top:2px dashed var(--faint);vertical-align:3px;margin-right:6px"></span>${state.cardCmp === 'player' ? esc(c.player) + "'s index" : 'Card market index'} ${pct(cmpCh, 1)}, started at this card's value. This card ${pct(l.y / f.y - 1, 1)}: <span class="${cls(l.y / f.y - 1 - cmpCh)}">${pct(l.y / f.y - 1 - cmpCh, 1)}</span> vs ${state.cardCmp === 'player' ? 'the player' : 'the market'}.</p>` : ''}
-    <div class="sec" style="padding-top:6px"><p class="note" style="margin-bottom:0">The line is the model's value for ${esc(gk)}; dots are actual ${esc(gk)} sales of this card. Drag across the chart to see any week.</p></div>
+    ${good.length ? `<div class="cmp"><span>Show</span><div class="seg" role="group" aria-label="Graph shows">${[['price', 'Price'], ['count', 'Number sold']].map(([k, t]) => `<button data-cview="${k}" aria-pressed="${count === (k === 'count')}">${t}</button>`).join('')}</div></div>` : ''}
+    ${count ? '' : `<div class="cmp"><span>Compare</span><div class="seg" role="group" aria-label="Compare with">${[...(own ? [['value', 'Value']] : []), ['player', 'Player'], ['market', 'Market'], ['none', 'Off']].map(([k, t]) => `<button data-cmpv="${k}" aria-pressed="${cmp === k}">${t}</button>`).join('')}</div></div>`}
+    ${cmpRef && !count ? `<p class="note" style="padding:0 20px;margin:6px 0 0"><span style="display:inline-block;width:14px;border-top:2px dashed var(--faint);vertical-align:3px;margin-right:6px"></span>${cmp === 'value' ? 'Our value for this card, week by week.' : `${cmp === 'player' ? esc(c.player) + "'s index" : 'Card market index'} ${pct(cmpCh, 1)}. This card ${pct(l.y / f.y - 1, 1)}: <span class="${cls(l.y / f.y - 1 - cmpCh)}">${pct(l.y / f.y - 1 - cmpCh, 1)}</span> vs ${cmp === 'player' ? 'the player' : 'the market'}.`}</p>` : ''}
+    ${own ? '' : `<div class="setup"><b>${!good.length ? `No ${esc(gk)} sales of this card yet` : good.length === 1 ? `Only one ${esc(gk)} sale of this card so far` : `Fewer than two ${esc(gk)} sales in this period`}</b><p class="note">${good.length > 1 ? 'Pick a longer period to see its sales graph. Until then the' : 'The'} line is our estimate, worked out from ${esc(c.player)}'s other cards.</p></div>`}
+    ${good.length ? priceNow(good) : ''}
+    ${ourValue(M, c, gk, r, good)}
     ${owned.length ? `<div class="sec"><div class="sec-h"><h2>Your position</h2></div>${owned.map(it => positionRow(M, it)).join('')}</div>` : ''}
+    ${lastSoldSec(c, gk, { cert: certNo(), numbers: false, first: 10 })}
     <div class="sec"><div class="sec-h"><h2>Stats</h2></div><div class="kv">
-      <div><span>Last sale</span><span>${lastSale ? money(lastSale.price) : '–'}</span></div><div><span>Sales, 13 wk</span><span>${r.exactCount}</span></div>
-      <div><span>Range low</span><span>${money(r.lo)}</span></div><div><span>Range high</span><span>${money(r.hi)}</span></div>
-      <div>${gk === 'PSA 9' ? `<span>Sold, all time</span><span>${same.filter(s => s.gk === gk).length}</span>` : `<span>vs PSA 9</span><span>${mult(grM)}</span>`}</div><div><span>vs Base</span><span>${mult(parM, parM >= 10 ? 0 : 2)}</span></div></div>
-      <p class="note">8 in 10 sales should land between the low and the high.</p>
+      <div><span>Sales, 13 wk</span><span>${r.exactCount}</span></div><div><span>Sold, all time</span><span>${sold.length}</span></div>
+      <div><span>vs PSA 9</span><span>${gk === 'PSA 9' ? '–' : mult(grM)}</span></div><div><span>vs Base</span><span>${mult(parM, parM >= 10 ? 0 : 2)}</span></div></div>
       ${gk === 'Raw' ? `<a class="row" href="#grading" id="to-grading"><span><span class="t">Should you grade it?</span><span class="s">Expected value after fees, PSA, BGS, SGC or CGC</span></span><span class="r muted">›</span></a>` : ''}</div>
     ${riskSec(M, c, gk)}
-    ${lastSoldSec(c, gk)}
     ${asksSec(c, gk)}
     ${subgradeSec(M, c, gk)}
-    ${breakdown(M, c, gk)}
-    <div class="sec"><div class="sec-h"><h2>How the value uses comps</h2><span class="more">${r.n} used</span></div>
+    <div id="how-value"></div>${breakdown(M, c, gk)}
+    <div class="sec"><div class="sec-h"><h2>Sales behind our value</h2><span class="more">${r.n} used</span></div>
       ${comps.map(compRow).join('')}
       ${r.rows.length > 10 ? `<button class="btn ghost block" id="more-comps" style="margin-top:12px">${state.showAllComps ? 'Show fewer' : `Show all ${r.rows.length}`}</button>` : ''}</div>
     <div class="sec"><div class="sec-h"><h2>Every grade</h2></div>${ladder.map(o => `<button class="row" data-gk="${esc(o.g)}"><span><span class="t">${esc(o.g)}${o.g === gk ? ' <span class="muted" style="font-weight:500">· viewing</span>' : ''}</span><span class="s">${o.n} sold · ${mult(Math.exp(M.gradeNow(o.g)))} PSA 9</span></span><span class="r">${money(o.v.r.value)}</span></button>`).join('')}</div>
@@ -886,6 +943,27 @@ function viewCard(M) {
   </div>`;
   const dock = `<div class="dock ${trendOf(l.y, f.y)}"><div class="info"><b>${esc(gk)}</b>${owned.length ? `You own ${owned.length}` : `${money(r.lo)} – ${money(r.hi)}`}</div>${starBtn(c, gk)}<button class="btn trend" id="add-btn">${owned.length ? 'Add another' : 'Add to collection'}</button></div>`;
   return { title: c.player, body, dock };
+}
+// The cert this card page was opened with ('' when it was opened another way, or another grade is being viewed).
+const certNo = () => state.cardCert && state.gk === state.cardCertGk ? state.cardCert.split(':')[1] : '';
+// What the card sells for now, from its own sales.
+function priceNow(good) {
+  const cut = (d) => { const t = new Date(Date.now() - d * DAY).toISOString().slice(0, 10); return good.filter(s => String(s.date) >= t).map(s => s.price); };
+  const d = [30, 90, 365].find(n => cut(n).length > 1), px = d ? cut(d) : good.map(s => s.price), when = d === 365 ? '1 year' : d ? d + ' days' : 'all time';
+  return `<div class="sec" id="price-now"><div class="sec-h"><h2>Price now</h2><span class="more">${px.length} sale${px.length === 1 ? '' : 's'}, ${when}</span></div><div class="kv">
+    <div><span>Last sale</span><span>${money(good[0].price)}</span></div>${px.length > 1 ? `<div><span>Median</span><span>${money(median(px))}</span></div>
+    <div><span>Low</span><span>${money(Math.min(...px))}</span></div><div><span>High</span><span>${money(Math.max(...px))}</span></div>` : `<div><span>Date</span><span>${esc(fmtDate(good[0].date))}</span></div>`}</div></div>`;
+}
+// Our calculated value, its range, and what it rests on.
+function ourValue(M, c, gk, r, good) {
+  const [cl, ccls] = confidence(r), gap = good.length ? r.value / good[0].price - 1 : null;
+  const from = r.groups.filter(g => g.n).slice(0, 3).map(g => `${g.label.charAt(0).toLowerCase() + g.label.slice(1)} (${g.n})`).join('; ');
+  const subs = gk.startsWith('BGS') ? bgsFromSubs(state.subs[subsKey(c)]) : null;
+  return `<div class="sec" id="our-value"><div class="sec-h"><h2>${good.length < 2 ? 'Our estimate' : 'Our value'}</h2><span class="more ${ccls}">${cl} confidence</span></div>
+    <div style="font-size:32px;font-weight:600;letter-spacing:-0.03em;line-height:1.15">${money(r.value)}</div>
+    <p class="note" style="margin-top:4px">8 in 10 sales should land between ${money(r.lo)} and ${money(r.hi)}.${gap != null && Math.abs(gap) >= 0.01 ? ` That is ${pct(Math.abs(gap), 0).replace('+', '')} ${gap > 0 ? 'above' : 'below'} the last sale (${fmtDate(good[0].date)}).` : ''}</p>
+    <p class="note">Worked out from ${r.n} sale${r.n === 1 ? '' : 's'}: ${esc(from)}.${r.n < 5 ? ' That is very little to go on, so treat it as a rough guess.' : ''}</p>
+    <div style="display:flex;gap:18px;margin-top:6px"><button class="link" data-jump="how-value">How we got it ›</button>${gk.startsWith('BGS') ? `<button class="link" data-jump="subgrades">${subs ? 'With your subgrades: ' + money((valueItem(M, { ...c, gk, subs: state.subs[subsKey(c)] }) || {}).value) : 'Add BGS subgrades'} ›</button>` : ''}</div></div>`;
 }
 function bindCard(M, root) {
   $$('[data-gk]', root).forEach(b => b.addEventListener('click', () => { state.gk = b.dataset.gk; renderLayer(); }));
@@ -898,6 +976,8 @@ function bindCard(M, root) {
   bindSetup(root);
   const add = $('#add-btn'); if (add) add.onclick = () => openAddSheet(M, state.card, state.gk);
   const wb = $('#watch-btn'); if (wb) wb.onclick = () => openWatchSheet(M, state.card, state.gk);
+  $$('[data-cview]', root).forEach(b => b.onclick = () => { state.cardView = b.dataset.cview; renderLayer(); });
+  $$('[data-jump]', root).forEach(b => b.onclick = () => { const t = document.getElementById(b.dataset.jump); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $$('[data-cmpv]', root).forEach(b => b.onclick = () => { state.cardCmp = b.dataset.cmpv; renderLayer(); });
   $$('[data-sell]', root).forEach(b => b.onclick = () => { const it = state.collection.find(x => x.id === b.dataset.sell); if (it) openSellSheet(M, it); });
   const tg = $('#to-grading', root); if (tg) tg.onclick = () => { state.gr.item = { ...state.card }; saveGr(); pushedLayer = true; };
@@ -906,14 +986,17 @@ function bindCard(M, root) {
 }
 function openAddSheet(M, c, gk) {
   const v = valuePath(M, { ...c, gk });
-  openSheet(`<div class="grab"></div><h2>Add to collection</h2><p class="note" style="margin-top:0">${esc(c.player)} · ${esc(cardName(c))} · ${esc(gk)}${v ? ' · worth about ' + money(v.r.value) : ''}</p>
+  const cert = route() === 'card' ? certNo() : '';
+  if (cert && state.collection.some(x => x.cert === cert && x.gk === gk)) { toast('That slab is already in your collection'); return; }
+  openSheet(`<div class="grab"></div><h2>Add to collection</h2><p class="note" style="margin-top:0">${esc(c.player)} · ${esc(cardName(c))} · ${esc(gk)}${v ? ' · worth about ' + money(v.r.value) : ''}${cert ? ` · cert ${esc(cert)}` : ''}</p>
     <form id="add-form" style="display:grid;gap:12px;margin-top:12px"><div class="form2"><label class="f">What you paid<input id="add-cost" inputmode="decimal" placeholder="$0.00" autocomplete="off"></label><label class="f">Date bought<input id="add-date" type="date" value="${new Date().toISOString().slice(0, 10)}"></label></div>
-    <label class="f">How many<input id="add-qty" inputmode="numeric" value="1"></label>
-    <button class="btn block" type="submit">Add ${esc(gk)}</button></form>`, () => {
+    <label class="f" ${cert ? 'hidden' : ''}>How many<input id="add-qty" inputmode="numeric" value="1"></label>
+    <button class="btn block" type="submit">Add ${esc(gk)}</button>${cert ? '<button class="link" type="button" id="add-fix">Not the right card? Edit the details</button>' : ''}</form>`, () => {
+    const fix = $('#add-fix'); if (fix) fix.onclick = () => openManualAdd({ ...c, grader: gk.split(' ')[0], grade: +gk.split(' ')[1], cert });
     $('#add-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const cost = parseFloat($('#add-cost').value.replace(/[^0-9.]/g, '')) || 0, qty = Math.min(50, Math.max(1, parseInt($('#add-qty').value, 10) || 1));
-      for (let i = 0; i < qty; i++) state.collection.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null, gk, cost, date: $('#add-date').value });
+      for (let i = 0; i < qty; i++) state.collection.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null, gk, cost, date: $('#add-date').value, ...(cert ? { cert } : {}) });
       closeSheet(); await saveCollection(); toast(qty > 1 ? `Added ${qty} cards` : 'Added to your collection'); render();
     });
     setTimeout(() => $('#add-cost') && $('#add-cost').focus(), 280);
@@ -936,10 +1019,16 @@ async function findCert(grader, cert) {
   if (!rec || rec.notFound) { const r = await SlabData.lookupCert(grader, cert); if (r.cert && !r.cert.notFound) { rec = r.cert; state.certs = { ...state.certs, [key]: rec }; } else { rec = null; if (r.error && r.error !== 'off') err = r.error; else if (r.cert) err = 'not-found'; } }
   if (rec) return { fields: certFields(rec), from: `From ${rec.via || grader}: ${certTitle(rec)}. Check it, then add what you paid.` };
   const s = slabSales(grader, cert)[0];
-  if (s) return { fields: { ...s, set: s.set === 'Unknown set' ? '' : s.set, grade: s.grade || '' }, from: `Filled in from this slab's sale on ${fmtDate(s.date)}. Check it against the label.` };
+  if (s) return { sale: true, fields: { ...s, set: s.set === 'Unknown set' ? '' : s.set, grade: s.grade || '' }, from: `Filled in from this slab's sale on ${fmtDate(s.date)}. Check it against the label.` };
   if (err === 'not-found') return { stay: true, why: `${grader} has no record of cert ${cert}. Check the number on the label.` };
   const why = { limit: "Today's PSA lookups are used up.", unreachable: 'The lookup could not be reached just now.', 'wrong token': 'Your private store no longer accepts this sign-in, so PSA could not be asked.', off: grader === 'PSA' ? "PSA lookups run through your private store, which isn't signed in on this device." : '' }[err] || `${grader} lookups aren't switched on yet.`;
   return { why: `${why} The cert number is saved with the card, so just enter the details from the label.` };
+}
+// Opens the card a cert belongs to: its sales graph, price now and our value. False when the cert didn't give a full card.
+function openCertCard(q, f) {
+  if (!f || !f.player || !f.year || !f.set || !(+f.grade > 0)) return false;
+  openCard({ player: f.player, year: +f.year, set: f.set, parallel: f.parallel || 'Base', run: f.run || null }, E.gradeKey(q.grader, +f.grade), `${q.grader}:${q.cert}`);
+  return true;
 }
 // Add any card, by its details or its cert number, to your collection or watchlist. Works with no sales loaded.
 function openManualAdd(pre = {}) {
@@ -951,7 +1040,7 @@ function openManualAdd(pre = {}) {
     <div class="seg" role="group" aria-label="How to add it" style="margin:10px 0 0"><button type="button" data-how="details" aria-pressed="true">Enter details</button><button type="button" data-how="cert" aria-pressed="false">Cert number</button></div>
     <form id="cert-form" style="display:grid;gap:12px;margin-top:12px" hidden>
       <div class="form2"><label class="f">Grader<span class="selbox"><select id="ct-gr">${GRADER_LIST.map(g => `<option ${g === g0 ? 'selected' : ''}>${g}</option>`).join('')}</select></span></label><label class="f">Cert number<input id="ct-n" autocomplete="off" inputmode="numeric" placeholder="On the label" required></label></div>
-      <button class="btn block" type="submit" id="ct-go">Find this card</button>
+      <button class="btn block" type="submit" id="ct-go">See its sales and value</button>
       <p class="note" id="ct-msg" role="status" style="margin:0">Or <button type="button" class="link" id="ct-scan">scan the label</button> with your camera.</p></form>
     <form id="man-form" style="display:grid;gap:12px;margin-top:12px">
       <p class="note" id="man-note" role="status" style="margin:0" hidden></p>
@@ -980,13 +1069,15 @@ function openManualAdd(pre = {}) {
       b.disabled = true; b.textContent = 'Looking it up…';
       const r = await findCert(q.grader, q.cert);
       if (!certForm.isConnected) return; // the sheet was closed or replaced meanwhile
-      b.disabled = false; b.textContent = 'Find this card';
+      b.disabled = false; b.textContent = 'See its sales and value';
       if (r.stay) { msg.textContent = r.why; how('cert'); return; }
       const f = r.fields;
+      if (mine && openCertCard(q, f)) { closeSheet(); return; }
       if (f) { $('#man-player').value = f.player || ''; $('#man-year').value = f.year || ''; $('#man-set').value = f.set || ''; $('#man-par').value = f.parallel && f.parallel !== 'Base' ? f.parallel : ''; $('#man-run').value = f.run || ''; }
       setGrader(q.grader, f ? f.grade : $('#man-gr').value === q.grader ? $('#man-g').value : ''); $('#man-cert').value = q.cert;
       noteMan(r.from || r.why); how('details');
     };
+    if (pre.note) noteMan(pre.note);
     if (pre.cert && !pre.player) { $('#ct-n').value = pre.cert; how('cert'); certForm.requestSubmit(); }
     $('#man-form').onsubmit = async (e) => {
       e.preventDefault();
@@ -1000,7 +1091,7 @@ function openManualAdd(pre = {}) {
       const c = { player: v('#man-player').replace(/\s+/g, ' '), year: +v('#man-year'), set: known ? p.set : set, parallel: typed || named ? p.parallel : par + (run && !par.includes('/') ? ' /' + run : ''), run: run || p.run || null };
       const gk = E.gradeKey(v('#man-gr'), parseFloat($('#man-g').value)), M = model();
       closeSheet();
-      if (mine) { state.collection.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...c, gk, cost: parseFloat(v('#man-cost').replace(/[^0-9.]/g, '')) || 0, date: v('#man-date'), ...(cq ? { cert: cq.cert } : {}) }); await saveCollection(); }
+      if (mine) { state.collection.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...c, gk, cost: parseFloat(v('#man-cost').replace(/[^0-9.]/g, '')) || 0, date: v('#man-date'), ...(cq ? { cert: cq.cert } : {}) }); await saveCollection(); if (cq) openCard(c, gk, `${v('#man-gr')}:${cq.cert}`); }
       else if (!findWatch(c, gk)) { const p1 = valuePath(M, { ...c, gk }); state.watch.unshift({ ...c, gk, added: new Date().toISOString(), v0: p1 ? p1.r.value : null, above: null, below: null, deal: 15, anySale: false }); await saveWatch(); }
       toast(mine ? 'Added to your collection' : 'Added to your watchlist'); render();
     };
@@ -1012,7 +1103,7 @@ const manualRow = '<button class="row" data-manual><span><span class="t">Can\'t 
 function viewSearch(M) {
   if (!M) return { title: 'Search', body: `${liveBox() || setupBox('Search covers every card with a sale.')}<div class="sec">${manualRow}</div>` };
   const recent = state.recent.filter(c => M.byPlayer.has(c.player));
-  return { bar: `<button class="ib" data-back aria-label="Back">${ICON_BACK}</button><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="q" type="search" placeholder="Player, set or parallel" autocomplete="off" aria-label="Search cards" value="${esc(state.q || '')}"></label>`,
+  return { bar: `<button class="ib" data-back aria-label="Back">${ICON_BACK}</button><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="q" type="search" placeholder="Player, set or cert number" autocomplete="off" aria-label="Search cards" value="${esc(state.q || '')}"></label>`,
     body: `<div class="sec" style="padding-top:8px"><div id="res"></div>${manualRow}</div>${recent.length ? `<div class="sec" id="recent"><div class="sec-h"><h2>Recently viewed</h2><button class="more" id="clear-recent">Clear</button></div>${recent.map(c => cardRow(c, c.gk, '<span class="r muted">›</span>')).join('')}</div>` : ''}` };
 }
 function bindSearch(M, root) {
@@ -1021,6 +1112,11 @@ function bindSearch(M, root) {
   const q = $('#q'), res = $('#res');
   const show = () => {
     state.q = q.value;
+    const cq = parseCertInput(q.value, 'PSA');
+    if (cq && cq.cert.length >= 7) {
+      res.innerHTML = `<div class="sec-h"><h2>Cert number</h2></div>${(cq.typed ? [cq.grader] : GRADER_LIST).map(g => `<button class="row" data-cadd="${esc(JSON.stringify({ grader: g, cert: cq.cert }))}"><span><span class="t">${g} ${esc(cq.cert)}</span><span class="s">See its sales and value</span></span><span class="r muted">›</span></button>`).join('')}`;
+      $$('[data-cadd]', res).forEach(b => b.onclick = () => openManualAdd(JSON.parse(b.dataset.cadd))); return;
+    }
     const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = (terms.length ? M.cards.filter(c => { const s = `${c.player} ${c.year} ${c.set} ${c.parallel} ${c.run ? '/' + c.run : ''}`.toLowerCase(); return terms.every(t => s.includes(t)); }) : [...M.cards].sort((a, b) => b.n - a.n)).slice(0, 30);
     res.innerHTML = `<div class="sec-h"><h2>${terms.length ? hits.length + (hits.length === 30 ? '+' : '') + ' cards' : 'Most traded'}</h2></div>` + (hits.length ? hits.map(c => cardRow(c, null, `<span class="r">${money(c.last.price)}<small>${c.n} sales</small></span>`)).join('') : '<div class="empty">No cards match. Try a player or a set name.</div>');
@@ -1171,7 +1267,7 @@ function bindScanPage(M, root) {
       const img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); });
       state.scan = { img, msg: 'Reading the label…' }; paint('scan');
       const code = await readSlabCode(file);
-      if (code) { state.certGrader = code.grader; state.scanQ = code.cert; state.scan = { img, msg: `Found ${code.grader} cert ${code.cert}.` }; paint('scan'); return; }
+      if (code) { state.certGrader = code.grader; state.scanQ = code.cert; state.scan = { img, msg: `Found ${code.grader} cert ${code.cert}.` }; paint('scan'); const r = await findCert(code.grader, code.cert); if (route() === 'scan' && state.scanQ === code.cert) openCertCard(code, r.fields); return; }
       const sample = M && await getSample();
       if (!sample) { state.scan = { img, msg: 'No code found in that photo. Get closer, keep it flat and avoid glare, or type the cert number below.' }; paint('scan'); return; }
       try {
@@ -1227,8 +1323,21 @@ function viewImport() {
     ${pv.rows.slice(0, 100).map(r => `<div class="row"><span><span class="t">${esc(r.player)} · ${esc([r.year, r.set, r.parallel].filter(Boolean).join(' '))}</span><span class="s">${esc(fmtDate(r.date))} · ${esc(E.gradeKey(r.grader, r.grade))}${r.set === 'Unknown set' ? ' · set not found' : ''}</span></span><span class="r">${money(r.price)}</span></div>`).join('')}
     ${pv.skipped.length ? `<details><summary>Skipped lines</summary>${pv.skipped.slice(0, 50).map(s => `<div class="row"><span><span class="t">${esc(s.reason)}</span><span class="s">${esc(s.text)}</span></span><span class="r muted">#${s.line}</span></div>`).join('')}</details>` : ''}</div>` : ''}
   <div class="sec"><div class="sec-h"><h2>Saved imports</h2></div>${state.imports.length ? state.imports.map(b => `<div class="row"><span><span class="t">${esc(b.label)}</span><span class="s">${esc(b.source || '')} · ${esc(b.createdAt ? fmtDate(b.createdAt) : '')}</span></span><button class="link" data-del="${esc(b.id)}">Remove</button></div>`).join('') : '<p class="note">Nothing imported yet.</p>'}
-  ${state.imports.length && SlabData.privateOn() ? '<p class="note">Removing an import here leaves its sales in your archive.</p>' : ''}
   ${feedsOn().length ? `<p class="note">Plus ${state.feedSales.length.toLocaleString('en-US')} sales from ${esc(feedsOn().map(f => f.name.toLowerCase()).join(' and '))}.</p>` : ''}</div>` };
+}
+function openRemoveImport(imp) {
+  openSheet(`<div class="grab"></div><h2>Remove this import?</h2><p class="note" style="margin-top:0">${esc(imp.label)}. To fix a mistake such as a wrong player, remove it from both places, then import it again.</p>
+    <div style="display:grid;gap:8px;margin-top:12px"><button class="btn block" id="ri-both">Remove here and from my archive</button><button class="btn ghost block" id="ri-here">Remove here, keep it in my archive</button></div><p class="note" id="ri-msg" role="status"></p>`, () => {
+    const done = async (t) => { closeSheet(); try { await removeImport(imp.id); toast(t); } catch { toast('Could not remove it here'); } };
+    $('#ri-here').onclick = () => done('Removed. Still in your archive.');
+    $('#ri-both').onclick = async (e) => {
+      e.target.disabled = true; $('#ri-msg').textContent = 'Removing…';
+      if (await SlabData.unarchive(imp.arch)) { e.target.disabled = false; $('#ri-msg').textContent = 'The archive could not be reached, so nothing was removed. Try again in a minute.'; return; }
+      // Another import may hold some of the same sales. Send those again so they stay archived.
+      const others = state.imports.filter(x => x !== imp && x.archived);
+      await done('Removed from both'); await archiveList(others); loadAllSales();
+    };
+  });
 }
 function bindImport() {
   const v = (id) => $(id).value.trim();
@@ -1254,11 +1363,15 @@ function bindImport() {
   if (save) save.addEventListener('click', async () => {
     save.disabled = true;
     const rows = state.preview.rows, k = state.previewForm, label = `${k.player || 'Mixed players'} · ${rows.length} sales`;
-    const archived = await SlabData.archiveImports(rows); // null when signed out; a failure never blocks the save here
+    let archived = SlabData.privateOn() ? { added: 0, duplicates: 0, refused: 0 } : null; // a failed archive copy never blocks the save here
     try {
       for (let i = 0; i < rows.length; i += 1500) {
         const doc = { label, source: k.source, player: k.player, createdAt: new Date().toISOString(), rows: rows.slice(i, i + 1500).map(packRow) };
-        if (archived && !archived.error) doc.archived = true;
+        if (archived && !archived.error) {
+          const r = await archiveList([doc]);
+          for (const k of ['added', 'duplicates', 'refused']) archived[k] += r[k];
+          if (r.error) archived.error = r.error;
+        }
         if (state.db) await state.db.collection('imports').add(doc);
         else { state.imports.push({ id: 'local-' + Date.now() + i, ...doc }); localSet('slab-imports', state.imports); }
       }
@@ -1271,9 +1384,11 @@ function bindImport() {
     }
   });
   $$('[data-del]').forEach(b => b.addEventListener('click', async () => {
+    const imp = state.imports.find(x => x.id === b.dataset.del);
+    if (imp && (imp.arch || []).length && SlabData.privateOn()) { openRemoveImport(imp); return; }
     if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again'; return; }
     const id = b.dataset.del;
-    try { if (state.db && !id.startsWith('local-')) await state.db.collection('imports').doc(id).delete(); else { state.imports = state.imports.filter(x => x.id !== id); localSet('slab-imports', state.imports); state.model = null; render(); } } catch { b.textContent = 'Could not remove'; }
+    try { await removeImport(id); } catch { b.textContent = 'Could not remove'; }
   }));
 }
 
@@ -1342,12 +1457,9 @@ const saleKind = (s) => (s.private ? `Private · ${s.source}` + (saleType(s) ? '
 const saleType = (s) => s.saleType === 'auction' ? `Auction${s.bids != null ? ` · ${s.bids} bid${s.bids === 1 ? '' : 's'}` : ''}` : s.saleType === 'best-offer' ? (s.priceNote === 'best-offer-unknown' ? 'Best Offer · real price unknown' : 'Best Offer accepted') : s.saleType === 'fixed' ? 'Buy It Now' : '';
 const median = (a) => { const v = [...a].sort((x, y) => x - y), n = v.length; return !n ? null : n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
 function lastSoldSec(c, gk, opts = {}) {
-  const list = allSales().filter(s => sameCard(s, c) && E.gradeKey(s.grader, s.grade) === gk).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  if (!list.length) return `<div class="sec" id="last-sold"><div class="sec-h"><h2>Last sold</h2></div><p class="note" style="margin-top:0">No ${esc(gk)} sales of this exact card in the data yet. The value above is worked out from related sales.</p></div>`;
+  const list = cardSales(c, gk), first = opts.first || 25;
+  if (!list.length) return `<div class="sec" id="last-sold"><div class="sec-h"><h2>Comps</h2></div><p class="note" style="margin-top:0">No ${esc(gk)} sales of this exact card in the data yet. Our value is worked out from related sales.</p></div>`;
   const mk = (s) => s.market || s.source || 'Other';
-  // Far from the typical price of this card and grade: probably a different card, a lot, or a typo.
-  const ok = list.filter(s => s.priceNote !== 'best-offer-unknown'), lm = median(ok.map(s => Math.log(s.price)));
-  for (const s of list) s._odd = lm != null && ok.length >= 5 && Math.abs(Math.log(s.price) - lm) > Math.log(3);
   const counts = {}; for (const s of list) counts[mk(s)] = (counts[mk(s)] || 0) + 1;
   const src = state.lsSrc && counts[state.lsSrc] ? state.lsSrc : 'All';
   const shown = src === 'All' ? list : list.filter(s => mk(s) === src);
@@ -1355,7 +1467,7 @@ function lastSoldSec(c, gk, opts = {}) {
   const recent = shown.filter(s => String(s.date) >= since && s.priceNote !== 'best-offer-unknown' && !s._odd && inModel(s));
   const prices = recent.map(s => s.price), last = shown.find(s => s.priceNote !== 'best-offer-unknown');
   const certN = opts.cert ? String(opts.cert).replace(/\D/g, '') : '';
-  const rows = (state.lsAll ? shown : shown.slice(0, 25)).map(s => {
+  const rows = (state.lsAll ? shown : shown.slice(0, first)).map(s => {
     const exact = certN && s.cert && String(s.cert).replace(/\D/g, '') === certN;
     const flags = [s._odd ? 'far from the usual price' : '', s.gradeConflict ? 'title says a different grade' : '', !inModel(s) && s.priceNote !== 'best-offer-unknown' ? 'not in value' : ''].filter(Boolean);
     const sub = [fmtDate(s.date), mk(s), saleKind(s), s.cert ? `cert ${s.cert}` : '', s.seenIn && s.seenIn.length > 1 ? 'also in ' + s.seenIn.filter(x => x !== mk(s)).join(', ') : ''].filter(Boolean).join(' · ');
@@ -1366,12 +1478,13 @@ function lastSoldSec(c, gk, opts = {}) {
   if (list.some(s => s.saleType === 'best-offer')) notes.push('Best Offer sales show what the buyer actually paid. When only the asking price is known, the sale is listed but left out of the numbers.');
   if (list.some(s => !inModel(s) && s.priceNote !== 'best-offer-unknown')) notes.push(`${(state.modelExclude || []).join(', ')} sales are a different market (prices converted to USD at the site's own rate), so they are shown but kept out of the value.`);
   if (list.some(s => s._odd)) notes.push('Sales over 3× away from the usual price are flagged and left out of the median.');
-  return `<div class="sec" id="last-sold"><div class="sec-h"><h2>Last sold</h2><span class="more">${list.length} sale${list.length === 1 ? '' : 's'} · ${Object.keys(counts).length} source${Object.keys(counts).length === 1 ? '' : 's'}</span></div>
-    <div class="kv"><div><span>Last sale</span><span>${last ? money(last.price) : '–'}</span></div><div><span>Median, 90 days</span><span>${prices.length ? money(median(prices)) : '–'}</span></div>
-      <div><span>Low, 90 days</span><span>${prices.length ? money(Math.min(...prices)) : '–'}</span></div><div><span>High, 90 days</span><span>${prices.length ? money(Math.max(...prices)) : '–'}</span></div></div>
+  return `<div class="sec" id="last-sold"><div class="sec-h"><h2>Comps</h2><span class="more">${list.length} sale${list.length === 1 ? '' : 's'} · ${Object.keys(counts).length} source${Object.keys(counts).length === 1 ? '' : 's'}</span></div>
+    ${certN ? `<p class="note" style="margin-top:0">${(() => { const n = list.filter(s => s.cert && String(s.cert).replace(/\D/g, '') === certN).length; return n ? `Cert ${esc(opts.cert)} itself sold ${n} time${n === 1 ? '' : 's'}, marked below.` : `No past sale of cert ${esc(opts.cert)} itself is on record. These are the same card and grade.`; })()}</p>` : ''}
+    ${opts.numbers === false ? '' : `<div class="kv"><div><span>Last sale</span><span>${last ? money(last.price) : '–'}</span></div><div><span>Median, 90 days</span><span>${prices.length ? money(median(prices)) : '–'}</span></div>
+      <div><span>Low, 90 days</span><span>${prices.length ? money(Math.min(...prices)) : '–'}</span></div><div><span>High, 90 days</span><span>${prices.length ? money(Math.max(...prices)) : '–'}</span></div></div>`}
     ${Object.keys(counts).length > 1 ? `<div class="chips" role="group" aria-label="Source" style="margin-top:12px">${['All', ...Object.keys(counts)].map(k => `<button data-lssrc="${esc(k)}" aria-pressed="${k === src}">${esc(k)} ${k === 'All' ? list.length : counts[k]}</button>`).join('')}</div>` : ''}
     ${rows}
-    ${shown.length > 25 ? `<button class="btn ghost block" data-lsall style="margin-top:12px">${state.lsAll ? 'Show fewer' : `Show all ${shown.length}`}</button>` : ''}
+    ${shown.length > first ? `<button class="btn ghost block" data-lsall style="margin-top:12px">${state.lsAll ? 'Show fewer' : `Show all ${shown.length}`}</button>` : ''}
     ${guideLine(c, gk)}
     ${notes.length ? `<p class="note">${esc(notes.join(' '))}</p>` : ''}</div>`;
 }
@@ -1425,7 +1538,7 @@ function certPanel(M, q) {
     const issue = `https://github.com/${REPO}/issues/new?template=cert-lookup.yml&title=${encodeURIComponent('Cert lookup ' + key)}&grader=${encodeURIComponent(grader)}&cert=${encodeURIComponent(cert)}`;
     return `<div class="sec" style="padding-left:0;padding-right:0"><div class="t" style="font-weight:700;font-size:17px">${esc(grader)} cert ${esc(cert)}</div>
       <p class="note">We haven't looked this slab up yet. Check it with ${esc(grader)}, or request a lookup and its grade and population get saved here.</p>
-      <div class="btns">${verify}<button class="btn" data-cadd="${esc(JSON.stringify({ grader, cert }))}">Add this card</button></div><p class="note"><a class="link" href="${esc(issue)}" target="_blank" rel="noopener">Request lookup ›</a></p>${slabHtml}
+      <div class="btns">${verify}<button class="btn" data-cadd="${esc(JSON.stringify({ grader, cert }))}">See its sales and value</button></div><p class="note"><a class="link" href="${esc(issue)}" target="_blank" rel="noopener">Request lookup ›</a></p>${slabHtml}
       ${slab.length ? `<p class="note">Found by cert number in sales data; open the card from one of these listings to price it.</p>` : ''}</div>`;
   }
   if (c.notFound) return `<div class="sec" style="padding-left:0;padding-right:0"><div class="t" style="font-weight:700;font-size:17px">${esc(grader)} cert ${esc(cert)}</div><p class="note">${esc(c.via || grader)} has no record of this cert (checked ${esc(fmtDate(c.checkedAt))}). Check the number on the label; new slabs can take a few days to appear, and it is re-checked after a week.</p><div class="btns">${verify}</div>${slabHtml}</div>`;
@@ -1441,7 +1554,7 @@ function certPanel(M, q) {
     ${subs ? `<p class="note">Subgrades: ${esc(subs)}</p>` : ''}
     ${matches.length ? `<h3 style="margin-top:16px">Price it</h3>${matches.map(m => `<button class="row" data-pick="${cardData(m, gk)}" data-cert="${esc(key)}"><span><span class="t">${esc(m.player)}</span><span class="s">${esc(cardName(m))} · ${esc(gk)}</span></span><span class="r muted">›</span></button>`).join('')}`
       : `<p class="note">No sales of this card are in the data yet, so there is nothing to price it from.</p>`}
-    <div class="btns">${verify}<button class="btn" data-cadd="${esc(JSON.stringify({ grader, cert }))}">Add this card</button></div>${slabHtml}</div>`;
+    <div class="btns">${verify}<button class="btn" data-cadd="${esc(JSON.stringify({ grader, cert }))}">See its sales and value</button></div>${slabHtml}</div>`;
 }
 function bindCertPicks(M, root) {
   $$('[data-pick][data-cert]', root).forEach(b => b.addEventListener('click', () => {
@@ -1449,7 +1562,7 @@ function bindCertPicks(M, root) {
     // A BGS cert's subgrades fill in the subgrade section, so the value uses them straight away.
     const sg = rec && rec.subgrades, subs = sg ? ['centering', 'corners', 'edges', 'surface'].map(k => parseFloat(sg[k] ?? sg[k[0].toUpperCase() + k.slice(1)])) : null;
     if (subs && subs.every(v => v > 0)) state.subs[cardKey(c)] = subs;
-    state.scan = { matches: [] }; selectScan(M, c, c.gk, { certKey: b.dataset.cert });
+    state.scan = null; openCard(c, c.gk, b.dataset.cert);
   }));
 }
 const graderChips = () => `<div class="chips" role="group" aria-label="Grader" style="margin-top:10px">${GRADER_LIST.map(g => `<button data-cg="${g}" aria-pressed="${(state.certGrader || 'PSA') === g}">${g}</button>`).join('')}</div>`;
@@ -1532,7 +1645,7 @@ function viewSources() {
       ${row('Your imports', imported ? `${imported.toLocaleString('en-US')} sales, saved on this device` : 'Sold listings you paste in, from 130point or an auction archive', on(imported ? 'On' : 'None', imported))}
       <a class="btn ghost block" href="#import" style="margin-top:12px">Import sales</a></div>
     <details class="lined"${SlabData.privateOn() && (waiting || state.archiveMsg) ? ' open' : ''}><summary>Private store<span class="n">${SlabData.privateOn() ? 'Signed in' : 'Owner only'}</span></summary>${SlabData.privateOn() ? '<p class="note" style="margin-top:0">Sales from your private store show only on this device.</p>' + `<p class="note" id="ar-info">Sales you import are also kept in your permanent archive.</p>${waiting ? `<button class="btn block" id="ar-go" style="margin-bottom:8px">Back up my saved imports (${waiting.toLocaleString('en-US')} sales)</button>` : ''}<p class="note" id="ar-msg" role="status">${esc(state.archiveMsg || '')}</p>` + '<button class="btn ghost block" id="pv-out" style="margin-bottom:14px">Sign out</button>'
-      : '<form id="pv-form" style="display:grid;gap:12px;padding-bottom:16px"><label class="f">Store address<input id="pv-url" type="url" required placeholder="https://" autocomplete="off"></label><label class="f">Token<input id="pv-tok" type="password" required autocomplete="current-password"></label><button class="btn block" type="submit">Sign in</button><p class="note" id="pv-msg" role="status" style="margin:0">Kept only in this browser.</p></form>'}</details>
+      : '<form id="pv-form" style="display:grid;gap:12px;padding-bottom:16px"><label class="f">Store address<input id="pv-url" type="url" required value="' + esc(SlabData.PRIVATE_STORE) + '" autocomplete="off"></label><label class="f">Token<input id="pv-tok" type="password" required autocomplete="current-password"></label><button class="btn block" type="submit">Sign in</button><p class="note" id="pv-msg" role="status" style="margin:0">Kept only in this browser.</p></form>'}</details>
     <div class="sec"><div class="sec-h"><h2>Live listings</h2></div>
       ${row('eBay', asksFresh() ? `${state.asks.length.toLocaleString('en-US')} listings, updated ${new Date(state.asksAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Refreshes about every hour', on(asksFresh() ? 'On' : 'Waiting', asksFresh()))}
       <p class="note">Asking prices and current bids. They are shown on their own and never used in a value or an index.</p></div>
@@ -1547,9 +1660,8 @@ function bindSources(M, root) {
   const info = $('#ar-info', root); if (info) SlabData.archiveInfo().then(a => { if (a) info.textContent = a.n ? `Your permanent archive holds ${a.n.toLocaleString('en-US')} sales, ${fmtDate(a.oldest)} to ${fmtDate(a.newest)}. Sales you import are added to it.` : 'Your permanent archive is empty. Sales you import are added to it.'; });
   const go = $('#ar-go', root); if (go) go.onclick = async () => {
     go.disabled = true; go.textContent = 'Backing up…';
-    const list = toArchive(), r = await SlabData.archiveImports(list.flatMap(importRows));
-    if (r && !r.error) await markArchived(list);
-    state.archiveMsg = r && !r.error ? archiveWords(r) : 'The backup did not finish. Your imports are safe here; try again in a minute.';
+    const r = await archiveList(toArchive());
+    state.archiveMsg = !r.error ? archiveWords(r) : 'The backup did not finish. Your imports are safe here; try again in a minute.';
     render();
   };
   const form = $('#pv-form', root); if (form) form.onsubmit = async (e) => {
@@ -2208,7 +2320,8 @@ const ICON_BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const route = () => { const h = location.hash.slice(1); return h === 'markets' ? 'market' : (TABS.includes(h) || LAYERS.includes(h)) ? h : 'home'; };
 let pushedLayer = false;
 function closeLayer() { if (pushedLayer && history.length > 1) history.back(); else location.hash = TABS[state.tab]; }
-function openCard(c, gk) {
+function openCard(c, gk, certKey = '') {
+  state.cardCert = certKey; state.cardCertGk = gk; state.lsAll = false;
   state.card = { player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null };
   state.gk = gk || null; state.showAllComps = false;
   state.recent = [{ ...state.card, gk: gk || null }, ...state.recent.filter(x => cardKey(x) !== cardKey(state.card))].slice(0, 8); localSet('slab-recent', state.recent);
