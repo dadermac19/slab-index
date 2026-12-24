@@ -1,0 +1,34 @@
+// Owner-only private comps (The Card API trial data in the private Cloudflare store, workers/private-comps).
+// Nothing here works without the owner's token, which lives only in this browser's localStorage.
+// Exposes globalThis.SlabPrivate; site/data.js calls it. Rows come back in the scripts/lib/sales.mjs shape, with private: true.
+(function (root) {
+  const KEY = 'slab-private';
+  const cfg = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } };
+  const configured = () => { const c = cfg(); return !!(c && c.url && c.token); };
+  async function call(path) {
+    const c = cfg(); if (!c || !c.url || !c.token) return { error: 'not signed in' };
+    try {
+      const r = await fetch(c.url.replace(/\/+$/, '') + path, { headers: { Authorization: 'Bearer ' + c.token }, cache: 'no-store' });
+      if (r.status === 401) return { error: 'wrong token' };
+      if (!r.ok) return { error: 'HTTP ' + r.status };
+      return await r.json();
+    } catch (e) { return { error: 'unreachable' }; }
+  }
+  const cache = new Map();
+  async function cached(path) { if (!cache.has(path)) cache.set(path, call(path)); const r = await cache.get(path); if (r.error) cache.delete(path); return r; }
+  root.SlabPrivate = {
+    configured,
+    /** Save the private store address and owner token (or clear with null). */
+    setConfig(url, token) { cache.clear(); if (!url) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify({ url: String(url).trim(), token: String(token).trim() })); },
+    status: () => call('/status'),
+    /** Recent private sales of one exact card and grade: card = {player, year, set, parallel}, gk like "PSA 10". */
+    async salesFor(card, gk, limit = 50) {
+      if (!configured() || !card || !card.player) return [];
+      const p = new URLSearchParams({ player: card.player, limit: String(limit) });
+      if (card.year) p.set('year', card.year); if (card.set) p.set('set', card.set); if (card.parallel) p.set('parallel', card.parallel); if (gk) p.set('gk', gk);
+      const r = await cached('/sales?' + p); return r.sales || [];
+    },
+    /** Private sales of one exact slab by cert number. */
+    async certSales(cert) { if (!configured() || !cert) return []; const r = await cached('/cert/' + encodeURIComponent(String(cert).replace(/[^0-9-]/g, ''))); return r.sales || []; },
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
