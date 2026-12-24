@@ -16,6 +16,9 @@ test('a slab grade with an autograph grade is a grade, not a print run', () => {
 test('inserts are not base cards', () => {
   assert.equal(p('2017 Donruss Mahomes Downtown PSA 10')[0], 'Downtown'); assert.equal(p('2018 Prizm Emergent Luka PSA 10')[0], 'Emergent'); assert.equal(p('2018 Prizm Luka Doncic RC #280 PSA 10')[0], 'Base');
 });
+test('inserts and Select levels seen in real sales', () => {
+  assert.equal(p('2018 Panini Prizm Luka Doncic Freshman Phenoms RC #23 PSA 10')[0], 'Freshman Phenoms'); assert.equal(p('2018 Select Luka Doncic Premier Level Silver PSA 10')[0], 'Premier Level Silver');
+});
 test('an autograph and the same print run without one are compared as two versions', () => {
   const rows = []; for (let w = 0; w < 20; w++) for (let q = 0; q < 4; q++) for (const [par, m] of [['Gold /25', 1], ['Gold /25 Auto', 4]]) rows.push({ date: new Date(Date.UTC(2026, 0, 5 + 7 * w)).toISOString().slice(0, 10), player: 'P' + q, year: 2020, set: 'Prizm', parallel: par, run: 25, grader: 'PSA', grade: 9, price: 100 * m });
   const M = E.buildModel(rows); assert.deepEqual(M.versions.map(v => [v.key, v.run]).sort(), [['/25 Auto', 25], ['/25', 25]]);
