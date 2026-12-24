@@ -388,7 +388,8 @@
     'Fantasy Stars', 'Elite Dominators', 'Winner Stays', 'Express Lane', 'T-Minus', 'Rainmakers', 'Lights Out', 'Star Gazing', 'Splash', 'Future Stars', 'Youthquake', 'Helix', 'Rookie Class',
     'Concourse', 'Premier Level', 'Club Level', 'Field Level', 'Mezzanine', // Select's levels: different cards at different prices
     // Measured on real sales as costly when filed as base (Dec 2026): case hits and short prints sell 3-10x base, the rest at 0.4-0.7x.
-    'Young Guns', 'Zebra', 'Genesis', 'Renaissance', 'Landmarks', 'Planetary Pursuit', 'Sparkle', 'Canvas', 'Fluorescent', 'Notoriety', 'Chronicles', 'Image Variation', 'Variation', 'SSP', 'Debut'];
+    'Young Guns', 'Zebra', 'Genesis', 'Renaissance', 'Landmarks', 'Planetary Pursuit', 'Sparkle', 'Canvas', 'Fluorescent', 'Notoriety', 'Chronicles', 'Image Variation', 'Variation', 'SSP', 'Debut',
+    "Season's Best", 'Rare', 'Family Affair', 'Terrors', 'Dual', 'Cactus Jack', 'Icons', 'Electric', 'Retro', 'Future Watch', 'Copper', 'Retail', 'DNA', 'Pristine'];
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // One compiled whole-word pattern per name, tried only on titles that contain the name at all: titles are parsed by the 100,000.
   const words = (names) => names.map(s => ({ s, low: s.toLowerCase(), re: new RegExp('\\b' + reEsc(s) + '\\b', 'i') }));
@@ -409,6 +410,10 @@
     if (out.set === 'Cosmic Chrome') out.set = 'Topps Cosmic Chrome';
     if (out.set === 'Topps Chrome Black' && out.year && out.year < 2021) out.set = 'Topps Chrome'; // the Black product started in 2021; earlier "Chrome Black" is a parallel
     if (out.set === 'Donruss Optic') out.set = 'Optic';
+    // World Cup editions and 1st Edition runs are their own products, priced apart from the league or flagship release.
+    if (out.set && /\bworld cup\b/i.test(t)) out.set += ' World Cup';
+    if (out.set && /\b1st edition\b/i.test(t)) out.set += ' 1st Edition';
+    if (out.set && /\bdraft\b/i.test(t) && !/draft/i.test(out.set)) out.set += ' Draft';
     // Season years ("2018/19", "23/24") and a slab's autograph grade ("BGS 9/10") are not print runs.
     const nums = (gm ? t.replace(gm[0], (m) => m + ' ').replace(new RegExp(reEsc(gm[0]) + ' \\/(?:10|9(?:\\.5)?)(?!\\d)', 'i'), gm[0]) : t)
       .replace(/\b(?:19|20)\d{2}\s?\/\s?(?:\d{4}|\d{2})\b/g, ' ').replace(/^(\s*)(\d{2})\/(\d{2})(?=\s)/, (m, sp, a, b) => (+a + 1) % 100 === +b ? sp : m);
@@ -426,6 +431,9 @@
     const inserts = INSERT_WORDS.filter(x => low.includes(x.low) && x.re.test(t)).map(x => x.s);
     if (/\b(patch|rpa|jersey|relic|memorabilia)\b/i.test(t) && !/\bjersey (number|#|no)/i.test(t)) inserts.push('Patch');
     if (/\buptown\b/i.test(t) && !inserts.includes('Uptowns')) inserts.push('Uptowns');
+    if (/\bselections\b/i.test(t) && !inserts.includes('Artistic Selections')) inserts.push('Selections');
+    if (/\baffair\b/i.test(t) && !inserts.includes('Family Affair')) inserts.push('Family Affair');
+    if (/\bfuture stars?\b/i.test(t) && !inserts.includes('Future Stars')) inserts.push('Future Stars');
     if (inserts.includes('Image Variation')) inserts.splice(inserts.indexOf('Variation'), inserts.includes('Variation') ? 1 : 0);
     if (inserts.includes('SSP') || /\bssp\b/i.test(t)) { /* SSP already listed */ } else if (/\bsp\b/i.test(t) && !/\bsp (authentic|game used|signature|legendary)\b/i.test(t) && !/\bupper deck sp\b/i.test(t)) inserts.push('SP');
     if (/\buv-?\d{1,3}\b/i.test(t)) inserts.push('UV');

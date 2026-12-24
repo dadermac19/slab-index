@@ -36,3 +36,13 @@ test('costly inserts and short prints are not base', () => {
   assert.equal(par('2024 Topps Chrome Wemby UV-12 PSA 10'), 'UV');
   assert.equal(par('2024 Topps Chrome Caleb Williams PSA 10'), 'Base');
 });
+
+test('World Cup and 1st Edition are separate products; second list of costly words', () => {
+  const r = (t) => E.parseTitle(t);
+  assert.equal(r('2022 Panini Prizm World Cup Lionel Messi PSA 10').set, 'Prizm World Cup');
+  assert.equal(r('2024 Bowman 1st Edition Jackson Holliday PSA 10').set, 'Bowman 1st Edition');
+  assert.equal(r('2024 Prizm Draft Picks Caleb Williams PSA 10').set, 'Prizm Draft Picks');
+  assert.equal(r("2023 Topps Chrome Season's Best Elly De La Cruz PSA 10").parallel, "Season's Best");
+  assert.equal(r('2023 Prizm Victor Wembanyama Selections PSA 10').parallel, 'Selections');
+  assert.equal(r('2023 Topps Chrome Ohtani Copper PSA 10').parallel, 'Copper');
+});
