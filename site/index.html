@@ -429,12 +429,12 @@ const valueKey = (c, gk) => [c.player, `${c.year} ${c.set}`, c.parallel, c.run |
 const groupOf = (x, c, gk) => x.year === c.year && x.set === c.set ? x.parallel === c.parallel ? x.gk === gk ? 'Exact card and grade' : 'Same card, other grades' : 'Same set, other parallels' : 'Other sets of this player';
 async function loadBetter(items) {
   if (!SlabData.privateOn()) return;
-  if (!betterOn) betterOn = SlabData.insights('accuracy').then(r => !!(r && r.data && r.data.use && r.data.method >= 2)); // 2: results saved by earlier versions of the method are not used
-  if (!await betterOn) return;
+  if (!betterOn) betterOn = SlabData.insights('accuracy').then(r => r && r.data && r.data.use && r.data.method >= 2 ? r.updatedAt : null); // 2: results saved by earlier versions of the method are not used
+  const since = await betterOn; if (!since) return;
   let got = 0;
   for (const c of items) {
     const k = valueKey(c, c.gk); if (!c.gk || betterAsked.has(k)) continue; betterAsked.add(k);
-    const d = ((await SlabData.insights('value', k)) || {}).data; if (!d || !(d.value > 0)) continue;
+    const saved = (await SlabData.insights('value', k)) || {}, d = saved.data; if (!d || !(d.value > 0) || !(saved.updatedAt >= since)) continue; // older than the accuracy test: left over from a previous run
     better.set(k, { nightly: true, value: d.value, lo: d.lo, hi: d.hi, seFair: d.seFair, n: d.n, groups: d.groups || [], more: d.more || null, accuracy: d.accuracy || null,
       rows: (d.rows || []).map(x => ({ s: { date: x.date, price: x.price, year: x.year, set: x.set, parallel: x.parallel, gk: x.gk }, implied: x.implied, share: x.share, adj: x.adj || {}, group: x.group || groupOf(x, c, c.gk) })) });
     if (state.cache) state.cache.delete(cardKey(c) + '|' + c.gk); got++;
