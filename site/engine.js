@@ -488,8 +488,10 @@
       const sg = r.grader && r.grade ? { grader: r.grader, grade: +r.grade } : null;
       const tg = { grader: p.grader === 'Raw' ? 'Raw' : p.grader, grade: p.grade };
       const g = sg || tg;
-      out.push({ date: String(r.date).slice(0, 10), price: +r.price, title: r.title, player: r.player, year: p.year || r.year || null,
-        set: p.set || r.set || 'Unknown set', parallel: p.parallel, run: p.run || null, grader: g.grader, grade: g.grade,
+      // Archived sales keep the details they were saved with (the owner may have typed them in); others are read from the title.
+      const kept = r.archived ? r : {};
+      out.push({ date: String(r.date).slice(0, 10), price: +r.price, title: r.title, player: r.player, year: kept.year || p.year || r.year || null,
+        set: kept.set || p.set || r.set || 'Unknown set', parallel: kept.parallel || p.parallel, run: kept.run || p.run || null, grader: g.grader, grade: g.grade,
         url: /^https:\/\//.test(r.url || '') ? r.url : '', source: r.source || 'eBay API',
         // comps metadata (absent on older feeds)
         id: r.id || (r.itemId ? 'ebay:' + r.itemId : null), market: r.market || (r.source === 'eBay' ? 'eBay' : r.source || null), cert: r.cert || certFromTitle(r.title),

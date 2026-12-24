@@ -9,7 +9,7 @@ const feed = (id, sales, extra) => ({ id, name: id, load: async () => ({ sales, 
 test('loadSales merges feeds and keeps the first copy of a sale', async () => {
   const r = await SlabData.loadSales([
     feed('a', [sale({ id: 'ebay:123456789012', price: 90 }), sale({ id: 'x:1' })]),
-    feed('b', [sale({ url: 'https://www.ebay.com/itm/123456789012', price: 120 }), sale({ id: 'y:1' })], { modelExclude: ['Elsewhere'] }),
+    feed('b', [sale({ url: 'https://www.ebay.com/itm/123456789012', price: 120 }), sale({ id: 'y:1', price: 101 }), sale({ id: 'y:2' })], { modelExclude: ['Elsewhere'] }),
   ]);
   assert.equal(r.sales.length, 3);
   assert.equal(r.sales.find(s => s.id === 'ebay:123456789012').price, 90);
@@ -48,4 +48,19 @@ test('parallel index recovers a known /49 vs /149 ratio', () => {
   assert.ok(Math.abs(M.versionNow('/149', '/49').ratio * now.ratio - 1) < 1e-9);
   assert.ok(M.versionSeries('/49', '/149').length > 10);
   assert.equal(E.buildModel(sales.slice(0, 4)).versionNow('/49', '/149').src, 'curve');
+});
+test('imports, their archived copies and shared sales are counted once', async () => {
+  const luka = sale({ title: 'Luka Prizm PSA 9', source: '130point' }), ebay = sale({ url: 'https://www.ebay.com/itm/123456789012', price: 50 });
+  const feeds = await SlabData.loadSales([feed('community', [sale({ id: 'c:1', price: 70 })]),
+    { ...feed('archive', [{ ...luka, id: 'h:1', parallel: 'Silver', archived: true }, { ...ebay, id: 'ebay:123456789012' }, sale({ id: 'h:2', price: 70 }), sale({ id: 'h:3', price: 80 })]), archive: true }]);
+  assert.equal(feeds.sales.length, 4); // the shared sale's archived copy is dropped
+  assert.equal(feeds.sales.find(s => s.id === 'h:1').parallel, 'Silver'); // archived details survive
+  const all = SlabData.withImports(feeds.sales, [[luka, luka], [ebay], [luka]]);
+  assert.deepEqual(all.map(s => s.price), [70, 100, 100, 50, 80]); // repeats inside one import stay, across imports they don't
+  const two = SlabData.withImports([], [[ebay], [{ ...ebay, url: 'https://www.ebay.com/itm/123456789013' }]]);
+  assert.equal(two.length, 2); // different eBay items, same words
+});
+test('archive calls do nothing when signed out', async () => {
+  assert.equal(await SlabData.archiveImports([sale({})]), null);
+  assert.equal(await SlabData.archiveInfo(), null);
 });

@@ -21,7 +21,7 @@ Four indexes behind one switch, each with a chart, ranges and a dropdown:
 - All of these use sold prices only. eBay asks are never used (eBay API License §9.5).
 
 ## Where the data comes in
-`site/data.js` is the only file that loads data. The screens in `index.html` call `SlabData.loadSales()` and the other loaders and never fetch anything themselves. To swap or add a sold-price source, edit `SALES_FEEDS` there: give a feed a `url`, or a `load()` function. Rows use the shape documented in `scripts/lib/sales.mjs`. The owner's private store (`site/private.js`) is one of those feeds and stays off without a sign-in (Data sources → Private store).
+`site/data.js` is the only file that loads data. The screens in `index.html` call `SlabData.loadSales()` and the other loaders and never fetch anything themselves. To swap or add a sold-price source, edit `SALES_FEEDS` there: give a feed a `url`, or a `load()` function. Rows use the shape documented in `scripts/lib/sales.mjs`. The owner's private store (`site/private.js`) is one of those feeds and stays off without a sign-in (Data sources → Private store). While signed in, every import is also copied to the permanent archive, and archived sales feed the indexes; a sale that is in several places is counted once.
 
 The Scan tab reads a slab's QR code or barcode from a photo on the device (`vendor/zxing.min.js`, Apache 2.0, loaded only when needed).
 

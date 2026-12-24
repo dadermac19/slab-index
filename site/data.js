@@ -22,6 +22,12 @@
     { id: 'comps', name: 'Sold-price feed', url: 'data/comps-sales.json' },
     { id: 'community', name: 'Shared sales', url: 'data/community-sales.json' },
     { id: 'ebay-sold', name: 'eBay sold feed', url: 'data/pulled-sales.json' },
+    // Owner only: the permanent archive of imports and shared sales. Last, so it only fills in what the feeds above lack.
+    { id: 'archive', name: 'Your archive', archive: true, load: async () => {
+      const P = root.SlabPrivate; if (!P || !P.archiveSales || !P.configured()) return null;
+      const r = await P.archiveSales({ since: '' }); if (r.error && !r.sales.length) { if (r.error === 'HTTP 503') return null; throw new Error(r.error); } // 503: no archive set up
+      return r;
+    } },
   ];
   // eBay asking prices (Browse API). Not sales. eBay's API License (8.1, 9.5) wants them kept apart from other data, under
   // 6 hours old, and never used to model prices, so they have their own loader and never enter loadSales().
@@ -31,7 +37,27 @@
 
   const EBAY_ITEM = /ebay\.[a-z.]+\/itm\/(?:[^/?#]*\/)?(\d{9,15})/i;
   const ebayId = (s) => { const m = String(s.url || '').match(EBAY_ITEM); return m ? m[1] : String(s.id || '').startsWith('ebay:') ? s.id.slice(5) : null; };
-  const saleKey = (s) => { const e = ebayId(s); return e ? 'ebay:' + e : s.id || null; };
+  const textKey = (s) => [String(s.date).slice(0, 10), +s.price, String(s.title || '').toLowerCase().replace(/\s+/g, ' ').trim()].join('|');
+
+  // Drops sales an earlier source already has. Same sale = same eBay item or id, else same date, price and title (unless both
+  // carry eBay item numbers that differ). Repeats inside one source are kept: two copies of a card can sell for the same price.
+  function counter() {
+    const byId = new Map(), byText = new Map();
+    return (source, rows) => rows.filter(s => {
+      const e = ebayId(s), id = e ? 'ebay:' + e : s.id || null, t = s.title ? textKey(s) : null, seen = t && byText.get(t);
+      if (id && byId.has(id) && byId.get(id) !== source) return false;
+      if (seen && seen.source !== source && !(e && seen.e && e !== seen.e)) return false;
+      if (id) byId.set(id, source);
+      if (t && !seen) byText.set(t, { source, e });
+      return true;
+    });
+  }
+
+  /** Feed sales plus the user's saved imports (one array per import), each sale once. A saved import wins over its archived copy. */
+  function withImports(feedSales, imports) {
+    const once = counter();
+    return [...once('feeds', feedSales.filter(s => !s.archived)), ...imports.flatMap((rows, i) => once('import' + i, rows)), ...once('archive', feedSales.filter(s => s.archived))];
+  }
 
   // null = the file isn't there (source not set up). Throws when the request itself failed, so screens can offer a retry.
   async function getJson(url) {
@@ -48,16 +74,10 @@
     const got = await Promise.all(feeds.map(async (f) => {
       try { return { f, j: await (f.load ? f.load() : getJson(f.url)) }; } catch (e) { return { f, error: e }; }
     }));
-    const sales = [], owner = new Map(), exclude = new Set(DEFAULT_EXCLUDE), report = [];
+    const sales = [], once = counter(), exclude = new Set(DEFAULT_EXCLUDE), report = [];
     for (const { f, j, error } of got) {
-      let count = 0;
-      for (const s of root.CardEngine.rowsFromPulled((j && j.sales) || [])) {
-        const k = saleKey(s);
-        if (k && owner.has(k) && owner.get(k) !== f.id) continue; // another feed already has this sale
-        if (k) owner.set(k, f.id);
-        if (f.private) s.private = true;
-        sales.push(s); count++;
-      }
+      const rows = once(f.id, root.CardEngine.rowsFromPulled((j && j.sales) || [])), count = rows.length;
+      for (const s of rows) { if (f.private) s.private = true; if (f.archive) s.archived = true; sales.push(s); }
       for (const m of (j && j.modelExclude) || []) exclude.add(m);
       report.push({ id: f.id, name: f.name, count, updatedAt: (j && j.updatedAt) || '', private: !!f.private, error: error ? String(error.message || error) : '', status: error ? 'error' : !j ? 'off' : count ? 'on' : 'empty' });
     }
@@ -86,7 +106,17 @@
     if (st && st.error) { P.setConfig(null); return st.error === 'wrong token' ? 'That token was not accepted.' : 'Could not reach that address.'; }
     return '';
   }
+  /** Copy imported sales to the owner's permanent archive. null when signed out, else { added, duplicates, refused, error? }. */
+  async function archiveImports(rows) {
+    const P = root.SlabPrivate; if (!P || !P.archiveAdd || !P.configured()) return null;
+    try { return await P.archiveAdd(rows, 'owner-import'); } catch { return { error: 'unreachable' }; }
+  }
+  /** What the archive holds: { n, oldest, newest } or null (signed out, unreachable or not set up). */
+  async function archiveInfo() {
+    const P = root.SlabPrivate; if (!P || !P.archiveStatus || !P.configured()) return null;
+    const r = await P.archiveStatus(); return r && !r.error ? r : null;
+  }
   const privateOn = () => !!(root.SlabPrivate && root.SlabPrivate.configured());
 
-  root.SlabData = { privateSignIn, privateOn, loadSales, loadListings, loadCerts, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
+  root.SlabData = { privateSignIn, privateOn, archiveImports, archiveInfo, loadSales, withImports, loadListings, loadCerts, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
 })(typeof window !== 'undefined' ? window : globalThis);
