@@ -31,9 +31,9 @@ export function toRow(r, pulledAt) {
   const grader = r.grader || (p.grader === 'Raw' ? 'Raw' : p.grader), grade = r.grade ?? p.grade;
   return { id: r.id, provider: PROVIDER, pulled_at: pulledAt, source: r.source, market: r.market, date: r.date, price: r.price, price_note: r.priceNote || null,
     sale_type: r.saleType || null, title: r.title, url: r.url || null, player: r.player, year: r.year || p.year || null, set_name: p.set || 'Unknown set', parallel: p.parallel || 'Base',
-    run: r.run || p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: r.cert || E.certFromTitle(r.title) || null, lot: p.lot };
+    run: r.run || p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: r.cert || E.certFromTitle(r.title) || null, ucid: r.ucid || null, card_number: r.cardNumber || null, manufacturer: r.manufacturer || null, lot: p.lot };
 }
-const COLS = ['id', 'provider', 'pulled_at', 'source', 'market', 'date', 'price', 'price_note', 'sale_type', 'title', 'url', 'player', 'year', 'set_name', 'parallel', 'run', 'grader', 'grade', 'gk', 'cert'];
+const COLS = ['id', 'provider', 'pulled_at', 'source', 'market', 'date', 'price', 'price_note', 'sale_type', 'title', 'url', 'player', 'year', 'set_name', 'parallel', 'run', 'grader', 'grade', 'gk', 'cert', 'ucid', 'card_number', 'manufacturer'];
 async function insertRows(env, rows) {
   const stmt = env.DB.prepare(`INSERT OR IGNORE INTO sales (${COLS.join(',')}) VALUES (${COLS.map(() => '?').join(',')})`);
   const batch = rows.filter(r => !r.lot && r.id && r.player).map(r => stmt.bind(...COLS.map(c => r[c] ?? null)));
@@ -50,6 +50,7 @@ async function insertRows(env, rows) {
 }
 
 export async function pullSlice(env, { force = false, fetchImpl } = {}) {
+  await migrate(env);
   if (!force && (await kvGet(env, 'pull_enabled')) !== '1') return { skipped: 'pull is off' };
   const subscribed = (await kvGet(env, 'subscribed')) === '1';
   if (!subscribed && env.TRIAL_END && Date.now() >= Date.parse(env.TRIAL_END)) { await kvSet(env, 'pull_enabled', '0'); return { skipped: 'trial over: pull switched off' }; }
@@ -102,7 +103,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
 }
 
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,
-  player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, private: true });
+  player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, ucid: r.ucid || null, cardNumber: r.card_number || null, private: true });
 
 // Terms §5: derived works made during a subscription may be kept if individual records can't be recovered from them;
 // lists of individual sales must go. Index values are kept only if the owner opts in ({"keepDerived": true}).
@@ -115,6 +116,28 @@ async function purge(env, opts = {}) {
   for (const k of ['n_sales', 'oldest', 'newest']) await kvSet(env, k, k === 'n_sales' ? 0 : '');
   return { deletedSales: a.meta.changes, deletedIndexValues: b.meta.changes, pullEnabled: false };
 }
+// ---------- Migrations + re-parse (parser improvements reach rows already stored; a few hundred rows a tick, inside D1 limits)
+const SCHEMA_V = 2, PARSER_V = 2;
+async function migrate(env) {
+  if (+(await kvGet(env, 'schema_v', 1)) < 2) {
+    for (const c of ['ucid TEXT', 'card_number TEXT', 'manufacturer TEXT']) { try { await env.DB.prepare('ALTER TABLE sales ADD COLUMN ' + c).run(); } catch {} }
+    try { await env.DB.prepare('CREATE INDEX IF NOT EXISTS sales_ucid ON sales (ucid)').run(); } catch {}
+    await kvSet(env, 'schema_v', SCHEMA_V);
+  }
+}
+export async function reparse(env, n = 300) {
+  await migrate(env);
+  if (+(await kvGet(env, 'parser_v', 1)) >= PARSER_V) return { done: true };
+  const after = await kvGet(env, 'reparse_after', '');
+  const r = await env.DB.prepare('SELECT id, title, grader, grade, run FROM sales WHERE id > ? ORDER BY id LIMIT ?').bind(after, n).all();
+  const st = env.DB.prepare('UPDATE sales SET year = ?, set_name = ?, parallel = ?, run = ?, gk = ? WHERE id = ? AND (IFNULL(set_name, \'\') != ? OR IFNULL(parallel, \'\') != ? OR IFNULL(run, 0) != IFNULL(?, 0))');
+  const batch = r.results.map(x => { const p = E.parseTitle(x.title || ''); const set = p.set || 'Unknown set', par = p.parallel || 'Base', run = x.run || p.run || null;
+    return st.bind(p.year || null, set, par, run, E.gradeKey(x.grader, x.grade), x.id, set, par, run); });
+  let changed = 0; for (let i = 0; i < batch.length; i += 100) { const b = await env.DB.batch(batch.slice(i, i + 100)); changed += b.reduce((a, y) => a + (y.meta.changes || 0), 0); }
+  if (r.results.length < n) { await kvSet(env, 'parser_v', PARSER_V); await kvSet(env, 'reparse_after', ''); return { done: true, changed }; }
+  await kvSet(env, 'reparse_after', r.results[r.results.length - 1].id); return { done: false, changed };
+}
+
 // Runs on every cron tick: deletes everything once PURGE_AFTER passes unless a paid plan was marked.
 export async function tick(env) {
   if (env.PURGE_AFTER && Date.now() >= Date.parse(env.PURGE_AFTER) && (await kvGet(env, 'subscribed')) !== '1') {
@@ -123,6 +146,7 @@ export async function tick(env) {
     if (c.n || iv.n) return purge(env);
     return { skipped: 'purged' };
   }
+  await reparse(env).catch(() => {});
   return pullSlice(env);
 }
 
