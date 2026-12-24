@@ -24,3 +24,15 @@ test('an autograph and the same print run without one are compared as two versio
   const M = E.buildModel(rows); assert.deepEqual(M.versions.map(v => [v.key, v.run]).sort(), [['/25 Auto', 25], ['/25', 25]]);
   assert.ok(Math.abs(M.versionNow('/25 Auto', '/25').ratio - 4) < 0.1);
 });
+
+test('costly inserts and short prints are not base', () => {
+  const par = (t) => E.parseTitle(t).parallel;
+  assert.equal(par('2023-24 Upper Deck Young Guns Connor Bedard #201 PSA 10'), 'Young Guns');
+  assert.equal(par('2024 Topps Chrome Uptown Shohei Ohtani PSA 9'), 'Uptowns');
+  assert.equal(par('2024 Topps Series 1 Elly De La Cruz Image Variation SSP PSA 10'), 'Image Variation SSP');
+  assert.equal(par('2024 Topps Heritage Jackson Holliday SP PSA 10'), 'SP');
+  assert.equal(par('2023 SP Authentic Connor Bedard PSA 10').includes('SP'), false);
+  assert.equal(par('2024 Prizm Zebra Caitlin Clark PSA 10'), 'Zebra');
+  assert.equal(par('2024 Topps Chrome Wemby UV-12 PSA 10'), 'UV');
+  assert.equal(par('2024 Topps Chrome Caleb Williams PSA 10'), 'Base');
+});
