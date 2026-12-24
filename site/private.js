@@ -28,6 +28,17 @@
       if (card.year) p.set('year', card.year); if (card.set) p.set('set', card.set); if (card.parallel) p.set('parallel', card.parallel); if (gk) p.set('gk', gk);
       const r = await cached('/sales?' + p); return r.sales || [];
     },
+    /** Every stored private sale (for the owner's in-browser indexes), sale date >= since (YYYY-MM-DD). → {sales, updatedAt} */
+    async allSales({ since = '' } = {}) {
+      if (!configured()) return { sales: [], updatedAt: null };
+      const sales = []; let after = '', updatedAt = null;
+      for (let i = 0; i < 500; i++) {
+        const r = await call(`/export?limit=2000&since=${encodeURIComponent(since)}&after=${encodeURIComponent(after)}`);
+        if (r.error) return { sales, updatedAt, error: r.error };
+        sales.push(...r.sales); updatedAt = r.updatedAt; if (!r.next) break; after = r.next;
+      }
+      return { sales, updatedAt };
+    },
     /** Private sales of one exact slab by cert number. */
     async certSales(cert) { if (!configured() || !cert) return []; const r = await cached('/cert/' + encodeURIComponent(String(cert).replace(/[^0-9-]/g, ''))); return r.sales || []; },
   };

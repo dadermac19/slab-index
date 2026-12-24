@@ -7,7 +7,7 @@ import * as TCA from '../../../scripts/sources/thecardapi.mjs';
 import SEARCHES from './searches.json';
 const E = globalThis.CardEngine;
 const PROVIDER = 'thecardapi';
-const SEARCHES_PER_RUN = 8, PAGES_PER_SEARCH = 3, DAILY_ROW_CAP = 45000, LOOKBACK_DAYS = 90;
+const SEARCHES_PER_RUN = 8, PAGES_PER_SEARCH = 3, TOP_SEARCHES = 10, TOP_PAGES = 10, DAILY_ROW_CAP = 45000, LOOKBACK_DAYS = 90;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
 const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', Vary: 'Origin' } : {}; };
@@ -51,6 +51,9 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   if (fetchImpl) globalThis.fetch = fetchImpl;
   for (; done < SEARCHES_PER_RUN && used < DAILY_ROW_CAP; done++) {
     const w = SEARCHES[(cur + done) % SEARCHES.length];
+    // The watchlist (most-traded cards, first in searches.json) gets deeper paging: every grade and numbered parallel
+    // of the same card is what the grade and serial indexes learn from.
+    const idx = (cur + done) % SEARCHES.length, maxPages = idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH;
     let cursor = null, pages = 0;
     do {
       const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from, cursor });
@@ -59,7 +62,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
       const rows = TCA.rows(r.list, w).filter(x => !w.mustContain || String(x.title).toLowerCase().includes(w.mustContain.toLowerCase())).map(x => toRow(x, pulledAt));
       stored += await insertRows(env, rows);
       cursor = r.next; pages++;
-    } while (cursor && pages < PAGES_PER_SEARCH && used < DAILY_ROW_CAP);
+    } while (cursor && pages < maxPages && used < DAILY_ROW_CAP);
   }
   if (cur + done >= SEARCHES.length) await kvSet(env, 'cycle_done_at', new Date().toISOString());
   await kvSet(env, 'cursor', (cur + done) % SEARCHES.length);
@@ -71,9 +74,12 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,
   player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, grader: r.grader, grade: r.grade, cert: r.cert, private: true });
 
-async function purge(env) {
+// Terms §5: derived works made during a subscription may be kept if individual records can't be recovered from them;
+// lists of individual sales must go. Index values are kept only if the owner opts in ({"keepDerived": true}).
+async function purge(env, opts = {}) {
+  const keepDerived = 'keepDerived' in opts ? opts.keepDerived : (await kvGet(env, 'keep_derived')) === '1';
   const a = await env.DB.prepare('DELETE FROM sales WHERE provider = ?').bind(PROVIDER).run();
-  const b = await env.DB.prepare('DELETE FROM index_values WHERE provider = ?').bind(PROVIDER).run();
+  const b = keepDerived ? { meta: { changes: 0 } } : await env.DB.prepare('DELETE FROM index_values WHERE provider = ?').bind(PROVIDER).run();
   await kvSet(env, 'pull_enabled', '0'); await kvSet(env, 'last_purge', new Date().toISOString());
   return { deletedSales: a.meta.changes, deletedIndexValues: b.meta.changes, pullEnabled: false };
 }
@@ -81,7 +87,7 @@ async function purge(env) {
 export async function tick(env) {
   if (env.PURGE_AFTER && Date.now() >= Date.parse(env.PURGE_AFTER) && (await kvGet(env, 'subscribed')) !== '1') {
     const c = await env.DB.prepare('SELECT COUNT(*) n FROM sales WHERE provider = ?').bind(PROVIDER).first();
-    const iv = await env.DB.prepare('SELECT COUNT(*) n FROM index_values WHERE provider = ?').bind(PROVIDER).first();
+    const iv = (await kvGet(env, 'keep_derived')) === '1' ? { n: 0 } : await env.DB.prepare('SELECT COUNT(*) n FROM index_values WHERE provider = ?').bind(PROVIDER).first();
     if (c.n || iv.n) return purge(env);
     return { skipped: 'purged' };
   }
@@ -112,9 +118,10 @@ export async function handle(req, env) {
     return json({ sales: r.results.map(pickRow) }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/export') { // owner-only, for the private backtest job
-    const after = q('after') || '', lim = Math.min(2000, +q('limit') || 1000);
-    const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? ORDER BY id LIMIT ?').bind(after, lim).all();
-    return json({ sales: r.results.map(pickRow) }, 200, env, req);
+    const after = q('after') || '', since = q('since') || '', lim = Math.min(2000, +q('limit') || 1000);
+    const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
+    const last = await env.DB.prepare('SELECT MAX(pulled_at) t FROM sales').first();
+    return json({ sales: r.results.map(pickRow), next: r.results.length === lim ? r.results[r.results.length - 1].id : null, updatedAt: last.t || null }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/index-values') {
     const r = await env.DB.prepare('SELECT player, date, method, value FROM index_values WHERE provider = ? AND (? IS NULL OR player = ?) ORDER BY player, date').bind(PROVIDER, q('player'), q('player')).all();
@@ -131,13 +138,14 @@ export async function handle(req, env) {
     const body = await req.json();
     if ('pullEnabled' in body) await kvSet(env, 'pull_enabled', body.pullEnabled ? '1' : '0');
     if ('subscribed' in body) await kvSet(env, 'subscribed', body.subscribed ? '1' : '0');
-    return json({ pullEnabled: (await kvGet(env, 'pull_enabled')) === '1', subscribed: (await kvGet(env, 'subscribed')) === '1' }, 200, env, req);
+    if ('keepDerived' in body) await kvSet(env, 'keep_derived', body.keepDerived ? '1' : '0');
+    return json({ pullEnabled: (await kvGet(env, 'pull_enabled')) === '1', subscribed: (await kvGet(env, 'subscribed')) === '1', keepDerived: (await kvGet(env, 'keep_derived')) === '1' }, 200, env, req);
   }
   if (req.method === 'POST' && path === '/pull') return json(await pullSlice(env, { force: url.searchParams.get('force') === '1' }), 200, env, req);
   if (req.method === 'POST' && path === '/purge') {
     const body = await req.json().catch(() => ({}));
     if (body.confirm !== 'DELETE-CARD-API') return json({ error: 'send {"confirm":"DELETE-CARD-API"}' }, 400, env, req);
-    return json(await purge(env), 200, env, req);
+    return json(await purge(env, body.keepDerived === true ? { keepDerived: true } : body.keepDerived === false ? { keepDerived: false } : undefined), 200, env, req);
   }
   return json({ error: 'not found' }, 404, env, req);
 }

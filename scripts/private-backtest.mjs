@@ -12,7 +12,7 @@ const pct = (x) => (100 * x).toFixed(1) + '%';
 const med = (a) => { const v = [...a].sort((x, y) => x - y); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : NaN; };
 try {
   let all = [], after = '';
-  for (;;) { const j = await api(`/export?after=${encodeURIComponent(after)}&limit=2000`); all.push(...j.sales); if (j.sales.length < 2000) break; after = j.sales[j.sales.length - 1].id; }
+  for (;;) { const j = await api(`/export?after=${encodeURIComponent(after)}&limit=2000`); all.push(...j.sales); if (!j.next) break; after = j.next; }
   const rows = E.rowsFromPulled(all.filter(s => s.priceNote !== 'best-offer-unknown'));
   console.log(`Private sales: ${all.length} stored, ${rows.length} usable.`);
   if (rows.length < 200) { console.log('Too few sales for a meaningful backtest yet.'); process.exit(0); }
