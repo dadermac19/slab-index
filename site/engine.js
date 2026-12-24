@@ -429,6 +429,8 @@
     if (inserts.includes('Image Variation')) inserts.splice(inserts.indexOf('Variation'), inserts.includes('Variation') ? 1 : 0);
     if (inserts.includes('SSP') || /\bssp\b/i.test(t)) { /* SSP already listed */ } else if (/\bsp\b/i.test(t) && !/\bsp (authentic|game used|signature|legendary)\b/i.test(t) && !/\bupper deck sp\b/i.test(t)) inserts.push('SP');
     if (/\buv-?\d{1,3}\b/i.test(t)) inserts.push('UV');
+    // On autographs these words mostly name the same signed card, not a different one: splitting on them made autographs worse on real sales.
+    if (auto) for (const w of ['Debut', 'Variation', 'Image Variation', 'SP', 'Fluorescent', 'Notoriety', 'Sparkle']) { const i = inserts.indexOf(w); if (i >= 0) inserts.splice(i, 1); }
     const ordered = colors.sort((a, b) => low.indexOf(a.toLowerCase()) - low.indexOf(b.toLowerCase()));
     let par = inserts.concat(ordered).join(' ');
     if (out.run) par = (par ? par + ' ' : '') + '/' + out.run;
