@@ -128,7 +128,7 @@
     const series = {}; seriesCats.forEach(c => series[c] = []);
     const byWeek = groupBy(sales, s => s.week);
     const step = T > 120 ? 2 : 1;
-    for (let w = Math.min(7, T); w <= T; w += step) {
+    for (let w = Math.min(3, T); w <= T; w += step) { // starts at week 4 so a short history still charts; wide-error weeks are dropped below
       const sub = [];
       for (let q = w - 7; q <= w; q++) if (byWeek.has(q)) sub.push(...byWeek.get(q));
       const f = fitGrades(sub);
@@ -256,7 +256,40 @@
     };
     const ratioNow = (a, b) => { const A = grade[a], B = grade[b]; if (!A || !B) return null; return { ratio: Math.exp(A.logm - B.logm), se: Math.sqrt((A.se || 0) ** 2 + (B.se || 0) ** 2), assumed: A.src === 'assumed' || B.src === 'assumed' }; };
 
-    const model = { sales, T, t0, weekDate, daily, ratioSeries, ratioNow, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer };
+    // ---- Parallel index: how much more one version sells for than another (/49 vs /149, Silver vs Base).
+    // Numbered cards are grouped by print run, whatever the colour is called. Each sale has its grade multiple and its player's
+    // price trend taken out, then the two versions are compared inside the same player and set, so only the parallel differs.
+    const versionOf = (s) => s.run ? '/' + (+s.run) : s.parallel;
+    const versions = [...count(sales, versionOf)].map(([key, n]) => ({ key, n, run: key[0] === '/' ? +key.slice(1) : null }))
+      .sort((a, b) => (a.run || (a.key === 'Base' ? 1e9 : 1e8)) - (b.run || (b.key === 'Base' ? 1e9 : 1e8)) || b.n - a.n);
+    const resSd = Math.max(0.15, Math.min(0.6, Math.sqrt(mean(sales.map(s => s.resid * s.resid))) || 0.3));
+    const compareVersions = (a, b, from, to, setKey) => {
+      const cells = new Map(); let na = 0, nb = 0;
+      for (const s of sales) {
+        if (s.week < from || s.week > to || (setKey && s.setKey !== setKey)) continue;
+        const k = versionOf(s); if (k !== a && k !== b) continue;
+        const c0 = s.player + '|' + s.setKey, c1 = cells.get(c0) || [0, 0, 0, 0], y = s.lp - s.g - s.d;
+        if (k === a) { c1[0] += y; c1[1]++; } else { c1[2] += y; c1[3]++; }
+        cells.set(c0, c1);
+      }
+      let num = 0, den = 0;
+      for (const [ya, n1, yb, n2] of cells.values()) if (n1 && n2) { const w = n1 * n2 / (n1 + n2); num += w * (ya / n1 - yb / n2); den += w; na += n1; nb += n2; }
+      return den ? { log: num / den, se: resSd / Math.sqrt(den), na, nb } : null;
+    };
+    const solid = (m) => m && m.se < 0.25 && m.na >= 3 && m.nb >= 3; // otherwise it is a couple of sales, not an index
+    const versionNow = (a, b, setKey) => {
+      const m = compareVersions(a, b, T - 51, T, setKey);
+      if (solid(m)) return { ratio: Math.exp(m.log), se: m.se, n: m.na + m.nb, src: 'sales' };
+      const va = versions.find(v => v.key === a), vb = versions.find(v => v.key === b); if (!va || !vb) return null;
+      return { ratio: Math.exp(pooledVal(a, va.run) - pooledVal(b, vb.run)), se: NaN, n: m ? m.na + m.nb : 0, src: 'curve' };
+    };
+    const versionSeries = (a, b, setKey) => {
+      const out = [];
+      for (let w = Math.min(3, T); w <= T; w++) { const m = compareVersions(a, b, w - 12, w, setKey); if (solid(m)) out.push({ week: w, date: weekDate(w), ratio: Math.exp(m.log), lo: Math.exp(m.log - 1.28 * m.se), hi: Math.exp(m.log + 1.28 * m.se) }); }
+      return out;
+    };
+
+    const model = { versions, versionNow, versionSeries, sales, T, t0, weekDate, daily, ratioSeries, ratioNow, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer };
     model.value = (target) => valueCard(model, target);
     return model;
   }
@@ -434,6 +467,16 @@
     if (a) return a[1];
     const b = t.match(/(?:^|[\s(#])(\d{8,10})(?=$|[\s),.])/);
     return b && !/^(19|20)\d{6}$/.test(b[1]) ? b[1] : null; // skip 8-digit dates like 20241201
+  }
+  // The QR code or barcode on a slab label: a grader's cert page address, or just the digits. Returns { grader, cert } or null.
+  function certFromCode(text, fallbackGrader) {
+    const t = String(text || '').trim();
+    if (/^https?:|^www\./i.test(t)) {
+      const g = /psacard\.com/i.test(t) ? 'PSA' : /beckett\.com/i.test(t) ? 'BGS' : /gosgc\.com|sgccard/i.test(t) ? 'SGC' : /cgc(?:cards|grading)?\.com/i.test(t) ? 'CGC' : null;
+      const m = t.match(/(?:^|[^\d])(\d{7,10}(?:-\d{3})?)(?!\d)/);
+      return g && m ? { grader: g, cert: m[1] } : null;
+    }
+    return /^\d{7,10}(-\d{3})?$/.test(t) ? { grader: t.includes('-') ? 'SGC' : fallbackGrader || 'PSA', cert: t } : null;
   }
   function rowsFromPulled(list) {
     const out = [];
@@ -615,5 +658,5 @@
   function mean(a) { const v = a.filter(x => isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0; }
   function median(a) { const v = [...a].sort((x, y) => x - y), n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; }
 
-  root.CardEngine = { certFromTitle, sportOf, SPORTS, salesIndex, chainIndex, buildIndexes, playerBreakdown, tierOf, buildModel, parseSalesText, parseTitle, rowsFromPulled, gradeKey, gradePos, PRIOR_GRADE, BASE_GRADE };
+  root.CardEngine = { certFromTitle, certFromCode, sportOf, SPORTS, salesIndex, chainIndex, buildIndexes, playerBreakdown, tierOf, buildModel, parseSalesText, parseTitle, rowsFromPulled, gradeKey, gradePos, PRIOR_GRADE, BASE_GRADE };
 })(typeof window !== 'undefined' ? window : globalThis);
