@@ -3,9 +3,9 @@
 // method belongs in this file: it is public. `H` is the set of helpers index.html passes in.
 (function (root) {
   'use strict';
-  const S = { tab: 'curve', side: 'cheap', key: null, view: 'grade', pick: {}, sel: null, q: '', all: false };
+  const S = { tab: 'ratios', side: 'cheap', key: null, view: 'grade', pick: {}, sel: null, q: '', all: false };
   const got = new Map(); // `${kind}|${key}` → result, or 'loading'
-  const TABS = [['curve', 'Price curves'], ['mispriced', 'Mispriced'], ['scorecard', 'Scorecard']];
+  const TABS = [['ratios', 'Ratios'], ['curve', 'Curves'], ['mispriced', 'Mispriced'], ['scorecard', 'Score']];
   const MIN_SCORED = 30;
 
   let wasOn = null;
@@ -32,6 +32,21 @@
     const d = st.data;
     if (d && !d.ready) return box('Not enough sales yet', `This needs at least ${d.needSales.toLocaleString('en-US')} usable sales over ${d.needWeeks} weeks. So far there ${d.sales === 1 ? 'is' : 'are'} ${plural(d.sales, 'sale')} over ${plural(d.weeks, 'week')}. It updates every morning.`);
     return box('Nothing here yet', 'The first results appear after the next morning update, once your private store has enough sales.');
+  }
+
+  // ---------- ratios: each row says how many sales it rests on, and has no number until that is enough
+  const times = (v) => (v >= 10 ? v.toFixed(0) : v >= 2 ? v.toFixed(1) : v.toFixed(2)) + 'x', version = (k) => k.replace(/^\/1(?=$| )/, '1/1');
+  function ratioRow(H, x, unit, name = version, more = '') {
+    const why = x.sales ? `${plural(x.sales, 'sale')}, ${plural(x.groups, unit)} with both` : `No ${unit} sold in both yet`;
+    return `<div class="row"><span><span class="t" style="white-space:normal">${H.esc(name(x.a))} vs ${H.esc(name(x.b))}</span><span class="s">${why}</span>${more}</span><span class="r">${x.ok ? `${times(x.ratio)}<small>${times(x.lo)} to ${times(x.hi)}</small>` : '<span class="muted" style="font-weight:500">Not enough yet</span>'}</span></div>`;
+  }
+  function viewRatios(H) {
+    const r = load(H, 'ratios'), stop = gate(r, { data: { ready: false, sales: 0, weeks: 0, needSales: 100, needWeeks: 1 } }); if (r && !r.error && !r.data) return box('No ratios yet', 'They appear after the next pricing run, once your private store has at least 100 usable sales.'); if (stop) return stop;
+    const d = r.data, sec = (t, list, unit, note, name, more) => { const ok = list.filter(x => x.ok), rest = list.filter(x => !x.ok), key = t; return `<div class="sec"><div class="sec-h"><h2>${t}</h2><span class="more">${ok.length} of ${list.length} ready</span></div><p class="note" style="margin-top:0">${note}</p>${ok.map(x => ratioRow(H, x, unit, name, more && more(x))).join('')}${(S.all ? rest : rest.slice(0, 4)).map(x => ratioRow(H, x, unit, name)).join('') || (ok.length ? '' : '<p class="note">No sales to compare yet.</p>')}${!S.all && rest.length > 4 ? `<button class="link" data-in-all style="padding:12px 0" aria-label="Show all ${key.toLowerCase()}">Show all ${list.length}</button>` : ''}</div>`; };
+    return `<div class="sec" style="padding-top:8px"><p class="note" style="margin:0">From ${plural(d.sales, 'real sale')} of ${plural(d.players, 'player')} over ${plural(d.weeks, 'week')}, updated ${localDay(r.updatedAt)}. A ratio shows once there are at least ${d.need.sales} sales on each side from ${d.need.groups} or more cards or players with both, and the sales agree closely enough.</p></div>
+      ${sec('Grades', d.grades, 'card', 'Inside the same card, so only the grade differs.')}
+      ${sec('Print runs', d.runs, 'player', 'Same player and product. Autographs are compared only with autographs.')}
+      ${sec('Products', d.products, 'player', 'Same player, year and grade. The main number compares base cards. Products with few sales lean on their family, such as Topps Chrome.', (k) => k, (x) => { const old = x.history && x.history.length > 1 ? x.history[x.history.length - 1] : null; return (x.at5 ? `<span class="s">Estimated at /5: ${times(x.at5)}</span>` : '') + (old ? `<span class="s">${old.q * 3} months ago: ${times(old.ratio)}</span>` : ''); })}`;
   }
 
   // ---------- price curves
@@ -154,7 +169,7 @@
     },
     curveHash: (c) => '#curve/' + encodeURIComponent(curveKey(c)),
     reset() { got.clear(); },
-    view(H) { return { title: 'Curves & accuracy', body: `<div class="sec" style="padding:4px 20px 0"><div class="seg" role="group" aria-label="Screen">${TABS.map(([k, n]) => `<button data-in-tab="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div></div>${{ curve: viewCurve, mispriced: viewMispriced, scorecard: viewScore }[S.tab](H)}` }; },
+    view(H) { return { title: 'Ratios & accuracy', body: `<div class="sec" style="padding:4px 20px 0"><div class="seg" role="group" aria-label="Screen">${TABS.map(([k, n]) => `<button data-in-tab="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div></div>${{ ratios: viewRatios, curve: viewCurve, mispriced: viewMispriced, scorecard: viewScore }[S.tab](H)}` }; },
     bind(H, el) {
       const on = (a, f) => el.querySelectorAll(`[data-in-${a}]`).forEach(b => { b.onclick = () => f(b.getAttribute('data-in-' + a)); if (b.tagName === 'rect') b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.onclick(); } }; });
       on('tab', v => { S.tab = v; S.all = false; H.refresh(true); }); on('side', v => { S.side = v; S.all = false; H.refresh(); });
