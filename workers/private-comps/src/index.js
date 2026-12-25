@@ -5,6 +5,7 @@
 import '../../../site/engine.js';
 import * as TCA from '../../../scripts/sources/thecardapi.mjs';
 import SEARCHES from './searches.json';
+const ROSTER = [...new Set(SEARCHES.map(w => w.player).filter(p => p && p.includes(' ')))];
 import { handleInsights, purgeInsights } from './insights.js';
 import { parseCert, psaLookup } from '../../../scripts/lib/certs.mjs';
 import { keepRow, namesPlayer } from '../../../scripts/lib/quality.mjs';
@@ -92,7 +93,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } cursor = null; }
     else {
       used += r.list.length;
-      const rows = TCA.rows(r.list, w).filter(x => keepRow(x, w)).map(x => toRow(x, pulledAt)); dropped += r.list.length - rows.length;
+      const rows = TCA.rows(r.list, w).filter(x => keepRow(x, { ...w, roster: ROSTER })).map(x => toRow(x, pulledAt)); dropped += r.list.length - rows.length;
       stored += await insertRows(env, rows);
       for (const x of rows) if (x.date && !x.lot) { if (x.date > runNewest) runNewest = x.date; if (!runOldest || x.date < runOldest) runOldest = x.date; }
       if (!rows.length && r.list.length && !errors.includes('rows dropped')) errors.push('rows dropped: check field mapping');
@@ -116,7 +117,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
 }
 
 // Rows stored before the quality filter existed are kept, but left out when read.
-const good = (r) => r.provider !== 'thecardapi' || keepRow({ price: r.price, title: r.title }, { player: r.player });
+const good = (r) => r.provider !== 'thecardapi' || keepRow({ price: r.price, title: r.title }, { player: r.player, roster: ROSTER });
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,
   player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, ucid: r.ucid || null, cfid: r.cfid || null, usid: r.usid || null, urid: r.urid || null, matchConfidence: r.match_conf ?? null, cardNumber: r.card_number || null, private: true });
 
@@ -254,7 +255,7 @@ async function publicRoute(req, env, path, q) {
     let sql = 'SELECT date, price, market, title, url, grader, grade, gk, run FROM sales WHERE player = ? AND date >= ?', args = [player, new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10)];
     for (const [k, col] of [['year', 'year'], ['set', 'set_name'], ['parallel', 'parallel'], ['gk', 'gk']]) if (q(k)) { sql += ` AND ${col} = ?`; args.push(k === 'year' ? +q(k) : q(k)); }
     if (!q('set') || !q('gk')) return empty; // one exact card and grade per request
-    const r = (await env.DB.prepare(sql + " AND (price_note IS NULL OR price_note != 'best-offer-unknown') ORDER BY date DESC LIMIT 2000").bind(...args).all()).results.filter(x => keepRow({ price: x.price, title: x.title }, { player }));
+    const r = (await env.DB.prepare(sql + " AND (price_note IS NULL OR price_note != 'best-offer-unknown') ORDER BY date DESC LIMIT 2000").bind(...args).all()).results.filter(x => keepRow({ price: x.price, title: x.title }, { player, roster: ROSTER }));
     const since = (d) => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10), s30 = since(30), s90 = since(90);
     const p30 = r.filter(x => x.date >= s30).map(x => x.price), p90 = r.filter(x => x.date >= s90).map(x => x.price);
     // weekly medians (weeks ending Sunday), only weeks with 3+ sales: a derived series, no single sale recoverable

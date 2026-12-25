@@ -9,3 +9,25 @@ test('player names and junk filter', () => {
   assert.equal(keepRow({ price: 0.5, title: '2018 Prizm Luka Doncic' }, { player: 'Luka Doncic' }), false);
   assert.equal(keepRow({ price: 50, title: '2018 Prizm Luka Doncic Silver PSA 10' }, { player: 'Luka Doncic' }), true);
 });
+
+test('a title naming another tracked player is not our card; checklists dropped', () => {
+  const roster = ['Connor Bedard', 'Matvei Michkov', 'Leo Carlsson'];
+  assert.equal(keepRow({ price: 50, title: '2023 Upper Deck Young Guns Connor Bedard PSA 10' }, { player: 'Connor Bedard', roster }), true);
+  assert.equal(keepRow({ price: 50, title: '2023 Upper Deck Rookie Class Connor Bedard Leo Carlsson PSA 10' }, { player: 'Connor Bedard', roster }), false);
+  assert.equal(keepRow({ price: 5, title: '2023 Upper Deck Connor Bedard Checklist PSA 10' }, { player: 'Connor Bedard', roster }), false);
+});
+
+test('multi-player cards and partial surnames are dropped', () => {
+  assert.equal(keepRow({ price: 50, title: '2023 Upper Deck Dual Connor Bedard Matvei Michkov PSA 10' }, { player: 'Connor Bedard' }), false);
+  assert.equal(keepRow({ price: 50, title: '2024 Prizm Zion Williamson PSA 10' }, { player: 'Zion Williams' }), false);
+  assert.equal(keepRow({ price: 50, title: '2024 Prizm Caleb Williams Silver /199 PSA 10' }, { player: 'Caleb Williams' }), true);
+});
+
+test('single-player slash titles and Triple Threads are kept', () => {
+  assert.equal(keepRow({ price: 50, title: '2024 Topps Chrome Caleb Williams Red/White/Blue PSA/DNA 10' }, { player: 'Caleb Williams' }), true);
+  assert.equal(keepRow({ price: 50, title: '2024 Topps Triple Threads Caleb Williams Auto /99' }, { player: 'Caleb Williams' }), true);
+});
+
+test('one player with a dual patch is kept', () => {
+  assert.equal(keepRow({ price: 50, title: '2024 Prizm Caleb Williams Dual Patch Auto /25' }, { player: 'Caleb Williams' }), true);
+});
