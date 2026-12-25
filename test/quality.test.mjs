@@ -16,3 +16,9 @@ test('a title naming another tracked player is not our card; checklists dropped'
   assert.equal(keepRow({ price: 50, title: '2023 Upper Deck Rookie Class Connor Bedard Leo Carlsson PSA 10' }, { player: 'Connor Bedard', roster }), false);
   assert.equal(keepRow({ price: 5, title: '2023 Upper Deck Connor Bedard Checklist PSA 10' }, { player: 'Connor Bedard', roster }), false);
 });
+
+test('multi-player cards and partial surnames are dropped', () => {
+  assert.equal(keepRow({ price: 50, title: '2023 Upper Deck Connor Bedard / Matvei Michkov PSA 10' }, { player: 'Connor Bedard' }), false);
+  assert.equal(keepRow({ price: 50, title: '2024 Prizm Zion Williamson PSA 10' }, { player: 'Zion Williams' }), false);
+  assert.equal(keepRow({ price: 50, title: '2024 Prizm Caleb Williams Silver /199 PSA 10' }, { player: 'Caleb Williams' }), true);
+});

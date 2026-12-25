@@ -4,7 +4,7 @@ const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g,
 // "Josh Allen Bills" must not keep a Grayson Allen; "Luka Dončić" matches "Luka Doncic".
 export function namesPlayer(title, player) {
   const t = ' ' + fold(title) + ' ', parts = fold(player).split(/\s+/).filter(Boolean); if (!parts.length) return true;
-  const lastN = parts[parts.length - 1]; if (!t.includes(' ' + lastN + ' ') && !t.includes(' ' + lastN)) return false;
+  const lastN = parts[parts.length - 1]; if (!t.includes(' ' + lastN + ' ')) return false; // whole word: Williams is not Williamson
   if (parts.length < 2) return true;
   const first = parts[0]; return t.includes(' ' + first + ' ') || new RegExp(' ' + first[0] + '\\.? ' + lastN).test(t);
 }
@@ -15,6 +15,8 @@ export function namesOther(title, player, roster) {
   const mine = fold(player).split(/\s+/).pop();
   return roster.some(o => { const last = fold(o).split(/\s+/).pop(); return last !== mine && namesPlayer(title, o); });
 }
+// Cards with two or more players on them are other cards (dual/trio cards, "Bedard / Michkov" style titles).
+const MULTI = /\b(dual|duo|trio|triple|quad|combo)\b|[a-z]{3,} ?(\/|&) ?[a-z]{3,}/;
 export function keepRow(x, w) {
   if (!(x.price >= 1 && x.price <= 5_000_000)) return false;
   const t = fold(x.title);
@@ -22,6 +24,7 @@ export function keepRow(x, w) {
   if (w.mustContain && !t.includes(fold(w.mustContain))) return false;
   if (w.player && !namesPlayer(x.title, w.player)) return false;
   if (w.player && namesOther(x.title, w.player, w.roster)) return false;
+  if (MULTI.test(t)) return false;
   return true;
 }
 
