@@ -554,7 +554,7 @@
         id: r.id || (r.itemId ? 'ebay:' + r.itemId : null), market: r.market || (r.source === 'eBay' ? 'eBay' : r.source || null), cert: r.cert || certFromTitle(r.title),
         certFrom: r.cert ? (r.certFrom || 'data') : certFromTitle(r.title) ? 'title' : null,
         saleType: r.saleType || null, bids: r.bids ?? null, priceNote: r.priceNote || null, currency: r.currency || 'USD', origPrice: r.origPrice ?? null,
-        seenIn: r.seenIn || null, ucid: r.ucid || null, cardNumber: r.cardNumber || null, gradeConflict: !!(sg && tg.grader && tg.grader !== 'Raw' && (tg.grader !== sg.grader || tg.grade !== sg.grade)) });
+        seenIn: r.seenIn || null, ucid: r.ucid || null, cfid: r.cfid || null, cardNumber: r.cardNumber || null, gradeConflict: !!(sg && tg.grader && tg.grader !== 'Raw' && (tg.grader !== sg.grader || tg.grade !== sg.grade)) });
     }
     return out;
   }
