@@ -16,7 +16,7 @@ export function namesOther(title, player, roster) {
   return roster.some(o => { const last = fold(o).split(/\s+/).pop(); return last !== mine && namesPlayer(title, o); });
 }
 // Cards with two or more players on them are other cards (dual/trio cards, "Bedard / Michkov" style titles).
-const MULTI = /\b(dual|duo|trio|triple|quad|combo)\b|[a-z]{3,} ?(\/|&) ?[a-z]{3,}/;
+const MULTI = /\b(dual|duo|trio)\b|\btriple\b(?! threads)/; // slash titles are mostly colors (Red/White/Blue) or PSA/DNA, so they are not used
 export function keepRow(x, w) {
   if (!(x.price >= 1 && x.price <= 5_000_000)) return false;
   const t = fold(x.title);

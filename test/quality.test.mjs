@@ -18,7 +18,12 @@ test('a title naming another tracked player is not our card; checklists dropped'
 });
 
 test('multi-player cards and partial surnames are dropped', () => {
-  assert.equal(keepRow({ price: 50, title: '2023 Upper Deck Connor Bedard / Matvei Michkov PSA 10' }, { player: 'Connor Bedard' }), false);
+  assert.equal(keepRow({ price: 50, title: '2023 Upper Deck Dual Connor Bedard Matvei Michkov PSA 10' }, { player: 'Connor Bedard' }), false);
   assert.equal(keepRow({ price: 50, title: '2024 Prizm Zion Williamson PSA 10' }, { player: 'Zion Williams' }), false);
   assert.equal(keepRow({ price: 50, title: '2024 Prizm Caleb Williams Silver /199 PSA 10' }, { player: 'Caleb Williams' }), true);
+});
+
+test('single-player slash titles and Triple Threads are kept', () => {
+  assert.equal(keepRow({ price: 50, title: '2024 Topps Chrome Caleb Williams Red/White/Blue PSA/DNA 10' }, { player: 'Caleb Williams' }), true);
+  assert.equal(keepRow({ price: 50, title: '2024 Topps Triple Threads Caleb Williams Auto /99' }, { player: 'Caleb Williams' }), true);
 });
