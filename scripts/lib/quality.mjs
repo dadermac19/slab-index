@@ -8,13 +8,20 @@ export function namesPlayer(title, player) {
   if (parts.length < 2) return true;
   const first = parts[0]; return t.includes(' ' + first + ' ') || new RegExp(' ' + first[0] + '\\.? ' + lastN).test(t);
 }
-const JUNK = /\b(reprint|rp|custom|digital|nft|proxy|replica|facsimile|novelty|art card|you pick|u pick|pick your|choose your|lot of|\d+ card lot|team set|complete set|break|case break|box break|pack|hobby box|blaster|empty)\b/;
+const JUNK = /\b(reprint|rp|custom|digital|nft|proxy|replica|facsimile|novelty|art card|you pick|u pick|pick your|choose your|lot of|\d+ card lot|team set|complete set|checklist|break|case break|box break|pack|hobby box|blaster|empty)\b/;
+// A title that also names another tracked player is a different card (a rookie-class, dual or checklist card), even when ours is on it.
+export function namesOther(title, player, roster) {
+  if (!roster || !roster.length) return false;
+  const mine = fold(player).split(/\s+/).pop();
+  return roster.some(o => { const last = fold(o).split(/\s+/).pop(); return last !== mine && namesPlayer(title, o); });
+}
 export function keepRow(x, w) {
   if (!(x.price >= 1 && x.price <= 5_000_000)) return false;
   const t = fold(x.title);
   if (JUNK.test(t)) return false;
   if (w.mustContain && !t.includes(fold(w.mustContain))) return false;
   if (w.player && !namesPlayer(x.title, w.player)) return false;
+  if (w.player && namesOther(x.title, w.player, w.roster)) return false;
   return true;
 }
 

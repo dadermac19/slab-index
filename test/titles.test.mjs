@@ -46,3 +46,12 @@ test('World Cup and 1st Edition are separate products; second list of costly wor
   assert.equal(r('2023 Prizm Victor Wembanyama Selections PSA 10').parallel, 'Selections');
   assert.equal(r('2023 Topps Chrome Ohtani Copper PSA 10').parallel, 'Copper');
 });
+
+test('third round: Sapphire and Chrome read when split from the brand; more inserts', () => {
+  const r = (t) => E.parseTitle(t);
+  assert.equal(r('2024 Topps Caleb Williams Chrome PSA 10').set, 'Topps Chrome');
+  assert.equal(r('2024 Topps Chrome Elly De La Cruz Sapphire PSA 10').set, 'Topps Chrome Sapphire');
+  assert.equal(r('2023 Donruss Optic Wembanyama Kings PSA 10').parallel, 'Kings');
+  assert.equal(r('2023 Donruss Optic De\'Aaron Fox Sacramento Kings PSA 10').parallel, 'Base');
+  assert.equal(r('2023 Mosaic Wembanyama Visionary PSA 10').parallel, 'Visionary');
+});

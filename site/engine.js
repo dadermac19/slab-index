@@ -389,7 +389,7 @@
     'Concourse', 'Premier Level', 'Club Level', 'Field Level', 'Mezzanine', // Select's levels: different cards at different prices
     // Measured on real sales as costly when filed as base (Dec 2026): case hits and short prints sell 3-10x base, the rest at 0.4-0.7x.
     'Young Guns', 'Zebra', 'Genesis', 'Renaissance', 'Landmarks', 'Planetary Pursuit', 'Sparkle', 'Canvas', 'Fluorescent', 'Notoriety', 'Chronicles', 'Image Variation', 'Variation', 'SSP', 'Debut',
-    "Season's Best", 'Rare', 'Family Affair', 'Terrors', 'Dual', 'Cactus Jack', 'Icons', 'Electric', 'Retro', 'Future Watch', 'Copper', 'Retail', 'DNA', 'Pristine'];
+    "Season's Best", 'Rare', 'Family Affair', 'Terrors', 'Dual', 'Cactus Jack', 'Icons', 'Electric', 'Retro', 'Future Watch', 'Copper', 'Retail', 'DNA', 'Pristine', 'Sunday', 'Visionary', 'Shadow', 'Etch', 'Negative'];
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // One compiled whole-word pattern per name, tried only on titles that contain the name at all: titles are parsed by the 100,000.
   const words = (names) => names.map(s => ({ s, low: s.toLowerCase(), re: new RegExp('\\b' + reEsc(s) + '\\b', 'i') }));
@@ -406,6 +406,9 @@
     const specific = sm.filter(x => !BRANDS.includes(x.s));
     const pick = specific.length ? specific : sm;
     if (pick.length) out.set = pick.sort((a, b) => b.s.length - a.s.length)[0].s;
+    if (/\bchrome\b/i.test(t) && (out.set === 'Topps' || out.set === 'Bowman')) out.set += ' Chrome';
+    if (out.set === 'Chrome' && /\b(topps|bowman)\b/i.test(t)) out.set = (/\bbowman\b/i.test(t) ? 'Bowman' : 'Topps') + ' Chrome';
+    if (/\bsapphire\b/i.test(t) && out.set && !/sapphire/i.test(out.set)) { if (/^Topps( Chrome)?$/.test(out.set)) out.set = 'Topps Chrome Sapphire'; else if (/^Bowman( Chrome)?$/.test(out.set)) out.set = 'Bowman Chrome Sapphire'; }
     if (out.set === 'Topps Sapphire') out.set = 'Topps Chrome Sapphire'; if (out.set === 'Bowman Sapphire') out.set = 'Bowman Chrome Sapphire';
     if (out.set === 'Cosmic Chrome') out.set = 'Topps Cosmic Chrome';
     if (out.set === 'Topps Chrome Black' && out.year && out.year < 2021) out.set = 'Topps Chrome'; // the Black product started in 2021; earlier "Chrome Black" is a parallel
@@ -431,6 +434,7 @@
     const inserts = INSERT_WORDS.filter(x => low.includes(x.low) && x.re.test(t)).map(x => x.s);
     if (/\b(patch|rpa|jersey|relic|memorabilia)\b/i.test(t) && !/\bjersey (number|#|no)/i.test(t)) inserts.push('Patch');
     if (/\buptown\b/i.test(t) && !inserts.includes('Uptowns')) inserts.push('Uptowns');
+    if (out.set === 'Optic' && /\bkings\b/i.test(t) && !/\b(sacramento|la|los angeles|court) kings\b/i.test(t)) inserts.push('Kings'); // Optic's Kings insert, not the team
     if (/\bselections\b/i.test(t) && !inserts.includes('Artistic Selections')) inserts.push('Selections');
     if (/\baffair\b/i.test(t) && !inserts.includes('Family Affair')) inserts.push('Family Affair');
     if (/\bfuture stars?\b/i.test(t) && !inserts.includes('Future Stars')) inserts.push('Future Stars');

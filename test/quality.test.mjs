@@ -9,3 +9,10 @@ test('player names and junk filter', () => {
   assert.equal(keepRow({ price: 0.5, title: '2018 Prizm Luka Doncic' }, { player: 'Luka Doncic' }), false);
   assert.equal(keepRow({ price: 50, title: '2018 Prizm Luka Doncic Silver PSA 10' }, { player: 'Luka Doncic' }), true);
 });
+
+test('a title naming another tracked player is not our card; checklists dropped', () => {
+  const roster = ['Connor Bedard', 'Matvei Michkov', 'Leo Carlsson'];
+  assert.equal(keepRow({ price: 50, title: '2023 Upper Deck Young Guns Connor Bedard PSA 10' }, { player: 'Connor Bedard', roster }), true);
+  assert.equal(keepRow({ price: 50, title: '2023 Upper Deck Rookie Class Connor Bedard Leo Carlsson PSA 10' }, { player: 'Connor Bedard', roster }), false);
+  assert.equal(keepRow({ price: 5, title: '2023 Upper Deck Connor Bedard Checklist PSA 10' }, { player: 'Connor Bedard', roster }), false);
+});
