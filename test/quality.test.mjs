@@ -27,3 +27,7 @@ test('single-player slash titles and Triple Threads are kept', () => {
   assert.equal(keepRow({ price: 50, title: '2024 Topps Chrome Caleb Williams Red/White/Blue PSA/DNA 10' }, { player: 'Caleb Williams' }), true);
   assert.equal(keepRow({ price: 50, title: '2024 Topps Triple Threads Caleb Williams Auto /99' }, { player: 'Caleb Williams' }), true);
 });
+
+test('one player with a dual patch is kept', () => {
+  assert.equal(keepRow({ price: 50, title: '2024 Prizm Caleb Williams Dual Patch Auto /25' }, { player: 'Caleb Williams' }), true);
+});
