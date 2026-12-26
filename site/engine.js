@@ -28,19 +28,25 @@
   const cardKeyOf = (s) => `${s.player}|${setKeyOf(s)}|${s.parallel}`;
 
   // ---------- linear algebra
-  function solve(A, b) {
-    const n = b.length, M = A.map((r, i) => r.concat([b[i]]));
-    for (let c = 0; c < n; c++) {
-      let p = c;
-      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
-      if (Math.abs(M[p][c]) < 1e-10) return null;
-      [M[c], M[p]] = [M[p], M[c]];
-      for (let r = 0; r < n; r++) if (r !== c) {
-        const f = M[r][c] / M[c][c];
-        if (f) for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+  /** Solves A x = b for a symmetric positive definite A (n × n, row by row) and gives the diagonal of A's inverse, from one
+   *  factorisation (Cholesky). null when A is singular. A product can have hundreds of versions, so one solve per version is far too slow. */
+  function solveSym(A, b, n) {
+    const L = Float64Array.from(A);
+    for (let i = 0; i < n; i++) {
+      const I = i * n;
+      for (let j = 0; j <= i; j++) {
+        const J = j * n; let v = L[I + j];
+        for (let k = 0; k < j; k++) v -= L[I + k] * L[J + k];
+        if (i === j) { if (!(v > 1e-10)) return null; L[I + i] = Math.sqrt(v); } else L[I + j] = v / L[J + j];
       }
     }
-    return M.map((r, i) => r[n] / r[i]);
+    const x = new Float64Array(n), inv = new Float64Array(n), y = new Float64Array(n);
+    for (let i = 0; i < n; i++) { let v = b[i]; for (let k = 0; k < i; k++) v -= L[i * n + k] * x[k]; x[i] = v / L[i * n + i]; }
+    for (let i = n - 1; i >= 0; i--) { let v = x[i]; for (let k = i + 1; k < n; k++) v -= L[k * n + i] * x[k]; x[i] = v / L[i * n + i]; }
+    for (let c = 0; c < n; c++) { // column c of L's inverse; its squares add up to the inverse's diagonal
+      for (let i = c; i < n; i++) { let v = i === c ? 1 : 0; const I = i * n; for (let k = c; k < i; k++) v -= L[I + k] * y[k]; y[i] = v / L[I + i]; inv[c] += y[i] * y[i]; }
+    }
+    return { x, inv };
   }
 
   const ONE = [1], NONE = []; // shared rows for withinOLS
@@ -79,17 +85,13 @@
     const idx = ok.map((v, j) => v ? j : -1).filter(j => j >= 0);
     const beta = new Array(k).fill(NaN), se = new Array(k).fill(NaN);
     if (!idx.length) return { beta, se, ok: ok.map(() => false) };
-    const A = idx.map(a => idx.map(b => XtX[a * k + b])), bb = idx.map(a => Xty[a]);
-    const sol = solve(A, bb);
+    const n = idx.length, A = new Float64Array(n * n), b = idx.map(a => Xty[a]);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) A[i * n + j] = XtX[idx[i] * k + idx[j]];
+    const sol = solveSym(A, b, n);
     if (!sol) return { beta, se, ok: ok.map(() => false) };
-    idx.forEach((j, i) => beta[j] = sol[i]);
-    const ssr = Math.max(yy - sol.reduce((a, b, i) => a + b * bb[i], 0), 0); // what the fit leaves unexplained
-    const dof = Math.max(used - idx.length - groups, 1), s2 = ssr / dof;
-    idx.forEach((j, i) => {
-      const e = idx.map((_, q) => q === i ? 1 : 0);
-      const col = solve(A, e);
-      se[j] = col ? Math.sqrt(Math.max(s2 * col[i], 0)) : NaN;
-    });
+    const ssr = Math.max(yy - b.reduce((a, v, i) => a + v * sol.x[i], 0), 0); // what the fit leaves unexplained
+    const s2 = ssr / Math.max(used - n - groups, 1);
+    idx.forEach((j, i) => { beta[j] = sol.x[i]; se[j] = Math.sqrt(Math.max(s2 * sol.inv[i], 0)); });
     return { beta, se, ok, n: used };
   }
 
@@ -257,7 +259,8 @@
     const players = [...byPlayer.keys()];
     const market = new Array(T + 1).fill(0).map((_, w) => mean(players.map(p => d.get(p)[w])));
 
-    const cards = [...groupBy(sales, s => s.card)].map(([k, ss]) => ({
+    const byCard = groupBy(sales, s => s.card);
+    const cards = [...byCard].map(([k, ss]) => ({
       key: k, player: ss[0].player, year: ss[0].year, set: ss[0].set, setKey: ss[0].setKey, parallel: ss[0].parallel,
       run: runOf(ss[0]), n: ss.length, last: ss.reduce((a, s) => s.t > a.t ? s : a, ss[0]),
       grades: [...count(ss, s => s.gk).keys()],
@@ -276,20 +279,20 @@
     // price trend taken out, then the two versions are compared inside the same player and set, so only the parallel differs.
     // Autographs are a different product from the same print run without one, so they are never mixed.
     const autoRe = /\bauto\b/i, versionOf = (s) => s.run ? '/' + (+s.run) + (autoRe.test(s.parallel) ? ' Auto' : '') : s.parallel;
-    const versions = [...count(sales, versionOf)].map(([key, n]) => ({ key, n, run: key[0] === '/' ? parseInt(key.slice(1), 10) : null }))
+    const byVersion = groupBy(sales, versionOf), versions = [...byVersion].map(([key, l]) => ({ key, n: l.length, run: key[0] === '/' ? parseInt(key.slice(1), 10) : null }))
       .sort((a, b) => (a.run || (a.key === 'Base' ? 1e9 : 1e8)) - (b.run || (b.key === 'Base' ? 1e9 : 1e8)) || b.n - a.n);
     const resSd = Math.max(0.15, Math.min(0.6, Math.sqrt(mean(sales.map(s => s.resid * s.resid))) || 0.3));
+    // One version's sales in a stretch of weeks: total and count per player and set. Kept, because every comparison with Base needs Base's.
+    const sumsOf = new Map(), versionSums = (k, from, to, setKey) => {
+      const key = [k, from, to, setKey || ''].join('|'); let m = sumsOf.get(key); if (m) return m;
+      m = new Map(); for (const s of byVersion.get(k) || []) { if (s.week < from || s.week > to || (setKey && s.setKey !== setKey)) continue; const c0 = s.player + '|' + s.setKey, x = m.get(c0); if (x) { x[0] += s.lp - s.g - s.d; x[1]++; } else m.set(c0, [s.lp - s.g - s.d, 1]); }
+      if (sumsOf.size > 2000) sumsOf.clear(); sumsOf.set(key, m); return m;
+    };
     const compareVersions = (a, b, from, to, setKey) => {
-      const cells = new Map(); let na = 0, nb = 0;
-      for (const s of sales) {
-        if (s.week < from || s.week > to || (setKey && s.setKey !== setKey)) continue;
-        const k = versionOf(s); if (k !== a && k !== b) continue;
-        const c0 = s.player + '|' + s.setKey, c1 = cells.get(c0) || [0, 0, 0, 0], y = s.lp - s.g - s.d;
-        if (k === a) { c1[0] += y; c1[1]++; } else { c1[2] += y; c1[3]++; }
-        cells.set(c0, c1);
-      }
-      let num = 0, den = 0;
-      for (const [ya, n1, yb, n2] of cells.values()) if (n1 && n2) { const w = n1 * n2 / (n1 + n2); num += w * (ya / n1 - yb / n2); den += w; na += n1; nb += n2; }
+      if (a === b) return null;
+      const A = versionSums(a, from, to, setKey), B = versionSums(b, from, to, setKey), few = A.size < B.size ? A : B;
+      let na = 0, nb = 0, num = 0, den = 0;
+      for (const c0 of few.keys()) { const x = A.get(c0), y = B.get(c0); if (!x || !y) continue; const w = x[1] * y[1] / (x[1] + y[1]); num += w * (x[0] / x[1] - y[0] / y[1]); den += w; na += x[1]; nb += y[1]; }
       return den ? { log: num / den, se: resSd / Math.sqrt(den), na, nb } : null;
     };
     const solid = (m) => m && m.se < 0.25 && m.na >= 3 && m.nb >= 3; // otherwise it is a couple of sales, not an index
@@ -305,60 +308,56 @@
       return out;
     };
 
-    const model = { versions, versionOf, versionNow, versionSeries, sales, T, t0, weekDate, daily, ratioSeries, ratioNow, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer };
+    const model = { versions, versionOf, versionNow, versionSeries, sales, T, t0, weekDate, daily, ratioSeries, ratioNow, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer, byCard, recentOf: new Map() };
     model.value = (target) => valueCard(model, target);
     return model;
   }
 
+  const COMP_GROUPS = ['Exact card and grade', 'Same card, other grades', 'Same set, other parallels', 'Other sets of this player'];
+  const STRUCT = [0, 0.05 ** 2, 0.10 ** 2, 0.15 ** 2];
+  // A card page values every version of its card, each from up to thousands of the player's sales, so the sums are made in one
+  // pass and the list of comps (`rows`) is only built when a screen asks for it.
   function valueCard(M, tg) {
     const ps = M.byPlayer.get(tg.player) || [];
     if (!ps.length) return null;
-    let comps = ps.filter(s => s.week > M.T - 26);
-    if (comps.length < 5) comps = ps;
+    let comps = M.recentOf.get(tg.player); // the last 26 weeks, or everything when that is under 5 sales
+    if (!comps) { comps = ps.filter(s => s.week > M.T - 26); if (comps.length < 5) comps = ps; M.recentOf.set(tg.player, comps); }
     const setKey = `${tg.year} ${tg.set}`;
     const gT = M.gradeNow(tg.gk), vT = M.parVal(setKey, tg.parallel, tg.run);
     const cT = M.c.has(tg.player + '|' + setKey) ? M.c.get(tg.player + '|' + setKey) : mean(comps.map(s => s.cc));
-    const dT = M.d.get(tg.player)[M.T];
-    const rows = comps.map(s => {
-      const adj = { grade: gT - s.g, parallel: vT - s.v, set: cT - s.cc, time: dT - s.d };
-      const implied = Math.exp(s.lp + adj.grade + adj.parallel + adj.set + adj.time);
-      const sameSet = s.setKey === setKey, samePar = s.parallel === tg.parallel, sameGrade = s.gk === tg.gk;
-      const varI = V.sale + V.perWeek * (M.T - s.week) + V.gradeStep * Math.abs(gradePos(s.gk) - gradePos(tg.gk))
-        + (samePar ? 0 : V.parallel) + (sameSet ? 0 : V.set);
-      const group = sameSet && samePar ? (sameGrade ? 'Exact card and grade' : 'Same card, other grades')
-        : sameSet ? 'Same set, other parallels' : 'Other sets of this player';
-      return { s, adj, implied, w: 1 / varI, group };
-    });
+    const dT = M.d.get(tg.player)[M.T], sumT = gT + vT + cT + dT, posT = gradePos(tg.gk), posOf = new Map();
+    const pos = (gk) => { let p = posOf.get(gk); if (p === undefined) posOf.set(gk, p = V.gradeStep * Math.abs(gradePos(gk) - posT)); return p; };
+    const groupNo = (s) => s.setKey !== setKey ? 3 : s.parallel !== tg.parallel ? 2 : s.gk === tg.gk ? 0 : 1;
+    const weight = (s) => 1 / (V.sale + V.perWeek * (M.T - s.week) + pos(s.gk) + (s.parallel === tg.parallel ? 0 : V.parallel) + (s.setKey === setKey ? 0 : V.set));
+    const n = [0, 0, 0, 0], w = [0, 0, 0, 0], wl = [0, 0, 0, 0];
+    for (const s of comps) { const g = groupNo(s), k = weight(s); n[g]++; w[g] += k; wl[g] += k * (s.lp + sumT - s.g - s.v - s.cc - s.d); }
     // Two-level blend. Comps in one group share the same translation error (one parallel multiple,
     // one grade multiple), so a group of 300 comps is not 300 independent votes. Each group's
     // variance = sampling variance + a shared structural error (GUESS), then groups are blended.
-    const order = ['Exact card and grade', 'Same card, other grades', 'Same set, other parallels', 'Other sets of this player'];
-    const STRUCT = { 'Exact card and grade': 0, 'Same card, other grades': 0.05 ** 2, 'Same set, other parallels': 0.10 ** 2, 'Other sets of this player': 0.15 ** 2 };
-    const groups = order.map(label => {
-      const g = rows.filter(r => r.group === label);
-      if (!g.length) return { label, n: 0, share: 0, est: null };
-      const w = g.reduce((a, r) => a + r.w, 0);
-      const logm = g.reduce((a, r) => a + r.w * Math.log(r.implied), 0) / w;
-      g.forEach(r => r.within = r.w / w);
-      return { label, n: g.length, w, logm, varG: 1 / w + STRUCT[label], est: Math.exp(logm) };
-    });
+    const groups = COMP_GROUPS.map((label, g) => n[g] ? { label, n: n[g], w: w[g], logm: wl[g] / w[g], varG: 1 / w[g] + STRUCT[g], est: Math.exp(wl[g] / w[g]) } : { label, n: 0, share: 0, est: null });
     const live = groups.filter(g => g.n);
     const GW = live.reduce((a, g) => a + 1 / g.varG, 0);
     groups.forEach(g => g.share = g.n ? (1 / g.varG) / GW : 0);
-    rows.forEach(r => r.share = groups.find(g => g.label === r.group).share * r.within);
     const logEst = live.reduce((a, g) => a + g.share * g.logm, 0);
     const seFair = Math.sqrt(1 / GW + V.floor), seSale = Math.sqrt(seFair ** 2 + V.sale);
     // CardLadder-style baseline: last sale of this exact card & grade × market move since
-    const exact = ps.filter(s => s.setKey === setKey && s.parallel === tg.parallel && s.gk === tg.gk);
+    const exact = (M.byCard.get(cardKeyOf(tg)) || []).filter(s => s.gk === tg.gk);
     let baseline = null;
     if (exact.length) {
       const last = exact.reduce((a, s) => s.t > a.t ? s : a, exact[0]);
       baseline = { value: last.price * Math.exp(M.market[M.T] - M.market[last.week]), last };
     }
     const exactRecent = exact.filter(s => s.week > M.T - 13).map(s => s.price * Math.exp(dT - s.d));
+    let rows = null;
     return {
       value: Math.exp(logEst), lo: Math.exp(logEst - Z80 * seSale), hi: Math.exp(logEst + Z80 * seSale),
-      seFair, n: rows.length, rows: rows.sort((a, b) => b.share - a.share || b.s.t - a.s.t), groups, baseline,
+      seFair, n: comps.length, groups, baseline,
+      get rows() {
+        return rows || (rows = comps.map(s => {
+          const adj = { grade: gT - s.g, parallel: vT - s.v, set: cT - s.cc, time: dT - s.d }, g = groupNo(s), k = weight(s), within = k / w[g];
+          return { s, adj, implied: Math.exp(s.lp + adj.grade + adj.parallel + adj.set + adj.time), w: k, group: COMP_GROUPS[g], within, share: groups[g].share * within };
+        }).sort((a, b) => b.share - a.share || b.s.t - a.s.t));
+      },
       exactMedian: exactRecent.length ? median(exactRecent) : null, exactCount: exactRecent.length,
       parts: { gT, vT, cT, dT },
     };

@@ -14,6 +14,8 @@ if (r.error) process.exit(1);
 seen.requests = 0; t = Date.now(); const again = await P.allSales({ read: E.rowsFromPulled });
 console.log('check for new sales:', JSON.stringify({ sales: again.sales.length, requests: seen.requests, took: secs() }));
 t = Date.now(); const M = E.buildModel(again.sales); console.log('indexes built:', secs());
+t = Date.now(); for (const c of M.cards.slice(0, 100)) M.value({ ...c, gk: 'PSA 10' }); console.log('100 busiest cards valued:', secs());
+t = Date.now(); E.buildIndexes(M, { method: 'adjusted', weight: 'price' }); console.log('sport and player indexes:', secs());
 const last = M.daily.filter(d => d.count).slice(-10); console.log('sales per day, newest 10 days with sales:', JSON.stringify(last.map(d => [d.date, d.count])));
 const by = {}; for (const d of M.daily) by[d.date.slice(0, 7)] = (by[d.date.slice(0, 7)] || 0) + d.count; console.log('sales per month:', JSON.stringify(by));
 console.log('grades with a price history:', Object.keys(M.series).length, 'cards:', M.cards.length, 'players:', M.players.length);
