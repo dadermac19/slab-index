@@ -84,8 +84,27 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   const pulledAt = new Date().toISOString();
   if (fetchImpl) globalThis.fetch = fetchImpl;
   let stop = false, runOldest = '', runNewest = '', skipped = 0, dropped = 0;
+  const room = () => !stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP && writesToday + (insertRows.written || 0) < PULL_WRITE_BUDGET;
   try {
-  while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP && writesToday + (insertRows.written || 0) < PULL_WRITE_BUDGET) {
+  // Each day starts with the newest sales: every tracked player over the last 3 days, before any older history.
+  if ((await kvGet(env, 'recent_day')) !== today) { await kvSet(env, 'recent_day', today); await kvSet(env, 'recent_i', 0); await kvSet(env, 'recent_cursor', ''); await kvSet(env, 'recent_pages', 0); }
+  let ri = +(await kvGet(env, 'recent_i', 0)), rc = (await kvGet(env, 'recent_cursor', '')) || null, rp = +(await kvGet(env, 'recent_pages', 0));
+  const rFrom = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
+  while (ri < ROSTER.length && room()) {
+    const w = { query: ROSTER[ri], player: ROSTER[ri] };
+    const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: rFrom, cursor: rc, limit: PAGE_SIZE }); fetches++;
+    if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } rc = null; }
+    else {
+      used += r.list.length;
+      const rows = TCA.rows(r.list, w).filter(x => keepRow(x, { ...w, roster: ROSTER })).map(x => toRow(x, pulledAt)); dropped += r.list.length - rows.length;
+      stored += await insertRows(env, rows);
+      for (const x of rows) if (x.date && !x.lot) { if (x.date > runNewest) runNewest = x.date; if (!runOldest || x.date < runOldest) runOldest = x.date; }
+      rc = r.next || null; rp++;
+    }
+    if (!rc || rp >= RECENT_PAGES) { rc = null; rp = 0; ri++; }
+  }
+  await kvSet(env, 'recent_i', ri); await kvSet(env, 'recent_cursor', rc || ''); await kvSet(env, 'recent_pages', rp);
+  while (room()) {
     const idx = cur % SEARCHES.length, w = SEARCHES[idx];
     // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
     // numbered parallel of the same card is what the grade and serial indexes learn from.
@@ -137,6 +156,7 @@ async function purge(env, opts = {}) {
   return { deletedSales: a.meta.changes, deletedIndexValues: b.meta.changes, pullEnabled: false };
 }
 // ---------- Migrations + re-parse (parser improvements reach rows already stored; a few hundred rows a tick, inside D1 limits)
+const RECENT_DAYS = 3, RECENT_PAGES = 5;
 const SCHEMA_V = 5, PARSER_V = 5; // 3: autographs, season years, slab grades and inserts read correctly; 4: one short name per grading company; 5: more inserts and Select levels
 async function migrate(env) {
   if (+(await kvGet(env, 'schema_v', 1)) < 2) {
