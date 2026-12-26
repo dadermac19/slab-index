@@ -31,3 +31,10 @@ test('single-player slash titles and Triple Threads are kept', () => {
 test('one player with a dual patch is kept', () => {
   assert.equal(keepRow({ price: 50, title: '2024 Prizm Caleb Williams Dual Patch Auto /25' }, { player: 'Caleb Williams' }), true);
 });
+
+test('checking a page of sales stays well inside the store\'s 10 ms processing limit', () => {
+  const roster = Array.from({ length: 34 }, (_, i) => `First${i} Last${i}`), rows = Array.from({ length: 5000 }, (_, i) => ({ price: 20, title: `2018 Panini Prizm First${i % 34} Last${i % 34} #${i} Silver Prizm PSA 10 GEM MINT Basketball Card RC` }));
+  const go = () => rows.filter((x, i) => keepRow(x, { player: `First${i % 34} Last${i % 34}`, roster })).length; go();
+  const t = performance.now(); assert.equal(go(), 5000); const per500 = (performance.now() - t) / 10;
+  assert.ok(per500 < 10, `${per500.toFixed(1)} ms for 500 rows`); // about 2 ms here; the version that broke the store took about 35
+});
