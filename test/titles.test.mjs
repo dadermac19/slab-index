@@ -24,3 +24,34 @@ test('an autograph and the same print run without one are compared as two versio
   const M = E.buildModel(rows); assert.deepEqual(M.versions.map(v => [v.key, v.run]).sort(), [['/25 Auto', 25], ['/25', 25]]);
   assert.ok(Math.abs(M.versionNow('/25 Auto', '/25').ratio - 4) < 0.1);
 });
+
+test('costly inserts and short prints are not base', () => {
+  const par = (t) => E.parseTitle(t).parallel;
+  assert.equal(par('2023-24 Upper Deck Young Guns Connor Bedard #201 PSA 10'), 'Young Guns');
+  assert.equal(par('2024 Topps Chrome Uptown Shohei Ohtani PSA 9'), 'Uptowns');
+  assert.equal(par('2024 Topps Series 1 Elly De La Cruz Image Variation SSP PSA 10'), 'Image Variation SSP');
+  assert.equal(par('2024 Topps Heritage Jackson Holliday SP PSA 10'), 'SP');
+  assert.equal(par('2023 SP Authentic Connor Bedard PSA 10').includes('SP'), false);
+  assert.equal(par('2024 Prizm Zebra Caitlin Clark PSA 10'), 'Zebra');
+  assert.equal(par('2024 Topps Chrome Wemby UV-12 PSA 10'), 'UV');
+  assert.equal(par('2024 Topps Chrome Caleb Williams PSA 10'), 'Base');
+});
+
+test('World Cup and 1st Edition are separate products; second list of costly words', () => {
+  const r = (t) => E.parseTitle(t);
+  assert.equal(r('2022 Panini Prizm World Cup Lionel Messi PSA 10').set, 'Prizm World Cup');
+  assert.equal(r('2024 Bowman 1st Edition Jackson Holliday PSA 10').set, 'Bowman 1st Edition');
+  assert.equal(r('2024 Prizm Draft Picks Caleb Williams PSA 10').set, 'Prizm Draft Picks');
+  assert.equal(r("2023 Topps Chrome Season's Best Elly De La Cruz PSA 10").parallel, "Season's Best");
+  assert.equal(r('2023 Prizm Victor Wembanyama Selections PSA 10').parallel, 'Selections');
+  assert.equal(r('2023 Topps Chrome Ohtani Copper PSA 10').parallel, 'Copper');
+});
+
+test('third round: Sapphire and Chrome read when split from the brand; more inserts', () => {
+  const r = (t) => E.parseTitle(t);
+  assert.equal(r('2024 Topps Caleb Williams Chrome PSA 10').set, 'Topps Chrome');
+  assert.equal(r('2024 Topps Chrome Elly De La Cruz Sapphire PSA 10').set, 'Topps Chrome Sapphire');
+  assert.equal(r('2023 Donruss Optic Wembanyama Kings PSA 10').parallel, 'Kings');
+  assert.equal(r('2023 Donruss Optic De\'Aaron Fox Sacramento Kings PSA 10').parallel, 'Base');
+  assert.equal(r('2023 Mosaic Wembanyama Visionary PSA 10').parallel, 'Visionary');
+});

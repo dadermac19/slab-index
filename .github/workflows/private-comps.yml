@@ -137,4 +137,4 @@ jobs:
               done ;;
             purge-all-card-api-data) curl -sf -X POST -H "$A" -d '{"confirm":"DELETE-CARD-API"}' "$U/purge" ;;
           esac
-          echo; curl -sf -H "$A" "$U/status" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({salesStored:j.sales.n,oldestSale:j.sales.oldest,newestSale:j.sales.newest,indexValues:j.indexValues,pullEnabled:j.pullEnabled,subscribed:j.subscribed,trialEnd:j.trialEnd,purgeAfter:j.purgeAfter,lastPull:j.lastPull&&{at:j.lastPull.at,stored:j.lastPull.stored,errors:j.lastPull.errors}}))})'
+          echo; curl -sf -H "$A" "$U/status?ids=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({salesStored:j.sales.n,oldestSale:j.sales.oldest,newestSale:j.sales.newest,indexValues:j.indexValues,pullEnabled:j.pullEnabled,subscribed:j.subscribed,trialEnd:j.trialEnd,purgeAfter:j.purgeAfter,lastPull:j.lastPull&&{at:j.lastPull.at,stored:j.lastPull.stored,dropped:j.lastPull.dropped,errors:j.lastPull.errors},today:j.today,ids:j.ids}))})'

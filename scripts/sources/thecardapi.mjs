@@ -16,7 +16,9 @@ export async function sales(key, q, { from, to, cursor, limit } = {}) {
 }
 // Field names confirmed against a live response on 2026-12-24 (data[], pagination, meta; 25 sales a page):
 // id, platform, listing_type/sale_type, title, sale_date/sold_at, price, price_usd, currency, listing_url, grade, grader,
-// grading_company, cert, price_confirmed, year, card_number, print_run, ucid (their card id), match_confidence…
+// grading_company, cert, price_confirmed, year, card_number, print_run, match_confidence and The Card API's catalog ids:
+// ucid = the exact card version, cfid = that card across every version in its release (base and all parallels),
+// usid = the checklist (base set or one parallel's checklist), urid = the release (e.g. "2025 Topps Chrome").
 export function rows(list, w) {
   return list.map(it => {
     const market = MARKET[String(it.platform || '').toLowerCase().replace(/\s+/g, '_')] || it.platform || 'Unknown';
@@ -29,7 +31,8 @@ export function rows(list, w) {
       id: eb ? 'ebay:' + eb : 'tca:' + it.id, source: 'The Card API', market, date: iso(it.sale_date || it.sold_at), price,
       priceNote: confirmed ? null : 'best-offer-unknown', saleType: /offer/.test(st) ? 'best-offer' : /winning_bid|auction/.test(st) || (!st && /auction/.test(lt)) ? 'auction' : /list_price|fixed|buy.?it.?now/.test(st) || (!st && /fixed/.test(lt)) ? 'fixed' : null,
       title: it.title, url: it.listing_url || '', player: w.player, sport: w.sport || '', grader: normGrader(it.grading_company || it.grader), grade: normGrade(it.grade),
-      cert: it.cert ? String(it.cert).replace(/[^0-9-]/g, '') || null : null, year: it.year || null, run: num(it.print_run) || null, ucid: it.ucid || null, cardNumber: it.card_number || null, manufacturer: it.manufacturer || null,
+      cert: it.cert ? String(it.cert).replace(/[^0-9-]/g, '') || null : null, year: it.year || null, run: num(it.print_run) || null, ucid: it.ucid || null, cfid: it.cfid || null, usid: it.usid || null, urid: it.urid || null, matchConfidence: num(it.match_confidence) || null, cardNumber: it.card_number || null, manufacturer: it.manufacturer || null,
     };
   }).filter(r => r.price > 0 && r.date && r.title);
 }
+

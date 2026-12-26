@@ -5,6 +5,7 @@
 import '../../../site/engine.js';
 import * as TCA from '../../../scripts/sources/thecardapi.mjs';
 import SEARCHES from './searches.json';
+const ROSTER = [...new Set(SEARCHES.map(w => w.player).filter(p => p && p.includes(' ')))];
 import { handleInsights, purgeInsights } from './insights.js';
 import { parseCert, psaLookup } from '../../../scripts/lib/certs.mjs';
 import { keepRow, namesPlayer } from '../../../scripts/lib/quality.mjs';
@@ -13,10 +14,12 @@ const PROVIDER = 'thecardapi';
 // Cloudflare D1 free tier (enforced since 2026-09-01): 100,000 rows written and 5,000,000 read a day, 500 MB a database.
 // A stored sale writes ~3 rows (table, its text key, the card index; the cert index only when a cert exists), so at most
 // DAILY_STORE_CAP new sales a day leaves room for kv, derived results and the app; status counts come from kv.
+// The pull also stops once its own measured D1 row writes (meta.rows_written) reach PULL_WRITE_BUDGET for the UTC day,
+// leaving ~35k for re-parses, migrations, the nightly derived results and the pricing job.
 // Builder trial (thecardapi.com/pricing, 2026-12-24): 50,000 sales rows a day, 1 year of history.
 // Cloudflare's free plan allows 50 outbound requests per run, so a run makes at most FETCHES_PER_RUN calls and
 // resumes a search's paging on the next run.
-const PAGE_SIZE = 100, FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 28000, LOOKBACK_DAYS = 365;
+const PAGE_SIZE = 100, FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 28000, PULL_WRITE_BUDGET = 65000, LOOKBACK_DAYS = 365;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
 const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', Vary: 'Origin' } : {}; };
@@ -33,14 +36,15 @@ export function toRow(r, pulledAt) {
   const grader = r.grader || (p.grader === 'Raw' ? 'Raw' : p.grader), grade = r.grade ?? p.grade;
   return { id: r.id, provider: PROVIDER, pulled_at: pulledAt, source: r.source, market: r.market, date: r.date, price: r.price, price_note: r.priceNote || null,
     sale_type: r.saleType || null, title: r.title, url: r.url || null, player: r.player, year: r.year || p.year || null, set_name: p.set || 'Unknown set', parallel: p.parallel || 'Base',
-    run: r.run || p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: r.cert || E.certFromTitle(r.title) || null, ucid: r.ucid || null, card_number: r.cardNumber || null, manufacturer: r.manufacturer || null, lot: p.lot };
+    run: r.run || p.run || null, grader: grader || null, grade: grade || null, gk: E.gradeKey(grader, grade), cert: r.cert || E.certFromTitle(r.title) || null, ucid: r.ucid || null, cfid: r.cfid || null, usid: r.usid || null, urid: r.urid || null, match_conf: r.matchConfidence || null, card_number: r.cardNumber || null, manufacturer: r.manufacturer || null, lot: p.lot };
 }
-const COLS = ['id', 'provider', 'pulled_at', 'source', 'market', 'date', 'price', 'price_note', 'sale_type', 'title', 'url', 'player', 'year', 'set_name', 'parallel', 'run', 'grader', 'grade', 'gk', 'cert', 'ucid', 'card_number', 'manufacturer'];
+const COLS = ['id', 'provider', 'pulled_at', 'source', 'market', 'date', 'price', 'price_note', 'sale_type', 'title', 'url', 'player', 'year', 'set_name', 'parallel', 'run', 'grader', 'grade', 'gk', 'cert', 'ucid', 'cfid', 'usid', 'urid', 'match_conf', 'card_number', 'manufacturer'];
 async function insertRows(env, rows) {
   const stmt = env.DB.prepare(`INSERT OR IGNORE INTO sales (${COLS.join(',')}) VALUES (${COLS.map(() => '?').join(',')})`);
   const batch = rows.filter(r => !r.lot && r.id && r.player).map(r => stmt.bind(...COLS.map(c => r[c] ?? null)));
-  let added = 0;
-  for (let i = 0; i < batch.length; i += 100) { const r = await env.DB.batch(batch.slice(i, i + 100)); added += r.reduce((a, x) => a + (x.meta.changes || 0), 0); }
+  let added = 0, written = 0;
+  for (let i = 0; i < batch.length; i += 100) { const r = await env.DB.batch(batch.slice(i, i + 100)); added += r.reduce((a, x) => a + (x.meta.changes || 0), 0); written += r.reduce((a, x) => a + (x.meta.rows_written || 0), 0); }
+  insertRows.written = (insertRows.written || 0) + written;
   return added;
 }
 // Counters for /status, written once per run (not per page: every kv write is a D1 row write).
@@ -63,6 +67,9 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   if (used >= DAILY_ROW_CAP) return { skipped: 'daily row cap reached' };
   let storedToday = (await kvGet(env, 'store_day')) === today ? +(await kvGet(env, 'stored_today', 0)) : 0;
   if (storedToday >= DAILY_STORE_CAP) return { skipped: 'daily database write cap reached' };
+  const writesToday = (await kvGet(env, 'store_day')) === today ? +(await kvGet(env, 'writes_today', 0)) : 0;
+  if (writesToday >= PULL_WRITE_BUDGET) return { skipped: 'daily write budget reached' };
+  insertRows.written = 0;
   let cur = +(await kvGet(env, 'cursor', 0)) % SEARCHES.length, stored = 0, done = 0, fetches = 0, errors = [];
   let cursor = (await kvGet(env, 'page_cursor', '')) || null, pages = +(await kvGet(env, 'page_n', 0));
   // After a full pass over every search, wait 6 hours before the next pass (new sales trickle in; rows count against the daily limit).
@@ -75,7 +82,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   if (fetchImpl) globalThis.fetch = fetchImpl;
   let stop = false, runOldest = '', runNewest = '', skipped = 0, dropped = 0;
   try {
-  while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP) {
+  while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP && writesToday + (insertRows.written || 0) < PULL_WRITE_BUDGET) {
     const idx = cur % SEARCHES.length, w = SEARCHES[idx];
     // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
     // numbered parallel of the same card is what the grade and serial indexes learn from.
@@ -86,7 +93,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } cursor = null; }
     else {
       used += r.list.length;
-      const rows = TCA.rows(r.list, w).filter(x => keepRow(x, w)).map(x => toRow(x, pulledAt)); dropped += r.list.length - rows.length;
+      const rows = TCA.rows(r.list, w).filter(x => keepRow(x, { ...w, roster: ROSTER })).map(x => toRow(x, pulledAt)); dropped += r.list.length - rows.length;
       stored += await insertRows(env, rows);
       for (const x of rows) if (x.date && !x.lot) { if (x.date > runNewest) runNewest = x.date; if (!runOldest || x.date < runOldest) runOldest = x.date; }
       if (!rows.length && r.list.length && !errors.includes('rows dropped')) errors.push('rows dropped: check field mapping');
@@ -102,7 +109,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   try {
     await bumpCounts(env, stored, runOldest, runNewest);
     await kvSet(env, 'cursor', cur); await kvSet(env, 'page_cursor', cursor || ''); await kvSet(env, 'page_n', pages);
-    await kvSet(env, 'store_day', today); await kvSet(env, 'stored_today', storedToday + stored);
+    await kvSet(env, 'store_day', today); await kvSet(env, 'stored_today', storedToday + stored); await kvSet(env, 'writes_today', writesToday + (insertRows.written || 0) + 12);
   } catch {}
   await kvSet(env, 'rows_day', today); await kvSet(env, 'rows_used', used);
   await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, fetches, stored, dropped, nextSearch: cur, of: SEARCHES.length, deep, errors: errors.slice(0, 5) }));
@@ -110,9 +117,9 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
 }
 
 // Rows stored before the quality filter existed are kept, but left out when read.
-const good = (r) => r.provider !== 'thecardapi' || keepRow({ price: r.price, title: r.title }, { player: r.player });
+const good = (r) => r.provider !== 'thecardapi' || keepRow({ price: r.price, title: r.title }, { player: r.player, roster: ROSTER });
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,
-  player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, ucid: r.ucid || null, cardNumber: r.card_number || null, private: true });
+  player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, ucid: r.ucid || null, cfid: r.cfid || null, usid: r.usid || null, urid: r.urid || null, matchConfidence: r.match_conf ?? null, cardNumber: r.card_number || null, private: true });
 
 // Terms §5: derived works made during a subscription may be kept if individual records can't be recovered from them;
 // lists of individual sales must go. Index values are kept only if the owner opts in ({"keepDerived": true}).
@@ -127,7 +134,7 @@ async function purge(env, opts = {}) {
   return { deletedSales: a.meta.changes, deletedIndexValues: b.meta.changes, pullEnabled: false };
 }
 // ---------- Migrations + re-parse (parser improvements reach rows already stored; a few hundred rows a tick, inside D1 limits)
-const SCHEMA_V = 4, PARSER_V = 5; // 3: autographs, season years, slab grades and inserts read correctly; 4: one short name per grading company; 5: more inserts and Select levels
+const SCHEMA_V = 5, PARSER_V = 5; // 3: autographs, season years, slab grades and inserts read correctly; 4: one short name per grading company; 5: more inserts and Select levels
 async function migrate(env) {
   if (+(await kvGet(env, 'schema_v', 1)) < 2) {
     for (const c of ['ucid TEXT', 'card_number TEXT', 'manufacturer TEXT']) { try { await env.DB.prepare('ALTER TABLE sales ADD COLUMN ' + c).run(); } catch {} }
@@ -143,7 +150,11 @@ async function migrate(env) {
   if (+(await kvGet(env, 'schema_v', 1)) < 4) {
     // Rows stored before the sale-type fix called auctions "fixed"; the raw type isn't kept, so mark them unknown.
     try { await env.DB.prepare("UPDATE sales SET sale_type = NULL WHERE provider = 'thecardapi' AND sale_type = 'fixed'").run(); } catch {}
-    await kvSet(env, 'schema_v', SCHEMA_V);
+    await kvSet(env, 'schema_v', 4);
+  }
+  if (+(await kvGet(env, 'schema_v', 1)) < 5) {
+    for (const c of ['cfid TEXT', 'usid TEXT', 'urid TEXT', 'match_conf REAL']) { try { await env.DB.prepare('ALTER TABLE sales ADD COLUMN ' + c).run(); } catch {} }
+    await kvSet(env, 'schema_v', 5);
   }
 }
 export async function reparse(env, n = 300) {
@@ -244,7 +255,7 @@ async function publicRoute(req, env, path, q) {
     let sql = 'SELECT date, price, market, title, url, grader, grade, gk, run FROM sales WHERE player = ? AND date >= ?', args = [player, new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10)];
     for (const [k, col] of [['year', 'year'], ['set', 'set_name'], ['parallel', 'parallel'], ['gk', 'gk']]) if (q(k)) { sql += ` AND ${col} = ?`; args.push(k === 'year' ? +q(k) : q(k)); }
     if (!q('set') || !q('gk')) return empty; // one exact card and grade per request
-    const r = (await env.DB.prepare(sql + " AND (price_note IS NULL OR price_note != 'best-offer-unknown') ORDER BY date DESC LIMIT 2000").bind(...args).all()).results.filter(x => keepRow({ price: x.price, title: x.title }, { player }));
+    const r = (await env.DB.prepare(sql + " AND (price_note IS NULL OR price_note != 'best-offer-unknown') ORDER BY date DESC LIMIT 2000").bind(...args).all()).results.filter(x => keepRow({ price: x.price, title: x.title }, { player, roster: ROSTER }));
     const since = (d) => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10), s30 = since(30), s90 = since(90);
     const p30 = r.filter(x => x.date >= s30).map(x => x.price), p90 = r.filter(x => x.date >= s90).map(x => x.price);
     // weekly medians (weeks ending Sunday), only weeks with 3+ sales: a derived series, no single sale recoverable
@@ -321,7 +332,7 @@ export async function handle(req, env) {
     else c = { n: +(await kvGet(env, 'n_sales', 0)), oldest: await kvGet(env, 'oldest', null), newest: await kvGet(env, 'newest', null) };
     c.last = await kvGet(env, 'updated_at', null);
     const iv = await env.DB.prepare('SELECT COUNT(*) n FROM index_values WHERE provider = ?').bind(PROVIDER).first(); // small table
-    return json({ provider: PROVIDER, trialEnd: env.TRIAL_END || null, purgeAfter: env.PURGE_AFTER || null, subscribed: (await kvGet(env, 'subscribed')) === '1', sales: c, indexValues: iv.n, pullEnabled: (await kvGet(env, 'pull_enabled')) === '1', lastPull: JSON.parse(await kvGet(env, 'last_pull', 'null')), searches: SEARCHES.length }, 200, env, req);
+    return json({ provider: PROVIDER, trialEnd: env.TRIAL_END || null, purgeAfter: env.PURGE_AFTER || null, subscribed: (await kvGet(env, 'subscribed')) === '1', sales: c, indexValues: iv.n, pullEnabled: (await kvGet(env, 'pull_enabled')) === '1', lastPull: JSON.parse(await kvGet(env, 'last_pull', 'null')), searches: SEARCHES.length, today: { day: await kvGet(env, 'store_day', null), apiRows: +(await kvGet(env, 'rows_used', 0)), stored: +(await kvGet(env, 'stored_today', 0)), pullWrites: +(await kvGet(env, 'writes_today', 0)) }, ids: url.searchParams.get('ids') ? await env.DB.prepare("SELECT COUNT(*) AS n, COUNT(ucid) AS ucid, COUNT(cfid) AS cfid, COUNT(usid) AS usid FROM sales WHERE pulled_at >= ?").bind(new Date().toISOString().slice(0, 10)).first() : undefined }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/sales') {
     const player = q('player'); if (!player) return json({ error: 'player required' }, 400, env, req);
