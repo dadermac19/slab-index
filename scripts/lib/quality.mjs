@@ -1,29 +1,35 @@
 // Data quality for pulled sales (used by the private store Worker): keep only sales that are really this player's single card at a believable price.
-const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9/ ]+/g, ' ').replace(/\s+/g, ' ');
+const fold = (t) => { let x = String(t || ''); if (/[^\x00-\x7f]/.test(x)) x = x.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return x.toLowerCase().replace(/[^a-z0-9/]+/g, ' '); };
+// The store reads thousands of rows inside a 10 ms processing limit, so each title is cleaned once and each name is prepared once.
+const names = new Map();
+function nameOf(player) {
+  let n = names.get(player); if (n) return n;
+  const parts = fold(player).split(/\s+/).filter(Boolean), last = parts[parts.length - 1] || '';
+  n = { last, word: ' ' + last + ' ', first: parts.length > 1 ? ' ' + parts[0] + ' ' : null, initial: parts.length > 1 ? new RegExp(' ' + parts[0][0] + '\\.? ' + last) : null };
+  if (names.size > 5000) names.clear(); names.set(player, n); return n;
+}
+const named = (t, n) => !n.last || (t.includes(n.word) && (!n.first || t.includes(n.first) || n.initial.test(t))); // t: cleaned title with a space at both ends
 // Title must name the player: last name always, and the first name (or its initial) when the search is a full name.
 // "Josh Allen Bills" must not keep a Grayson Allen; "Luka Dončić" matches "Luka Doncic".
-export function namesPlayer(title, player) {
-  const t = ' ' + fold(title) + ' ', parts = fold(player).split(/\s+/).filter(Boolean); if (!parts.length) return true;
-  const lastN = parts[parts.length - 1]; if (!t.includes(' ' + lastN + ' ')) return false; // whole word: Williams is not Williamson
-  if (parts.length < 2) return true;
-  const first = parts[0]; return t.includes(' ' + first + ' ') || new RegExp(' ' + first[0] + '\\.? ' + lastN).test(t);
-}
+export const namesPlayer = (title, player) => named(' ' + fold(title) + ' ', nameOf(player)); // whole last name: Williams is not Williamson
 const JUNK = /\b(reprint|rp|custom|digital|nft|proxy|replica|facsimile|novelty|art card|you pick|u pick|pick your|choose your|lot of|\d+ card lot|team set|complete set|checklist|break|case break|box break|pack|hobby box|blaster|empty)\b/;
 // A title that also names another tracked player is a different card (a rookie-class, dual or checklist card), even when ours is on it.
-export function namesOther(title, player, roster) {
+const lastNames = new WeakMap(); // roster → one word → the names that end in it, so a title costs one lookup per word, not one per tracked player
+function other(t, player, roster) {
   if (!roster || !roster.length) return false;
-  const mine = fold(player).split(/\s+/).pop();
-  return roster.some(o => { const last = fold(o).split(/\s+/).pop(); return last !== mine && namesPlayer(title, o); });
+  let by = lastNames.get(roster); if (!by) { by = new Map(); for (const o of roster) { const n = nameOf(o); if (!n.last) continue; if (!by.has(n.last)) by.set(n.last, []); by.get(n.last).push(n); } lastNames.set(roster, by); }
+  const mine = nameOf(player).last; for (const w of t.split(' ')) { const l = by.get(w); if (l && w !== mine && l.some(n => named(t, n))) return true; } return false;
 }
+export const namesOther = (title, player, roster) => other(' ' + fold(title) + ' ', player, roster);
 // Cards with two or more players on them are other cards (dual/trio cards, "Bedard / Michkov" style titles).
 const MULTI = /\bdual\b(?! (patch|jersey|relic|swatch|swatches|materials?|memorabilia|game used))|\b(duo|trio)\b|\btriple\b(?! threads)/; // slash titles are mostly colors (Red/White/Blue) or PSA/DNA, so they are not used
 export function keepRow(x, w) {
   if (!(x.price >= 1 && x.price <= 5_000_000)) return false;
-  const t = fold(x.title);
+  const t = fold(x.title), whole = ' ' + t + ' ';
   if (JUNK.test(t)) return false;
   if (w.mustContain && !t.includes(fold(w.mustContain))) return false;
-  if (w.player && !namesPlayer(x.title, w.player)) return false;
-  if (w.player && namesOther(x.title, w.player, w.roster)) return false;
+  if (w.player && !named(whole, nameOf(w.player))) return false;
+  if (w.player && other(whole, w.player, w.roster)) return false;
   if (MULTI.test(t)) return false;
   return true;
 }

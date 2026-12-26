@@ -19,6 +19,9 @@ const PROVIDER = 'thecardapi';
 // Builder trial (thecardapi.com/pricing, 2026-12-24): 50,000 sales rows a day, 1 year of history.
 // Cloudflare's free plan allows 50 outbound requests per run, so a run makes at most FETCHES_PER_RUN calls and
 // resumes a search's paging on the next run.
+// Cloudflare's free plan stops a request after 10 ms of processing (the caller sees 503), so sales are read in pages of this many at most.
+// Callers page until `next` is empty (or `more` is false), so a smaller page only means more requests.
+const EXPORT_PAGE = 500;
 const PAGE_SIZE = 100, FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 28000, PULL_WRITE_BUDGET = 65000, LOOKBACK_DAYS = 365;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
@@ -361,7 +364,7 @@ export async function handle(req, env) {
     return json({ sales: r.results.filter(good).map(pickRow) }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/export') { // owner-only, for the private backtest job
-    const since = q('since') || '', lim = Math.min(2000, +q('limit') || 1000);
+    const since = q('since') || '', lim = Math.min(EXPORT_PAGE, +q('limit') || EXPORT_PAGE);
     // epoch changes when stored rows are deleted (purge) or rewritten (re-parse): a client's saved copy is then stale.
     const epoch = `${await kvGet(env, 'last_purge', '')}|${await kvGet(env, 'parser_v', 1)}`, updatedAt = await kvGet(env, 'updated_at', null);
     if (q('afterRow') != null) { // incremental: rows stored after a given row number (the table's insert order)
