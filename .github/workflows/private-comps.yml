@@ -13,7 +13,7 @@ on:
         description: "deploy + backtest, or control the store"
         type: choice
         default: deploy
-        options: [deploy, status, pull-on, pull-off, pull-now, check-api-fields, count-sales, restart-pass, purge-all-card-api-data]
+        options: [deploy, status, pull-on, pull-off, pull-now, check-api-fields, count-sales, restart-pass, check-app-load, purge-all-card-api-data]
 permissions:
   contents: read
 concurrency: { group: private-comps, cancel-in-progress: false }
@@ -109,7 +109,7 @@ jobs:
           OWNER_TOKEN: ${{ secrets.OWNER_TOKEN }}
   control:
     # Owner switches, run from Actions → Private comps store → Run workflow. Prints only counts and on/off states.
-    if: github.event_name == 'workflow_dispatch' && inputs.action != 'deploy'
+    if: github.event_name == 'workflow_dispatch' && inputs.action != 'deploy' && inputs.action != 'check-app-load'
     runs-on: ubuntu-latest
     steps:
       - name: Run
@@ -146,3 +146,15 @@ jobs:
           CF="https://api.cloudflare.com/client/v4"; for id in $(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$CF/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).result.map(d=>d.uuid).join(" "))}catch{}})'); do curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$CF/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$id" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const r=JSON.parse(s).result;console.log(JSON.stringify({db:r.name,mb:+(r.file_size/1e6).toFixed(1),tables:r.num_tables}))}catch{console.log("size: unreadable")}})'; done
           Q=$(node -e 'const d=new Date(Date.now()-2*864e5).toISOString().slice(0,10);console.log(JSON.stringify({query:"query($a:String!,$d:Date!){viewer{accounts(filter:{accountTag:$a}){d1AnalyticsAdaptiveGroups(limit:10,filter:{date_geq:$d},orderBy:[date_ASC]){sum{rowsRead rowsWritten readQueries writeQueries}dimensions{date}}}}}",variables:{a:process.env.CLOUDFLARE_ACCOUNT_ID,d}}))')
           curl -s -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" -d "$Q" "$CF/graphql" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(j.errors&&j.errors.length)return console.log("usage: "+j.errors.map(e=>e.message).join("; ").slice(0,200));for(const g of j.data.viewer.accounts[0].d1AnalyticsAdaptiveGroups)console.log(JSON.stringify({day:g.dimensions.date,...g.sum}))}catch{console.log("usage: unreadable")}})' 
+  app-load:
+    # Loads the stored sales the way the app does and prints how many and how long. Counts only.
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'check-app-load'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - env:
+          OWNER_TOKEN: ${{ secrets.OWNER_TOKEN }}
+          PRIVATE_COMPS_URL: https://slab-private-comps.slabindex.workers.dev
+        run: node scripts/private-load-check.mjs
