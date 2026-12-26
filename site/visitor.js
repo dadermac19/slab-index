@@ -73,6 +73,7 @@
   const indexOf = (name, sport, screen = 'grades') => peek('index', sport ? { sport: name } : { player: name }, screen);
   const st = { sport: '', player: '' };
   function viewIndex(kind) {
+    if (!on) return null; // signed in, but the sales didn't load: the caller has its own screen for that
     const { esc, pct, cls, idxNum } = H, names = kind === 'sport' ? [...sports, 'All'] : players;
     if (!on || !(kind === 'sport' ? sports : players).length) return null;
     if (!names.includes(st[kind])) st[kind] = names[0];
