@@ -47,41 +47,43 @@
   /** OLS with one absorbed fixed effect. rows: [{y, at, x, g}], where column at[i] holds x[i] and every other column is 0.
    *  → {beta, se, ok:[bool]}. Demeaning within each group is done on the totals, X'X = sum(x x') - sum over groups
    *  (sum x)(sum x)' / n: the same numbers as demeaning every row, for far less work. */
-  function withinOLS(rows, k) {
-    const G = new Map(), of = new Array(rows.length);
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i]; let s = G.get(r.g);
-      if (!s) G.set(r.g, s = { n: 0, y: 0, f: 0, at: [], x: [] });
-      of[i] = s; s.n++; s.y += r.y;
-      for (let q = 0; q < r.at.length; q++) { const p = s.at.indexOf(r.at[q]); if (p < 0) { s.at.push(r.at[q]); s.x.push(r.x[q]); } else s.x[p] += r.x[q]; }
+  const withinOLS = (rows, k) => fitTotals([withinTotals(rows, k)], k);
+  /** The totals withinOLS needs. When no group spans two batches of rows, the totals of the batches simply add up. */
+  function withinTotals(rows, k) {
+    const G = new Map(), XtX = new Float64Array(k * k), Xty = new Float64Array(k);
+    for (const r of rows) {
+      let s = G.get(r.g);
+      if (!s) { G.set(r.g, { n: 1, y: r.y, first: r, at: null, x: null }); continue; } // most groups hold one sale and say nothing
+      if (s.first) { const f = s.first; s.first = null; s.at = []; s.x = []; s.y = 0; s.yy = 0; s.n = 0; add(s, f); }
+      add(s, r);
     }
-    const XtX = Array.from({ length: k }, () => new Array(k).fill(0)), Xty = new Array(k).fill(0);
-    let groups = 0, used = 0;
+    function add(s, r) {
+      s.n++; s.y += r.y; s.yy += r.y * r.y;
+      for (let q = 0; q < r.at.length; q++) {
+        const p = s.at.indexOf(r.at[q]); if (p < 0) { s.at.push(r.at[q]); s.x.push(r.x[q]); } else s.x[p] += r.x[q];
+        Xty[r.at[q]] += r.x[q] * r.y; for (let u = 0; u < r.at.length; u++) XtX[r.at[q] * k + r.at[u]] += r.x[q] * r.x[u];
+      }
+    }
+    let groups = 0, used = 0, yy = 0;
     for (const s of G.values()) {
       if (s.n < 2) continue;
-      groups++; used += s.n;
-      for (let p = 0; p < s.at.length; p++) { Xty[s.at[p]] -= s.x[p] * s.y / s.n; for (let q = 0; q < s.at.length; q++) XtX[s.at[p]][s.at[q]] -= s.x[p] * s.x[q] / s.n; }
+      groups++; used += s.n; yy += s.yy - s.y * s.y / s.n;
+      for (let p = 0; p < s.at.length; p++) { Xty[s.at[p]] -= s.x[p] * s.y / s.n; for (let q = 0; q < s.at.length; q++) XtX[s.at[p] * k + s.at[q]] -= s.x[p] * s.x[q] / s.n; }
     }
-    for (let i = 0; i < rows.length; i++) {
-      if (of[i].n < 2) continue;
-      const r = rows[i];
-      for (let p = 0; p < r.at.length; p++) { Xty[r.at[p]] += r.x[p] * r.y; for (let q = 0; q < r.at.length; q++) XtX[r.at[p]][r.at[q]] += r.x[p] * r.x[q]; }
-    }
-    const ok = XtX.map((r, j) => r[j] > 1e-6);
+    return { XtX, Xty, yy, groups, used };
+  }
+  function fitTotals(list, k) {
+    const XtX = new Float64Array(k * k), Xty = new Float64Array(k); let yy = 0, groups = 0, used = 0;
+    for (const t of list) { for (let i = 0; i < XtX.length; i++) XtX[i] += t.XtX[i]; for (let i = 0; i < k; i++) Xty[i] += t.Xty[i]; yy += t.yy; groups += t.groups; used += t.used; }
+    const ok = Array.from({ length: k }, (_, j) => XtX[j * k + j] > 1e-6);
     const idx = ok.map((v, j) => v ? j : -1).filter(j => j >= 0);
     const beta = new Array(k).fill(NaN), se = new Array(k).fill(NaN);
     if (!idx.length) return { beta, se, ok: ok.map(() => false) };
-    const A = idx.map(a => idx.map(b => XtX[a][b])), bb = idx.map(a => Xty[a]);
+    const A = idx.map(a => idx.map(b => XtX[a * k + b])), bb = idx.map(a => Xty[a]);
     const sol = solve(A, bb);
     if (!sol) return { beta, se, ok: ok.map(() => false) };
     idx.forEach((j, i) => beta[j] = sol[i]);
-    let ssr = 0;
-    for (const s of G.values()) if (s.n > 1) for (let p = 0; p < s.at.length; p++) if (ok[s.at[p]]) s.f += s.x[p] * beta[s.at[p]] / s.n;
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i], s = of[i]; if (s.n < 2) continue;
-      let f = 0; for (let p = 0; p < r.at.length; p++) if (ok[r.at[p]]) f += r.x[p] * beta[r.at[p]];
-      ssr += (r.y - s.y / s.n - (f - s.f)) ** 2;
-    }
+    const ssr = Math.max(yy - sol.reduce((a, b, i) => a + b * bb[i], 0), 0); // what the fit leaves unexplained
     const dof = Math.max(used - idx.length - groups, 1), s2 = ssr / dof;
     idx.forEach((j, i) => {
       const e = idx.map((_, q) => q === i ? 1 : 0);
@@ -134,18 +136,21 @@
     const gradeCounts = count(sales, s => s.gk);
     const base = gradeCounts.has(BASE_GRADE) ? BASE_GRADE : [...gradeCounts].sort((a, b) => b[1] - a[1])[0][0];
     const cats = [...gradeCounts.keys()].filter(g => g !== base).sort((a, b) => gradePos(b) - gradePos(a));
-    // One row per sale, reused by every window below. Its group is the exact card in that week, as a number: cheaper to look up than text.
+    // A group is the exact card in one week, so each week is totalled once and any stretch of weeks is a sum of those totals.
     const cardNo = new Map(), colOf = new Map(cats.map((c, j) => [c, [j]]));
     for (const s of sales) if (!cardNo.has(s.card)) cardNo.set(s.card, cardNo.size);
-    const gradeRow = new Map(sales.map(s => [s, { y: s.lp, g: cardNo.get(s.card) * (T + 1) + s.week, at: colOf.get(s.gk) || NONE, x: colOf.has(s.gk) ? ONE : NONE }]));
-    const fitGrades = (subset) => {
-      const r = withinOLS(subset.map(s => gradeRow.get(s)), cats.length);
+    const weekRows = new Map();
+    for (const s of sales) { let l = weekRows.get(s.week); if (!l) weekRows.set(s.week, l = []); const at = colOf.get(s.gk); l.push({ y: s.lp, g: cardNo.get(s.card), at: at || NONE, x: at ? ONE : NONE }); }
+    const weekTotals = new Map([...weekRows].map(([w, rows]) => [w, withinTotals(rows, cats.length)]));
+    const fitGrades = (from, to) => { // weeks from..to
+      const list = []; for (let w = from; w <= to; w++) if (weekTotals.has(w)) list.push(weekTotals.get(w));
+      const r = fitTotals(list, cats.length);
       const out = {};
       cats.forEach((c, j) => { if (r.ok[j] && isFinite(r.beta[j])) out[c] = { logm: r.beta[j], se: r.se[j] }; });
       return out;
     };
-    const recent = fitGrades(sales.filter(s => s.week > T - 12));
-    const full = fitGrades(sales);
+    const recent = fitGrades(Math.max(0, T - 11), T);
+    const full = fitGrades(0, T);
     const grade = { [base]: { logm: 0, se: 0, src: 'base', n: gradeCounts.get(base) } };
     for (const c of cats) {
       const n = gradeCounts.get(c);
@@ -156,12 +161,9 @@
     // rolling 8-week series for the main grades (for the index chart and time-correct comp translation)
     const seriesCats = cats.filter(c => grade[c].src !== 'assumed' && gradeCounts.get(c) >= 25);
     const series = {}; seriesCats.forEach(c => series[c] = []);
-    const byWeek = groupBy(sales, s => s.week);
     const step = T > 120 ? 2 : 1;
     for (let w = Math.min(3, T); w <= T; w += step) { // starts at week 4 so a short history still charts; wide-error weeks are dropped below
-      const sub = [];
-      for (let q = w - 7; q <= w; q++) if (byWeek.has(q)) sub.push(...byWeek.get(q));
-      const f = fitGrades(sub);
+      const f = fitGrades(w - 7, w);
       for (const c of seriesCats) if (f[c] && f[c].se < 0.3) series[c].push({ week: w, date: weekDate(w), logm: f[c].logm, se: f[c].se });
     }
     const gradeAt = (gk, week) => {
@@ -225,24 +227,20 @@
     const byPlayer = groupBy(sales, s => s.player);
     const c = new Map(), d = new Map();
     for (const s of sales) s.d = 0;
+    // Player-set pairs are numbered once, so the three passes add into arrays instead of looking up text for every sale.
+    const psNo = new Map(), pairs = [...byPlayer].map(([pl, ps]) => [pl, ps, ps.map(s => { const k = s.player + '|' + s.setKey; let n = psNo.get(k); if (n === undefined) psNo.set(k, n = psNo.size); return n; })]);
+    let level = null;
     for (let it = 0; it < 3; it++) {
-      c.clear();
-      const cs = new Map();
-      for (const s of sales) {
-        const k = s.player + '|' + s.setKey, a = cs.get(k) || [0, 0];
-        a[0] += s.std - s.d; a[1]++; cs.set(k, a);
-      }
-      for (const [k, a] of cs) c.set(k, a[0] / a[1]);
-      for (const [pl, ps] of byPlayer) {
-        const wk = new Map();
-        for (const s of ps) {
-          const a = wk.get(s.week) || [0, 0];
-          a[0] += s.std - c.get(pl + '|' + s.setKey); a[1]++; wk.set(s.week, a);
-        }
+      const sum = new Float64Array(psNo.size), num = new Float64Array(psNo.size);
+      for (const [, ps, no] of pairs) for (let i = 0; i < ps.length; i++) { sum[no[i]] += ps[i].std - ps[i].d; num[no[i]]++; }
+      level = sum.map((x, i) => x / num[i]);
+      for (const [pl, ps, no] of pairs) {
+        const ws = new Float64Array(T + 1), wn = new Float64Array(T + 1);
+        for (let i = 0; i < ps.length; i++) { ws[ps[i].week] += ps[i].std - level[no[i]]; wn[ps[i].week]++; }
         const arr = new Array(T + 1).fill(NaN);
         let st = NaN;
         for (let w = 0; w <= T; w++) {
-          if (wk.has(w)) { const m = wk.get(w)[0] / wk.get(w)[1]; st = isNaN(st) ? m : alpha * m + (1 - alpha) * st; }
+          if (wn[w]) { const m = ws[w] / wn[w]; st = isNaN(st) ? m : alpha * m + (1 - alpha) * st; }
           arr[w] = st;
         }
         const firstVal = arr.find(v => !isNaN(v));
@@ -251,7 +249,9 @@
         for (const s of ps) s.d = arr[s.week];
       }
     }
-    for (const s of sales) { s.cc = c.get(s.player + '|' + s.setKey); s.resid = s.std - s.cc - s.d; }
+    for (const [k, n] of psNo) c.set(k, level[n]);
+    for (const [, ps, no] of pairs) for (let i = 0; i < ps.length; i++) ps[i].cc = level[no[i]];
+    for (const s of sales) { s.resid = s.std - s.cc - s.d; }
 
     // market index = average player index move (the "sport index" a generic tool would use)
     const players = [...byPlayer.keys()];

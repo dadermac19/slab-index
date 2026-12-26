@@ -23,6 +23,8 @@ function other(t, player, roster) {
 export const namesOther = (title, player, roster) => other(' ' + fold(title) + ' ', player, roster);
 // Cards with two or more players on them are other cards (dual/trio cards, "Bedard / Michkov" style titles).
 const MULTI = /\bdual\b(?! (patch|jersey|relic|swatch|swatches|materials?|memorabilia|game used))|\b(duo|trio)\b|\btriple\b(?! threads)/; // slash titles are mostly colors (Red/White/Blue) or PSA/DNA, so they are not used
+// Raise this whenever keepRow's answers change: apps that saved a copy of the sales then load a fresh one.
+export const QUALITY_V = 1;
 export function keepRow(x, w) {
   if (!(x.price >= 1 && x.price <= 5_000_000)) return false;
   const t = fold(x.title), whole = ' ' + t + ' ';

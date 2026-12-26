@@ -181,6 +181,7 @@ details.fine { border: 0; } details.fine summary { font-size: 13px; color: var(-
 .setup { background: var(--fill); border-radius: 14px; margin: 14px 20px 4px; padding: 14px 16px; }
 .setup b { display: block; font-size: 15px; } .setup .note { margin: 4px 0 0; } .setup .link { display: inline-block; margin-top: 8px; color: var(--ink); }
 .ghostchart { height: 150px; margin: 14px 20px 0; border-radius: 14px; background: var(--fill); display: grid; place-items: center; text-align: center; padding: 0 28px; font-size: 14px; color: var(--muted); }
+.meter { display: block; height: 4px; border-radius: 2px; background: var(--fill); margin-top: 8px; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--accent, currentColor); }
 .skel { height: 14px; border-radius: 7px; background: var(--fill); margin: 14px 20px; animation: sk 1.2s ease-in-out infinite alternate; } @keyframes sk { to { opacity: .45; } }
 
 /* small viz */
@@ -301,7 +302,7 @@ const LAYERS = ['card', 'value', 'search', 'import', 'sources', 'about', 'trade'
 const state = {
   constituents: null, imports: [], feedSales: [], feeds: [], loading: true, loadFailed: false, model: null,
   tab: 0, card: null, gk: null, setSel: null, preview: null, previewForm: null, db: null, dbNote: '',
-  collection: [], collRef: null, collNote: '', homeRange: '3M', cardRange: '1Y', salesRange: '1M', cmp: 'PSA 10|PSA 9', cmpRange: '1Y',
+  collection: [], collRef: null, collNote: '', homeRange: '3M', cardRange: '1Y', salesRange: '1M', cmp: 'PSA 10|PSA 9', cmpRange: '1Y', mktSport: '', mktGrade: '',
   collSort: 'value', cardCmp: 'value', cardView: 'price', cardCert: '', cardCertGk: null, recent: [], scans: [], scanQ: '', scan: null, certs: {}, certQuery: '', certGrader: 'PSA', modelExclude: ['CardHobby'], guide: null, lsSrc: 'All', lsAll: false, allSales: null,
 };
 const localGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
@@ -329,14 +330,44 @@ const NO_SALES = "Sold prices aren't live yet.";
 const sharedCount = () => ((state.feeds || []).find(f => f.id === 'community') || {}).count || 0;
 const feedsOn = () => (state.feeds || []).filter(f => f.count);
 const feedLine = () => { if (!realCount() && SlabVisitor.on()) return SlabVisitor.stamp(); const on = feedsOn().filter(f => f.updatedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]; return on ? `Last updated ${fmtDate(on.updatedAt)}.` : realCount() ? '' : NO_SALES; };
+// While older months are still being collected, past days keep gaining sales, so totals aren't compared across periods.
+const stillFilling = () => (state.feeds || []).some(f => f.filling && f.count);
+const freshLine = (M) => `Newest sale ${fmtDate(M.daily[M.daily.length - 1].date)}.${stillFilling() ? ' Older sales are still being added, so past totals will grow.' : ''}${(state.feeds || []).some(f => f.stale) ? " Newer sales couldn't be checked just now; the app will try again." : ''}`;
+// The newest day with sales that is over. Today's total is still growing, so it isn't held up against full days.
+function lastFullDay(M) {
+  const at = feedsOn().map(f => String(f.updatedAt).slice(0, 10)).sort().pop() || '9999';
+  for (let i = M.daily.length - 1; i > 0; i--) if (M.daily[i].count && M.daily[i].date < at) return i;
+  return M.daily.length - 1;
+}
 // Every read goes through SlabData (data.js). Nothing else in this file fetches data.
+let retries = 0;
 async function loadAllSales(refresh = false) {
-  const r = await SlabData.loadSales().catch(() => ({ sales: [], exclude: [], feeds: [], failed: true }));
-  state.loadedAt = Date.now();
-  if (refresh) { // a background refresh never replaces good data with a failed load, and only redraws when something changed
-    const mark = (fs) => fs.map(f => [f.id, f.count, f.updatedAt].join(':')).join('|'), lost = r.failed || r.feeds.some(f => f.status === 'error' && state.feeds.some(o => o.id === f.id && o.count));
-    if (lost || mark(r.feeds) === mark(state.feeds) || refreshBusy()) return;
+  const load = SlabData.loadSales(undefined, { onProgress: showProgress }).catch(() => ({ sales: [], exclude: [], feeds: [], failed: true }));
+  // Open on the sales saved on this device, unless the check for newer ones is quick enough to wait for.
+  if (!refresh && !realCount() && SlabData.privateOn()) {
+    let done = false; load.then(() => { done = true; });
+    await Promise.race([load, new Promise(ok => setTimeout(ok, 1500))]);
+    if (!done) { const saved = await SlabData.savedSales(); if (saved && !done) { await useSales(saved); refresh = true; } }
   }
+  const r = await load;
+  const part = state.progress; state.loadedAt = Date.now(); state.progress = null;
+  state.loadPart = r.failed && part ? part : null;
+  if (r.failed && SlabData.privateOn() && !realCount() && retries < 5) { retries++; setTimeout(() => { if (state.loadFailed) { state.loading = true; state.loadFailed = false; render(); loadAllSales(); } }, 30e3 * retries); } else if (!r.failed) retries = 0;
+  if (!refresh) return useSales(r);
+  // A background refresh never replaces good data with a failed load, and only redraws when sales changed.
+  const mark = (fs) => fs.map(f => [f.id, f.count].join(':')).join('|'), lost = r.failed || r.feeds.some(f => f.status === 'error' && state.feeds.some(o => o.id === f.id && o.count));
+  if (lost) return;
+  if (mark(r.feeds) === mark(state.feeds)) { state.feeds = r.feeds; return; }
+  state.nextSales = r; useNext();
+}
+// New sales wait while someone is typing or choosing something.
+const useNext = () => { if (!state.nextSales || document.hidden || refreshBusy()) return; const r = state.nextSales; state.nextSales = null; useSales(r); };
+function showProgress(done, of) {
+  state.progress = { done, of };
+  $$('[data-progress]').forEach(e => { e.innerHTML = progressLine(); });
+}
+const progressLine = () => { const p = state.progress; return p && p.of ? `Loading ${p.of.toLocaleString('en-US')} sales, ${Math.floor(100 * p.done / p.of)}%<span class="meter"><i style="width:${100 * p.done / p.of}%"></i></span>` : ''; };
+async function useSales(r) {
   state.feedSales = r.sales; state.modelExclude = r.exclude; state.feeds = r.feeds; state.loadFailed = r.failed;
   state.model = null;
   // No sales on this device: visitors get the finished results instead. Waits a moment for them, so the empty state doesn't flash first.
@@ -349,9 +380,10 @@ async function loadAllSales(refresh = false) {
 }
 // New sales arrive on their own: checked every half hour while the app is open, and when someone comes back to it.
 const REFRESH_MS = 30 * 60e3;
-const refreshBusy = () => $('#sheet').classList.contains('open') || ['import', 'sources'].includes(route()) || (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName));
-const refreshSales = () => { if (!document.hidden && Date.now() - (state.loadedAt || Date.now()) > REFRESH_MS && !refreshBusy()) { loadAllSales(true); loadListings(); } };
-setInterval(refreshSales, 5 * 60e3); document.addEventListener('visibilitychange', refreshSales);
+let pickedAt = 0; for (const e of ['focusin', 'change']) document.addEventListener(e, () => { pickedAt = Date.now(); });
+const refreshBusy = () => $('#sheet').classList.contains('open') || ['import', 'sources'].includes(route()) || (document.activeElement && (/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) || (document.activeElement.tagName === 'SELECT' && Date.now() - pickedAt < 60e3))); // a menu keeps the focus after a choice, so it only counts for a minute
+const refreshSales = () => { useNext(); if (!document.hidden && Date.now() - (state.loadedAt || Date.now()) > REFRESH_MS && !refreshBusy()) { loadAllSales(true); loadListings(); } };
+setInterval(refreshSales, 5 * 60e3); setInterval(useNext, 4000); document.addEventListener('visibilitychange', refreshSales);
 async function loadListings() {
   const j = await SlabData.loadListings(); if (!j) return;
   state.asksAt = j.fetchedAt;
@@ -580,13 +612,13 @@ function watchRow(M, c, gk) {
   return `<button class="row sp" data-card="${cardData(c, gk)}"><span><span class="t">${esc(c.player)}</span><span class="s">${esc(cardName(c))} · ${nb(gk)}</span></span>${spark(tail)}${pill(money(p.r.value), ch)}</button>`;
 }
 function bindCardLinks(root) { $$('[data-card]', root).forEach(b => b.addEventListener('click', () => { const c = JSON.parse(b.dataset.card); openCard(c, c.gk); })); }
-function bindRanges(root) { $$('[data-range]', root).forEach(b => b.addEventListener('click', () => { state[b.dataset.range] = b.dataset.v; render(); })); }
+function bindRanges(root) { $$('[data-range]', root).forEach(b => b.addEventListener('click', () => { state[b.dataset.range] = b.dataset.v; const p = b.closest('.panel'); p && p.id.startsWith('p-') ? paint(p.id.slice(2)) : render(); })); }
 const GRADER_RANK = { PSA: 0, BGS: 1, SGC: 2, CGC: 3 };
 const gradeOrder = (a, b) => (E.gradePos(b) - E.gradePos(a)) || ((GRADER_RANK[a.split(' ')[0]] ?? 9) - (GRADER_RANK[b.split(' ')[0]] ?? 9));
 // Bring the selected chip into view in every scrolling chip row.
 function centreChips(root) { $$('.chips', root).forEach(c => { const on = $('[aria-pressed="true"]', c); if (on && on.offsetLeft + on.offsetWidth > c.clientWidth - 30) c.scrollLeft = on.offsetLeft - c.offsetLeft - (c.clientWidth - on.offsetWidth) / 2; }); }
 // Shown wherever a screen is waiting for sold prices.
-const setupBox = (what) => state.loadFailed ? `<div class="setup"><b>Couldn't load sales</b><p class="note">Check your connection and try again.</p><button class="link" data-retry>Try again</button></div>`
+const setupBox = (what) => state.loadFailed ? `<div class="setup"><b>Couldn't load sales</b><p class="note">${state.loadPart && state.loadPart.done ? `${Math.floor(100 * state.loadPart.done / state.loadPart.of)}% are saved on this device. Trying again carries on from there.` : 'Check your connection and try again.'}</p><button class="link" data-retry>Try again</button></div>`
   : SlabVisitor.on() ? `<div class="setup"><b>This part opens soon</b><p class="note">Card values, search, your collection and every index already work.</p></div>`
   : `<div class="setup"><b>${NO_SALES}</b><p class="note">${what} They load here by themselves, so there's nothing to set up.</p></div>`;
 const bindSetup0 = (root) => { $$('[data-retry]', root).forEach(b => b.onclick = () => { state.loading = true; state.loadFailed = false; render(); loadAllSales(); }); $$('[data-push]', root).forEach(a => a.addEventListener('click', () => { pushedLayer = true; })); };
@@ -629,7 +661,7 @@ function viewHomeEmpty() {
     ${state.watch.length ? `<div class="sec"><div class="sec-h"><h2>Watchlist</h2><a class="more" href="#watch" data-push>See all</a></div>${watchRows(null, state.watch.slice(0, 4))}</div>` : ''}
     ${G ? spreadTiles(G) : ''}${liveTeaser()}${toolTiles()}`;
 }
-const skeleton = () => `<div role="status" aria-label="Loading sales" style="padding-top:20px">${[40, 62, 30, 88, 88, 88, 70].map((w, i) => `<div class="skel" style="width:${w}%;${i === 1 ? 'height:38px' : ''}"></div>`).join('')}</div>`;
+const skeleton = () => `<div role="status" aria-label="Loading sales" style="padding-top:20px"><p class="note" data-progress style="padding:0 20px;margin:0 0 14px">${progressLine()}</p>${[40, 62, 30, 88, 88, 88, 70].map((w, i) => `<div class="skel" style="width:${w}%;${i === 1 ? 'height:38px' : ''}"></div>`).join('')}</div>`;
 function viewHome(M) {
   const cs = collectionSeries(M);
   let hero, trend;
@@ -652,7 +684,7 @@ function viewHome(M) {
   const ownedKeys = new Set(state.collection.map(cardKey));
   const recent = state.recent.filter(c => M.byPlayer.has(c.player) && !ownedKeys.has(cardKey(c)));
   const top = [...M.cards].sort((a, b) => b.n - a.n).slice(0, 5);
-  const last = M.daily[M.daily.length - 1], prev30 = M.daily.slice(-31, -1);
+  const li = lastFullDay(M), last = M.daily[li], prev30 = M.daily.slice(Math.max(0, li - 30), li);
   const avg30 = prev30.reduce((a, d) => a + d.total, 0) / Math.max(prev30.length, 1);
   const daySales = M.sales.filter(s => s.date.slice(0, 10) === last.date).sort((a, b) => b.price - a.price);
   const movers = M.players.map(p => { const d = M.d.get(p); return { p, ch: Math.exp(d[M.T] - d[Math.max(0, M.T - 4)]) - 1, n: M.byPlayer.get(p).length }; }).filter(m => m.n >= 10).sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch)).slice(0, 8);
@@ -664,12 +696,12 @@ function viewHome(M) {
   ${toolTiles()}
   <div class="sec"><div class="sec-h"><h2>Latest day</h2><button class="more" data-goto="3">${esc(fmtDay(last.date))} ›</button></div>
     <div class="kv" style="margin-bottom:4px"><div><span>Volume</span><span>${moneyShort(last.total)}</span></div><div><span>Sales</span><span>${last.count.toLocaleString('en-US')}</span></div>
-    <div><span>vs 30-day avg</span><span class="${cls(last.total - avg30)}">${pct(last.total / avg30 - 1, 0)}</span></div><div><span>Top sale</span><span>${daySales[0] ? moneyShort(daySales[0].price) : '–'}</span></div></div>
+    ${avg30 > 0 && !stillFilling() ? `<div><span>vs 30-day avg</span><span class="${cls(last.total - avg30)}">${pct(last.total / avg30 - 1, 0)}</span></div>` : ''}<div><span>Top sale</span><span>${daySales[0] ? moneyShort(daySales[0].price) : '–'}</span></div></div>
     ${daySales.slice(0, 3).map(s => saleRow(s, esc(s.gk))).join('')}</div>
   ${movers.length ? `<div class="sec"><div class="sec-h"><h2>Movers</h2><span class="more">4 weeks</span></div><div class="hs">${movers.map(m => `<button class="tile" data-player="${esc(m.p)}"><span class="k">${esc(m.p)}</span><span class="k2">${m.n} sales</span><span class="v ${cls(m.ch)}">${pct(m.ch, 1)}</span></button>`).join('')}</div></div>` : ''}
   ${spreadTiles(M)}
   ${deals.length ? `<div class="sec"><div class="sec-h"><h2>Sold under value</h2></div>${deals.map(x => saleRow(x.s, `<span class="up">${pct(x.s.price / x.v.value - 1, 0)}</span> vs ${money(x.v.value)}`)).join('')}<p class="note">Recent sales well below the model's value. Condition can explain some of the gap.</p></div>` : ''}
-  <div class="sec"><p class="note" style="margin:0">Running on ${realCount().toLocaleString('en-US')} real sales. ${esc(feedLine())} <a class="link" href="#sources" data-push>About the data</a></p></div>`;
+  <div class="sec"><p class="note" style="margin:0">Running on ${realCount().toLocaleString('en-US')} real sales. ${esc(feedLine())} ${esc(freshLine(M))} <a class="link" href="#sources" data-push>About the data</a></p></div>`;
 }
 const bindSpreads = (root) => $$('[data-cmp]', root).forEach(b => b.addEventListener('click', () => { state.cmp = b.dataset.cmp; openIndexTab('grades'); goTab(4); }));
 function bindHome(M, root) {
@@ -729,30 +761,48 @@ function bindCollection(M, root) {
 
 // ---------- MARKET
 const SALES_R = { '1W': 7, '1M': 30, '3M': 91, '1Y': 365, 'All': 1e9 };
+// One row per calendar day, for the sport and grade picked above the chart.
+function sportsOf(M) {
+  const c = state.sports; if (c && c.M === M && c.k === state.constituents && c.o === state.sportOverrides) return c.by;
+  const ov = { ...constSports(), ...state.sportOverrides }, by = new Map(M.players.map(p => [p, E.sportOf(p, [...new Set(M.byPlayer.get(p).slice(0, 40).map(s => s.set + ' ' + (s.title || '')))].slice(0, 12), ov)]));
+  state.sports = { M, k: state.constituents, o: state.sportOverrides, by }; return by;
+}
+function marketDays(M) {
+  const by = sportsOf(M), sp = state.mktSport, gk = state.mktGrade;
+  if (!sp && !gk) return { sales: M.sales, daily: M.daily };
+  const sales = M.sales.filter(s => (!sp || by.get(s.player) === sp) && (!gk || s.gk === gk)), daily = M.daily.map(d => ({ date: d.date, t: d.t, total: 0, count: 0 }));
+  for (const s of sales) { const d = daily[Math.round((s.t - M.t0) / DAY)]; d.total += s.price; d.count++; }
+  return { sales, daily };
+}
 function viewMarket(M) {
-  const rk = state.salesRange, days = Math.min(SALES_R[rk], M.daily.length);
-  const cur = M.daily.slice(-days), prev = M.daily.slice(-2 * days, -days);
+  const by = sportsOf(M), sports = [...M.players.reduce((m, p) => m.set(by.get(p), (m.get(by.get(p)) || 0) + M.byPlayer.get(p).length), new Map())].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  const counts = M.sales.reduce((m, s) => m.set(s.gk, (m.get(s.gk) || 0) + 1), new Map()), grades = [...counts].filter(x => x[1] >= 25).map(x => x[0]).sort(gradeOrder);
+  if (!sports.includes(state.mktSport)) state.mktSport = ''; if (!grades.includes(state.mktGrade)) state.mktGrade = '';
+  const D = marketDays(M), rk = state.salesRange, days = Math.min(SALES_R[rk], D.daily.length);
+  const cur = D.daily.slice(-days), prev = D.daily.slice(-2 * days, -days);
   const sum = (a) => a.reduce((s, d) => s + d.total, 0), cnt = (a) => a.reduce((s, d) => s + d.count, 0);
-  const total = sum(cur), prevT = sum(prev);
+  const total = sum(cur), prevT = sum(prev), vs = prev.length === cur.length && prevT > 0 && !stillFilling();
   let bars;
   if (days <= 92) bars = cur.map(d => ({ y: d.total, n: d.count, label: fmtDay(d.date) }));
   else { bars = []; for (let i = 0; i < cur.length; i += 7) { const wk = cur.slice(i, i + 7); bars.push({ y: sum(wk), n: cnt(wk), label: 'Week of ' + fmtDate(wk[0].date) }); } }
-  const lastDay = M.daily[M.daily.length - 1];
-  const daySales = M.sales.filter(s => s.date.slice(0, 10) === lastDay.date).sort((a, b) => b.price - a.price);
+  const from = cur[0].date, topSales = D.sales.filter(s => s.date.slice(0, 10) >= from).sort((a, b) => b.price - a.price).slice(0, 6);
+  const pick = (id, sel, all, list) => `<span class="selbox"><select id="${id}" aria-label="${all}"><option value="">${all}</option>${list.map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></span>`;
   const recentT = M.sales.length ? M.sales.reduce((a, s) => Math.max(a, s.t), 0) - 30 * DAY : 0;
-  const hot = new Map(); for (const s of M.sales) if (s.t >= recentT) { const k = cardKey(s); const o = hot.get(k) || { c: s, n: 0, g: new Map() }; o.n++; o.g.set(s.gk, (o.g.get(s.gk) || 0) + 1); hot.set(k, o); }
+  const hot = new Map(); for (const s of D.sales) if (s.t >= recentT) { const k = cardKey(s); const o = hot.get(k) || { c: s, n: 0, g: new Map() }; o.n++; o.g.set(s.gk, (o.g.get(s.gk) || 0) + 1); hot.set(k, o); }
   const hotList = [...hot.values()].sort((a, b) => b.n - a.n).slice(0, 6);
   const players = M.players.map(p => { const d = M.d.get(p); const tail = d.slice(-13).map(Math.exp); return { p, tail, ch: tail[tail.length - 1] / tail[0] - 1, n: M.byPlayer.get(p).length }; }).filter(x => x.n >= 10).sort((a, b) => b.ch - a.ch);
-  const trend = prev.length === cur.length && prevT ? trendOf(total, prevT) : 'trend-up';
+  const trend = vs ? trendOf(total, prevT) : 'trend-up', n = cnt(cur).toLocaleString('en-US');
   return `<div class="${trend}"><div class="hero"><div class="lbl">Total sales · ${rk === 'All' ? 'all time' : esc(RANGE_TXT[rk].toLowerCase())}</div><div class="v" id="mv-v">${moneyShort(total)}</div>
-    <div class="sub" id="mv-s">${prev.length === cur.length && prevT ? `<span class="${cls(total - prevT)}">${pct(total / prevT - 1, 1)}</span> <span class="muted">vs the period before · ${cnt(cur).toLocaleString('en-US')} sales</span>` : `<span class="muted">${cnt(cur).toLocaleString('en-US')} sales</span>`}</div></div>
+    <div class="sub" id="mv-s">${vs ? `<span class="${cls(total - prevT)}">${pct(total / prevT - 1, 1)}</span> <span class="muted">vs the period before · ${n} sales</span>` : `<span class="muted">${n} sales</span>`}</div></div>
     ${barChart('mv', bars, { fmt: moneyShort, sub: (p) => `<span class="muted">${p.n.toLocaleString('en-US')} sales · ${esc(p.label)}</span>`, label: 'Sales volume' })}
     ${ranges('salesRange', ['1W', '1M', '3M', '1Y', 'All'])}</div>
-  <div class="sec"><div class="sec-h"><h2>Top sales</h2><span class="more">${esc(fmtDay(lastDay.date))}</span></div>${daySales.slice(0, 6).map(s => saleRow(s, esc(s.gk))).join('') || '<p class="note">No sales that day.</p>'}</div>
+  <div class="sec" style="padding-top:14px"><div class="pair">${pick('mk-sport', state.mktSport, 'All sports', sports)}${pick('mk-grade', state.mktGrade, 'All grades', grades)}</div><p class="note" style="margin:10px 0 0">${esc(freshLine(M))}</p></div>
+  <div class="sec"><div class="sec-h"><h2>Top sales</h2><span class="more">${rk === 'All' ? 'All time' : RANGE_TXT[rk]}</span></div>${topSales.map(s => saleRow(s)).join('') || '<p class="note">No sales in this range.</p>'}</div>
   <div class="sec"><div class="sec-h"><h2>Most traded</h2><span class="more">30 days</span></div>${hotList.map(o => { const gk = [...o.g.entries()].sort((a, b) => b[1] - a[1])[0][0]; return watchRow(M, o.c, gk); }).join('')}</div>
   <div class="sec"><div class="sec-h"><h2>Players</h2><span class="more">${state.mktAll || players.length <= 12 ? '' : 'biggest moves, '}3 months</span></div>${(state.mktAll ? players : players.length > 12 ? [...players.slice(0, 5), ...players.slice(-5)] : players).map(x => `<button class="row sp" data-player="${esc(x.p)}"><span><span class="t">${esc(x.p)}</span><span class="s">${x.n.toLocaleString('en-US')} sales</span></span>${spark(x.tail)}${pill(pct(x.ch, 1), x.ch)}</button>`).join('')}${players.length > 12 ? `<button class="btn ghost block" id="mkt-all" style="margin-top:12px">${state.mktAll ? 'Show biggest moves only' : `Show all ${players.length} players`}</button>` : ''}</div>`;
 }
 function bindMarket(M, root) {
+  for (const [id, k] of [['#mk-sport', 'mktSport'], ['#mk-grade', 'mktGrade']]) { const el = $(id, root); if (el) el.onchange = () => { state[k] = el.value; paint('market'); $(id).focus({ preventScroll: true }); }; }
   const all = $('#mkt-all', root); if (all) all.onclick = () => { state.mktAll = !state.mktAll; render(); };
   $$('[data-player]', root).forEach(b => b.addEventListener('click', () => { const c = [...M.cards].filter(c => c.player === b.dataset.player).sort((a, b) => b.n - a.n)[0]; if (c) openCard(c); }));
 }
@@ -1796,7 +1846,7 @@ function viewSources() {
   const imported = state.imports.reduce((a, b) => a + (b.rows || []).length, 0), waiting = toArchive().reduce((a, b) => a + (b.rows || []).length, 0);
   return { title: 'Data sources', body: `<div class="sec" style="padding-top:8px"><div class="sec-h"><h2>Sold prices</h2></div>
       <p class="note" style="margin-top:0">These load by themselves and set every value, comp and index. The same sale from two places is counted once.</p>
-      ${feeds.map(f => row(f.name, f.count ? `${f.count.toLocaleString('en-US')} sales${f.updatedAt ? ', updated ' + fmtDate(f.updatedAt) : ''}` : f.status === 'error' ? 'Could not be reached just now' : 'Not live yet', on(f.count ? 'On' : f.status === 'error' ? 'Error' : 'Off', f.count))).join('')}
+      ${feeds.map(f => row(f.name, f.count ? `${f.count.toLocaleString('en-US')} sales${f.stale ? ', saved on this device (the source did not answer just now)' : f.updatedAt ? ', updated ' + fmtDate(f.updatedAt) : ''}` : f.status === 'error' ? 'Could not be reached just now' : 'Not live yet', on(f.count ? 'On' : f.status === 'error' ? 'Error' : 'Off', f.count))).join('')}
       ${imported ? row('Your imports', `${imported.toLocaleString('en-US')} sales, saved on this device`, on('On', true)) : ''}</div>
     <div class="sec"><div class="sec-h"><h2>Live listings</h2></div>
       ${row('eBay', asksFresh() ? `${state.asks.length.toLocaleString('en-US')} listings, updated ${new Date(state.asksAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Refreshes about every hour', on(asksFresh() ? 'On' : 'Waiting', asksFresh()))}

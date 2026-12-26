@@ -8,7 +8,7 @@ import SEARCHES from './searches.json';
 const ROSTER = [...new Set(SEARCHES.map(w => w.player).filter(p => p && p.includes(' ')))];
 import { handleInsights, purgeInsights } from './insights.js';
 import { parseCert, psaLookup } from '../../../scripts/lib/certs.mjs';
-import { keepRow, namesPlayer } from '../../../scripts/lib/quality.mjs';
+import { QUALITY_V, keepRow, namesPlayer } from '../../../scripts/lib/quality.mjs';
 const E = globalThis.CardEngine;
 const PROVIDER = 'thecardapi';
 // Cloudflare D1 free tier (enforced since 2026-09-01): 100,000 rows written and 5,000,000 read a day, 500 MB a database.
@@ -25,7 +25,7 @@ const EXPORT_PAGE = 500;
 const PAGE_SIZE = 100, FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 28000, PULL_WRITE_BUDGET = 65000, LOOKBACK_DAYS = 365;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
-const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', Vary: 'Origin' } : {}; };
+const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : {}; };
 function authed(req, env) {
   const h = req.headers.get('Authorization') || '', t = h.replace(/^Bearer\s+/i, ''), k = env.OWNER_TOKEN || '';
   if (!k || k.length < 12 || t.length !== k.length) return false;
@@ -386,11 +386,16 @@ export async function handle(req, env) {
   if (req.method === 'GET' && path === '/export') { // owner-only, for the private backtest job
     const since = q('since') || '', lim = Math.min(EXPORT_PAGE, +q('limit') || EXPORT_PAGE);
     // epoch changes when stored rows are deleted (purge) or rewritten (re-parse): a client's saved copy is then stale.
-    const epoch = `${await kvGet(env, 'last_purge', '')}|${await kvGet(env, 'parser_v', 1)}`, updatedAt = await kvGet(env, 'updated_at', null);
+    // QUALITY_V is part of it too, so a saved copy also loses the sales a stricter filter now hides.
+    const kv = Object.fromEntries((await env.DB.prepare("SELECT k, v FROM kv WHERE k IN ('last_purge', 'parser_v', 'updated_at', 'deep_done_at')").all()).results.map(x => [x.k, x.v]));
+    const epoch = `${kv.last_purge || ''}|${kv.parser_v || 1}|${QUALITY_V}`, updatedAt = kv.updated_at || null;
     if (q('afterRow') != null) { // incremental: rows stored after a given row number (the table's insert order)
-      const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND date >= ? ORDER BY rowid LIMIT ?').bind(+q('afterRow') || 0, since, lim).all();
-      const last = r.results.length ? r.results[r.results.length - 1].seq : +q('afterRow') || 0;
-      return json({ sales: r.results.filter(good).map(pickRow), lastRow: last, more: r.results.length === lim, epoch, updatedAt }, 200, env, req);
+      // toRow ends the page at an exact row, so a client can ask for several pages at once without overlap; maxRow says where the table ends.
+      const from = +q('afterRow') || 0, to = +q('toRow') || Number.MAX_SAFE_INTEGER;
+      const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND rowid <= ? AND date >= ? ORDER BY rowid LIMIT ?').bind(from, to, since, lim).all();
+      const last = r.results.length ? r.results[r.results.length - 1].seq : from, max = (await env.DB.prepare('SELECT MAX(rowid) AS n FROM sales').first()).n || 0;
+      // filling: the first walk through older months isn't finished, so past days still gain sales.
+      return json({ sales: r.results.filter(good).map(pickRow), lastRow: last, more: r.results.length === lim, maxRow: max, filling: !kv.deep_done_at, epoch, updatedAt }, 200, env, req);
     }
     const after = q('after') || '';
     const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
