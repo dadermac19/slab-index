@@ -6,7 +6,7 @@ import '../../../site/engine.js';
 import * as TCA from '../../../scripts/sources/thecardapi.mjs';
 import SEARCHES from './searches.json';
 const ROSTER = [...new Set(SEARCHES.map(w => w.player).filter(Boolean))];
-const ROSTER_SET = new Set(ROSTER);
+const EXCLUDED = new Set(['Caitlin Clark', 'Paige Bueckers', 'Angel Reese', "A'ja Wilson", 'Breanna Stewart', 'Sabrina Ionescu', 'JuJu Watkins']);
 // Index cards are walked first, on their own position; the main pass covers everything else.
 const CARDS = SEARCHES.filter(w => w.kind === 'card'), MAIN = SEARCHES.filter(w => w.kind !== 'card');
 import { handleInsights, purgeInsights } from './insights.js';
@@ -112,6 +112,9 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   if ((await kvGet(env, 'recent_day')) !== today) { await kvSet(env, 'recent_day', today); await kvSet(env, 'recent_i', 0); await kvSet(env, 'recent_cursor', ''); await kvSet(env, 'recent_pages', 0); }
   const rFrom = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
   await walk(ROSTER.map(p => ({ query: p, player: p, from: rFrom })), 'recent', () => RECENT_PAGES);
+  // Cards looked up by cert come next, then the list is cleared once all are fetched.
+  { const wanted = JSON.parse(await kvGet(env, 'wanted', '[]'));
+    if (wanted.length && await walk(wanted, 'wanted', () => 3)) { const now = JSON.parse(await kvGet(env, 'wanted', '[]')); await kvSet(env, 'wanted', JSON.stringify(now.slice(wanted.length))); await kvSet(env, 'wanted_i', 0); } }
   // Then each index's own cards (kind 'card'), all months since June, until every one is done once.
   if (CARDS.length) await walk(CARDS, 'cards', (w) => w.pages || 5);
   while (room()) {
@@ -149,7 +152,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
 }
 
 // Rows stored before the quality filter existed are kept, but left out when read.
-const good = (r) => r.provider !== 'thecardapi' || (ROSTER_SET.has(r.player) && keepRow({ price: r.price, title: r.title }, { player: r.player, roster: ROSTER })); // players taken off the index list (e.g. WNBA) are hidden
+const good = (r) => r.provider !== 'thecardapi' || (!EXCLUDED.has(r.player) && keepRow({ price: r.price, title: r.title }, { player: r.player, roster: ROSTER })); // WNBA players are hidden (Dade: basketball is NBA only)
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,
   player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, ucid: r.ucid || null, cfid: r.cfid || null, usid: r.usid || null, urid: r.urid || null, matchConfidence: r.match_conf ?? null, cardNumber: r.card_number || null, private: true });
 
@@ -268,7 +271,16 @@ export async function certLookup(env, grader, cert, { fetchImpl } = {}) {
   const now = new Date().toISOString(), entry = { ...r, grader: c.grader, cert: c.cert, notFound: !!r.notFound, checkedAt: now };
   await env.DB.prepare('INSERT INTO certs (key, data, not_found, checked_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, not_found = excluded.not_found, checked_at = excluded.checked_at')
     .bind(c.key, JSON.stringify(entry), r.notFound ? 1 : 0, now).run();
+  if (!r.notFound && entry.subject && entry.year) await wantCard(env, entry);
   return r.notFound ? { error: 'not-found' } : { cert: entry };
+}
+// A card someone looked up by cert is wanted: the next pull fetches its sales ahead of the deep history.
+async function wantCard(env, c) {
+  const player = String(c.subject).split(' / ')[0].toLowerCase().replace(/\b\w/g, m => m.toUpperCase());
+  const query = [c.year, c.brand, player, c.cardNumber ? '#' + c.cardNumber : ''].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  const list = JSON.parse(await kvGet(env, 'wanted', '[]'));
+  if (list.some(w => w.query === query) || list.length >= 200) return;
+  list.push({ player, query, from: '2026-01-01', kind: 'wanted' }); await kvSet(env, 'wanted', JSON.stringify(list));
 }
 
 // ---------- Public routes for app visitors (no sign-in). Two switches, both OFF by default:
