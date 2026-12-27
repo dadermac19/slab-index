@@ -24,7 +24,7 @@ const PROVIDER = 'thecardapi';
 // resumes a search's paging on the next run.
 // Cloudflare's free plan stops a request after 10 ms of processing (the caller sees 503), so sales are read in pages of this many at most.
 // Callers page until `next` is empty (or `more` is false), so a smaller page only means more requests.
-const EXPORT_PAGE = 500;
+const EXPORT_PAGE = 500, EXPORT_READ_BUDGET = 3_000_000; // export rows read a day; the free plan allows 5M reads in all
 const PAGE_SIZE = 100, FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 28000, PULL_WRITE_BUDGET = 65000, LOOKBACK_DAYS = 365;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
@@ -438,7 +438,11 @@ export async function handle(req, env) {
       const closed = q('toRow') != null && to <= max, key = closed ? new Request(`https://export-cache/${encodeURIComponent(epoch)}/${from}-${to}-${encodeURIComponent(since)}-${lim}`) : null;
       let body = key ? await caches.default.match(key).then(r => r && r.json()).catch(() => null) : null;
       if (!body) {
+        // Whole-table reads stop at a daily read budget, well below the free 5M, so card pages and the pull keep working.
+        const day = new Date().toISOString().slice(0, 10), readsToday = (await kvGet(env, 'reads_day')) === day ? +(await kvGet(env, 'reads_today', 0)) : 0;
+        if (readsToday >= EXPORT_READ_BUDGET) { const t = new Date(); t.setUTCHours(24, 0, 0, 0); return json({ error: 'daily-limit', retryAt: t.toISOString() }, 503, env, req); }
         const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND rowid <= ? AND date >= ? ORDER BY rowid LIMIT ?').bind(from, to, since, lim).all();
+        await kvSet(env, 'reads_day', day); await kvSet(env, 'reads_today', readsToday + ((r.meta && r.meta.rows_read) || r.results.length));
         body = { sales: r.results.filter(good).map(pickRow), lastRow: r.results.length ? r.results[r.results.length - 1].seq : from, more: r.results.length === lim };
         if (key) await caches.default.put(key, new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=86400' } })).catch(() => {});
       }
@@ -504,6 +508,11 @@ export async function handle(req, env) {
 }
 
 export default {
-  fetch: (req, env) => handle(req, env).catch(e => json({ error: 'server error' }, 500, env, req)),
+  fetch: (req, env) => handle(req, env).catch(e => {
+    // Cloudflare's free D1 limits (5M rows read, 100k written a day) reset at 00:00 UTC; say so instead of a bare 500.
+    const m = String(e && e.message || e);
+    if (/limit|exceeded|quota|too many/i.test(m)) { const t = new Date(); t.setUTCHours(24, 0, 0, 0); return json({ error: 'daily-limit', retryAt: t.toISOString() }, 503, env, req); }
+    return json({ error: 'server error', detail: m.replace(/[0-9a-f]{20,}/gi, '…').slice(0, 120) }, 500, env, req);
+  }),
   scheduled: (ev, env, ctx) => ctx.waitUntil(tick(env).catch(() => {})),
 };
