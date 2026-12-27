@@ -39,7 +39,7 @@ cards.sort((a, b) => (BIG.indexOf(a.sport) + 1 || 9) - (BIG.indexOf(b.sport) + 1
 // One query per card over June to now catches every PSA grade of it (newest first, up to 5 pages): most index cards
 // sell under 100 PSA copies in that time, so one page usually covers them.
 for (const { player, sport, card } of cards) {
-  const q = card.query || [player, card.year, card.set, card.parallel && card.parallel !== 'Base' ? card.parallel : '', card.number ? '#' + card.number : '', 'PSA'].filter(Boolean).join(' ');
+  const q = card.query || [player.replace(/ (Jr\.?|Junior)$/i, ''), card.year, card.set, card.parallel && card.parallel !== 'Base' ? card.parallel : '', card.number ? '#' + card.number : '', 'PSA'].filter(Boolean).join(' ');
   add({ player, sport, query: q, mustContain: last(player), pages: 5, kind: 'card', from: MONTHS[0] + '-01', grades: card.grades });
 }
 // Other marketplaces The Card API carries (Goldin, Fanatics Collect): every player, all months at once.

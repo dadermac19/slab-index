@@ -52,3 +52,8 @@ test('first-name spellings: C.J., JaMarr, one-word names', () => {
   assert.equal(namesPlayer('2024 Topps Chrome Estevao Willian PSA 10', 'Estevao'), true);
   assert.equal(namesPlayer('2021 Prizm Joe Chase PSA 10', "Ja'Marr Chase"), false);
 });
+
+test('Vinicius Jr in all spellings', () => {
+  for (const t of ['2018 Topps Chrome Vinicius Junior PSA 10', '2018 Topps Chrome Vinícius Júnior PSA 10', '2019 Topps Chrome Vini Jr PSA 10', '2018 Topps Chrome Vinicius Jr. PSA 10']) assert.equal(namesPlayer(t, 'Vinicius Jr'), true, t);
+  assert.equal(namesPlayer('2024 Topps Chrome Bobby Witt PSA 10', 'Bobby Witt Jr'), true);
+});
