@@ -960,7 +960,7 @@ function viewCardUnpriced(M, c) {
   if (!M && SlabVisitor.on()) return { title: c.player, body: SlabVisitor.viewCard(c, gk, { asks: asksSec(c, gk), owned: owned.length ? `<div class="sec"><div class="sec-h"><h2>Your position</h2></div>${owned.map(it => positionRow(M, it)).join('')}</div>` : '' }), dock: unpricedDock(c, gk, owned) };
   const sold = allSales().some(s => sameCard(s, c) && E.gradeKey(s.grader, s.grade) === gk);
   return { title: c.player, body: `<div class="hero" style="padding-top:8px"><div class="lbl">${esc(cardName(c))} · ${esc(gk)}</div>${certLine()}<div class="v muted">No value yet</div></div>
-    ${M ? `<div class="setup"><b>No sales of ${esc(c.player)} yet</b></div>` : setupBox()}
+    ${M ? `<div class="setup"><b>No sales of ${esc(c.player)} yet</b>${salesComing()}</div>` : setupBox()}
     ${owned.length ? `<div class="sec"><div class="sec-h"><h2>Your position</h2></div>${owned.map(it => positionRow(M, it)).join('')}</div>` : ''}
     ${sold ? lastSoldSec(c, gk) : ''}${asksSec(c, gk)}`,
     dock: unpricedDock(c, gk, owned) };
@@ -1032,7 +1032,7 @@ function viewCard(M) {
     ${good.length ? `<div class="cmp"><span>Show</span><div class="seg" role="group" aria-label="Graph shows">${[['price', 'Price'], ['count', 'Number sold']].map(([k, t]) => `<button data-cview="${k}" aria-pressed="${count === (k === 'count')}">${t}</button>`).join('')}</div></div>` : ''}
     ${count ? '' : `<div class="cmp"><span>Compare</span><div class="seg" role="group" aria-label="Compare with">${[...(own ? [['value', 'Value']] : []), ['player', 'Player'], ['market', 'Market'], ['none', 'Off']].map(([k, t]) => `<button data-cmpv="${k}" aria-pressed="${cmp === k}">${t}</button>`).join('')}</div></div>`}
     ${cmpRef && !count ? `<p class="note" style="padding:0 20px;margin:6px 0 0"><span style="display:inline-block;width:14px;border-top:2px dashed var(--faint);vertical-align:3px;margin-right:6px"></span>${cmp === 'value' ? 'Our value for this card, week by week.' : `${cmp === 'player' ? esc(c.player) + "'s index" : 'Slab Index Market'} ${pct(cmpCh, 1)}. This card ${pct(l.y / f.y - 1, 1)}: <span class="${cls(l.y / f.y - 1 - cmpCh)}">${pct(l.y / f.y - 1 - cmpCh, 1)}</span> vs ${cmp === 'player' ? 'the player' : 'the market'}.`}</p>` : ''}
-    ${own ? '' : `<div class="setup"><b>${!good.length ? `No ${esc(gk)} sales of this card yet` : good.length === 1 ? `Only one ${esc(gk)} sale of this card so far` : `Fewer than two ${esc(gk)} sales in this period`}</b><p class="note">The line is our estimate from ${esc(c.player)}'s other cards.</p></div>`}
+    ${own ? '' : `<div class="setup"><b>${!good.length ? `No ${esc(gk)} sales of this card yet` : good.length === 1 ? `Only one ${esc(gk)} sale of this card so far` : `Fewer than two ${esc(gk)} sales in this period`}</b><p class="note">The line is our estimate from ${esc(c.player)}'s other cards.</p>${good.length ? '' : salesComing()}</div>`}
     ${good.length ? priceNow(good) : ''}
     ${ourValue(M, c, gk, r, good)}
     ${owned.length ? `<div class="sec"><div class="sec-h"><h2>Your position</h2></div>${owned.map(it => positionRow(M, it)).join('')}</div>` : ''}
@@ -1050,6 +1050,9 @@ function viewCard(M) {
   const dock = `<div class="dock ${trendOf(l.y, f.y)}"><div class="info"><b>${esc(gk)}</b>${owned.length ? `You own ${owned.length}` : `${moneyShort(r.lo)}–${moneyShort(r.hi)}`}</div>${starBtn(c, gk)}<button class="btn trend" id="add-btn">${owned.length ? 'Add another' : 'Add to collection'}</button></div>`;
   return { title: c.player, body, dock };
 }
+// The store fetches a looked-up card's sales in its next pulls, so say so for the first hour after the first lookup.
+function noteCertAsked(key) { const m = localGet('slab-certs-asked', {}); if (!m[key]) { m[key] = Date.now(); localSet('slab-certs-asked', Object.fromEntries(Object.entries(m).slice(-50))); } }
+const salesComing = () => certNo() && SlabData.privateOn() && Date.now() - (localGet('slab-certs-asked', {})[state.cardCert] || 0) < 3600e3 ? '<p class="note">We’re getting its sales now. Check back in about 30 minutes.</p>' : '';
 // "Cert 24311536 · population 20, none higher", when the grader told us.
 function certLine() {
   if (!certNo()) return '';
@@ -1127,13 +1130,13 @@ function certFields(c) {
 async function findCert(grader, cert) {
   const key = `${grader}:${cert}`;
   let rec = certRecord(key), err = rec && rec.notFound ? 'not-found' : 'off';
-  if (!rec || rec.notFound) { const r = await SlabData.lookupCert(grader, cert); if (r.cert && !r.cert.notFound) { rec = r.cert; state.certs = { ...state.certs, [key]: rec }; } else { rec = null; if (r.error && r.error !== 'off') err = r.error; else if (r.cert) err = 'not-found'; } }
+  if (!rec || rec.notFound) { const r = await SlabData.lookupCert(grader, cert); if (r.cert && !r.cert.notFound) { rec = r.cert; noteCertAsked(key); state.certs = { ...state.certs, [key]: rec }; } else { rec = null; if (r.error && r.error !== 'off') err = r.error; else if (r.cert) err = 'not-found'; } }
   if (rec) return { fields: certFields(rec), from: `From ${rec.via || grader}: ${certTitle(rec)}. Check it, then add what you paid.` };
   const s = slabSales(grader, cert)[0];
   if (s) return { sale: true, fields: { ...s, set: s.set === 'Unknown set' ? '' : s.set, grade: s.grade || '' }, from: `Filled in from this slab's sale on ${fmtDate(s.date)}. Check it against the label.` };
   if (err === 'not-found') return { stay: true, why: `${grader} has no record of cert ${cert}. Check the number on the label.` };
   const why = { limit: "Today's PSA lookups are used up.", unreachable: 'The lookup could not be reached just now.', 'wrong token': 'The owner sign-in on this device no longer works, so PSA could not be asked.', off: grader === 'PSA' ? "We can't look up PSA certs on this device yet." : '' }[err] || `${grader} lookups aren't switched on yet.`;
-  return { why: `${why}` };
+  return { why, signIn: grader === 'PSA' && err === 'off' && !SlabData.privateOn() && !SlabVisitor.on() };
 }
 // Opens the card a cert belongs to: its sales graph, price now and our value. False when the cert didn't give a full card.
 function openCertCard(q, f) {
@@ -1771,13 +1774,14 @@ function viewSlab() {
   const name = f ? [f.player, f.year, f.set, f.parallel && f.parallel !== 'Base' ? f.parallel : ''].filter(Boolean).join(' ') : '';
   const full = f && f.player && f.year && f.set && +f.grade > 0;
   return { title, body: top + (f ? `<div class="setup"><b>${esc(name || 'Card found')}</b><p class="note">${esc(grader)} ${esc(f.grade || '')} · cert ${esc(cert)}</p></div><div class="btns" style="padding:0 20px"><button class="btn" ${full ? 'data-certcard' : 'data-certadd'}>${full ? 'Open this card' : 'Finish the details'}</button>${verify}</div>`
-    : `<div class="setup" role="status"><b>${esc(res.why)}</b></div><div class="btns" style="padding:0 20px">${res.stay ? '' : '<button class="btn" data-certadd>Enter the card</button>'}${verify}</div>`) };
+    : `<div class="setup" role="status"><b>${esc(res.why)}</b>${res.signIn ? '<button class="link" data-owner style="padding:12px 0;margin:0">Owner sign-in</button>' : ''}</div><div class="btns" style="padding:0 20px">${res.stay ? '' : '<button class="btn" data-certadd>Enter the card</button>'}${verify}</div>`) };
 }
 function bindSlab(M, root) {
   bindSlabBoxes(root);
   const again = (g) => { state.slabGrader = g; const v = $('#slab-q', root).value.trim(); if (parseCertInput(v, g)) searchCert(v.replace(/[^0-9-]/g, ''), g); else renderLayer(); };
   $$('[data-sg]', root).forEach(b => b.addEventListener('click', () => again(b.dataset.sg)));
   const q = parseCertInput(state.slabQ || '', state.slabGrader || 'PSA'), f = state.slabRes && state.slabRes.fields;
+  $$('[data-owner]', root).forEach(b => b.onclick = openOwnerSheet);
   const o = $('[data-certcard]', root); if (o) o.onclick = () => openCertCard(q, f);
   const a = $('[data-certadd]', root); if (a) a.onclick = () => openManualAdd({ ...(f || {}), grader: q.grader, cert: q.cert, look: true });
   if (!q && !state.slabQ) setTimeout(() => { const i = $('#slab-q', root); if (i && route() === 'slab') i.focus(); }, 300);
@@ -2496,6 +2500,7 @@ function openOwnerSheet() {
 function signedIn() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // asks the browser not to clear the sign-in
   toast('Signed in'); betterOn = null; betterAsked.clear(); state.loading = !realCount(); render(); loadAllSales();
+  if (route() === 'slab' && state.slabQ) searchCert(state.slabQ, state.slabGrader); // pick up the search that led here
 }
 function openOwnerRoute() { if (location.hash !== '#owner') return false; history.replaceState(null, '', '#home'); if (SlabData.privateOn()) toast('Already signed in'); else openOwnerSheet(); return true; }
 $('#menu-btn').onclick = openDrawer;
