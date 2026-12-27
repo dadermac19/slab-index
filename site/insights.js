@@ -151,7 +151,21 @@
     days.forEach((d, i) => { const h = y(0) - y(d.error); o += `<path d="M${L + i * bw + 1},${y(0)}v${-Math.max(0, h - 3)}q0,-3 3,-3h${bw - 8}q3,0 3,3v${Math.max(0, h - 3)}z" fill="var(--ink)"><title>${H.esc(`${H.fmtDate(d.date)}: ${err(d.error)} on ${plural(d.n, 'sale')}`)}</title></path>`; });
     return o + `<text x="${L}" y="${HT - 5}" font-size="11" fill="var(--muted)">${H.fmtDate(days[0].date).replace(/, \d+$/, '')}</text><text x="${Math.max(L + days.length * bw, L + 110)}" y="${HT - 5}" text-anchor="end" font-size="11" fill="var(--muted)">${H.fmtDate(days[days.length - 1].date).replace(/, \d+$/, '')}</text></svg>`;
   }
-  function viewScore(H) {
+  // Replay of the past: values given with only the sales known on earlier dates, scored against what the cards sold for later.
+  const CUTS = [['ahead', 'Time ahead'], ['comps', 'Earlier sales'], ['grade', 'Grade'], ['sport', 'Sport'], ['price', 'Price'], ['kind', 'Card type']];
+  function viewReplay(H) {
+    const r = load(H, 'accuracy', 'overtime'), d = r && r.data; if (!d || !d.all || !d.all.enough) return '';
+    const p = (v) => `${Math.round(v)}%`, a = d.all, b = a.sold, by = d[S.cut] ? S.cut : 'ahead', V = d.verdicts || {}, last = (V['ours vs last'] || {}).verdict;
+    const row = (x) => `<div class="row"><span><span class="t">${H.esc(x.label)}</span><span class="s">${plural(x.sales, 'sale')}, ${plural(x.cards, 'card')}</span></span>${x.enough ? `<span class="r">${p(x.ours)}${x.sold ? `<small>sold before: ${p(x.sold.ours)} vs ${p(x.sold.last)}</small>` : ''}</span>` : '<span class="r muted">Too few</span>'}</div>`;
+    return `<div class="hero" style="padding-top:12px"><div class="lbl">Typical miss, replaying the past</div><div class="v">${p(a.ours)}</div><div class="sub"><span class="muted">${plural(a.sales, 'later sale')} of graded cards, up to 12 weeks ahead</span></div></div>
+      <div class="sec" style="padding-top:14px">${b ? `<div class="kv one"><div><span>Our miss, cards sold before</span><span>${p(b.ours)}</span></div><div><span>Just using the last sale</span><span>${p(b.last)}</span></div><div><span>Typical of the last 5 sales</span><span>${p(b.recent)}</span></div></div>
+      <p class="note">${last === 'better' ? 'Our value has been clearly closer than the last sale.' : last === 'worse' ? 'The last sale has been clearly closer than our value. Check it first when a card has sold before.' : 'For cards sold before, our value and the last sale are about equally close.'}</p>` : ''}</div>
+      <div class="sec"><div class="sec-h"><h2>Where values hold up</h2></div><div class="pair"><span class="selbox"><select id="in-cut" aria-label="Compare by">${CUTS.map(([k, n]) => `<option value="${k}"${k === by ? ' selected' : ''}>${n}</option>`).join('')}</select></span></div>
+      ${d[by].map(row).join('')}<p class="note">The large number is our typical miss. The small line covers only cards with an earlier sale of the same grade: our miss vs the last sale’s.</p></div>
+      <div class="sec"><p class="note" style="margin:0">On ${plural(d.dates.length, 'past date')} from ${H.fmtDate(d.dates[0])} to ${H.fmtDate(d.dates[d.dates.length - 1])}, we valued each card using only the sales known by then, and scored it against sales made afterward. Tested ${localDay(d.testedAt)}.</p></div>`;
+  }
+  const viewScore = (H) => viewReplay(H) + viewLive(H);
+  function viewLive(H) {
     const st = load(H, 'status'), r = load(H, 'scorecard'), stop = gate(r, st); if (stop) return stop;
     const d = r.data, s = d.summary, how = `<div class="sec"><div class="sec-h"><h2>How it’s kept honest</h2></div><p class="note">Every day the store saves the app’s value for ${d.valuing ? plural(d.valuing, 'card and grade').replace(/grades$/, 'grade') : 'each card'}, with its own timestamp, and nothing in the app can change it afterward. A sale is scored only against a value saved on an earlier day. Every scored sale counts, good or bad.${d.unpriced ? ` ${plural(d.unpriced, 'sale')} had no saved value and couldn’t be scored.` : ''}</p></div>`;
     if (!s || s.n < MIN_SCORED) return box('Keeping score', `${d.started ? `Values have been saved since ${localDay(d.started)}. ` : ''}${s ? plural(s.n, 'sale') + (s.n === 1 ? ' has' : ' have') : 'No sales have'} come in after a saved value so far. The score shows once there are ${MIN_SCORED}, so a few lucky or unlucky sales don’t set it.`) + how;
@@ -203,6 +217,7 @@
       on('pick', v => { S.pick[S.view] = v; S.sel = null; H.refresh(); }); on('pt', v => { S.sel = +v; H.refresh(); });
       on('all', () => { S.all = true; H.refresh(); }); on('retry', () => { got.clear(); H.refresh(); });
       on('item', v => { const r = got.get('mispriced|'); if (r && r.data) itemSheet(H, r.data.items[+v]); });
+      const cut = el.querySelector('#in-cut'); if (cut) cut.onchange = () => { S.cut = cut.value; H.refresh(); };
       const q = el.querySelector('#in-q'); if (q) q.oninput = () => { S.q = q.value; H.refresh(); const n = document.querySelector('#in-q'); if (n) { n.focus(); n.setSelectionRange(S.q.length, S.q.length); } };
     },
   };
