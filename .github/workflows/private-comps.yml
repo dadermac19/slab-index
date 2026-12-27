@@ -83,7 +83,8 @@ jobs:
           echo "Deployed. Pulling stays OFF until the owner switches it on (POST /settings)."
   backtest:
     needs: [deploy]
-    if: always() && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') && (github.event_name != 'workflow_dispatch' || inputs.action == 'deploy')
+    # Not on every push: each run reads the whole table, and pushes come many times a day (free plan: 5M rows read a day).
+    if: always() && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.action == 'deploy'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
