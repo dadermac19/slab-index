@@ -73,6 +73,7 @@
   const indexOf = (name, sport, screen = 'grades') => peek('index', sport ? { sport: name } : { player: name }, screen);
   const st = { sport: '', player: '' };
   function viewIndex(kind) {
+    if (!on) return null; // signed in, but the sales didn't load: the caller has its own screen for that
     const { esc, pct, cls, idxNum } = H, names = kind === 'sport' ? [...sports, 'All'] : players;
     if (!on || !(kind === 'sport' ? sports : players).length) return null;
     if (!names.includes(st[kind])) st[kind] = names[0];
@@ -83,7 +84,7 @@
     const chart = pts.length > 1 ? H.lineChart('ix', pts, { fmt: idxNum, sub: (p, f0) => `<span class="${cls(p.y - f0.y)}">${pct(p.y / f0.y - 1, 1)}</span> <span class="muted">${esc(p.label)}</span>`, label: `${cur === 'All' ? 'All cards' : cur} index over time` }) + H.ranges('ixRange', ['3M', '6M', '1Y', 'All']) : '<div class="ghostchart"></div>';
     const tiles = kind === 'sport' ? `<div class="sec"><div class="sec-h"><h2>Every sport</h2><span class="more">${esc(H.rangeTxt())}</span></div><div class="grid3">${sports.map(s => { const p = within(points(indexOf(s, true)), H.rangeWeeks()), ch = change(p); return `<button class="tile" data-vsport="${esc(s)}" aria-pressed="${s === cur}"><span class="k">${esc(s)}</span><span class="v">${p.length ? Math.round(p[p.length - 1].y).toLocaleString('en-US') : '–'}</span><span class="c ${cls(ch)}">${p.length > 1 ? pct(ch, 1) : '&nbsp;'}</span></button>`; }).join('')}</div></div>` : '';
     return `<div class="${pts.length > 1 ? H.trendOf(l.y, f.y) : 'trend-up'}"><div class="hero">${sel}${hero}</div>${chart}
-      <p class="note" style="padding:0 20px;margin:2px 0 0">Every index began at 1,000. Each sale is put on a common footing with our grade and parallel ratios first, so a rare card and a base card of the same player both count.</p></div>${tiles}${kind === 'player' ? '' : H.lineup()}
+      <p class="note" style="padding:0 20px;margin:2px 0 0">Every index began at 1,000.</p></div>${tiles}${kind === 'player' ? '' : H.lineup()}
       <div class="sec"><p class="note" style="margin:0">${esc(stamp())} <a class="link" href="#about" data-about="pindex">How these indexes work</a></p></div>`;
   }
   function bindIndex(rootEl) {
@@ -117,12 +118,12 @@
         : `<div class="v muted">${r === undefined ? 'Loading…' : 'No value yet'}</div>`}</div>`;
     const chart = pts.length > 1 ? H.lineChart('cv', pts, { fmt: money, straight: true, dots: pts.map(p => ({ x: p.x, y: p.y, tip: p.label })), sub: (p, f0) => `<span class="${cls(p.y - f0.y)}">${pct(p.y / f0.y - 1, 1)}</span> <span class="muted">${esc(p.label)}</span>`, label: gk + ' weekly median sale price' }) + H.ranges('cardRange', ['3M', '6M', '1Y'])
       : wk.length > 1 ? H.ranges('cardRange', ['3M', '6M', '1Y']) : '';
-    const why = pts.length > 1 || r === undefined ? '' : r ? '<div class="setup"><b>Not enough sales for a graph yet</b><p class="note">The graph shows weeks where this card sold at least three times in this grade.</p></div>'
-      : `<div class="setup"><b>No recent ${esc(gk)} sales of this card</b><p class="note">Try another grade above, or add it anyway and it gets a value when one sells.</p></div>`;
+    const why = pts.length > 1 || r === undefined ? '' : r ? '<div class="setup"><b>Not enough sales for a graph yet</b></div>'
+      : `<div class="setup"><b>No recent ${esc(gk)} sales of this card</b></div>`;
     const nowSec = s && s.n90 ? `<div class="sec"><div class="sec-h"><h2>Price now</h2><span class="more">${s.n90.toLocaleString('en-US')} sale${s.n90 === 1 ? '' : 's'}, 90 days</span></div><div class="kv"><div><span>30-day median</span><span>${s.median30 ? money(s.median30) : '–'}</span></div><div><span>90-day median</span><span>${s.median90 ? money(s.median90) : '–'}</span></div><div><span>30-day sales</span><span>${s.n30}</span></div><div><span>90-day sales</span><span>${s.n90}</span></div></div></div>` : '';
     const used = v ? (v.groups || []).filter(g => g.n && g.share > 0).sort((a, b) => b.share - a.share) : [];
     const valSec = v ? `<div class="sec"><div class="sec-h"><h2>Our value</h2><span class="more">${esc(H.confidence(v)[0])} confidence</span></div><div style="font-size:32px;font-weight:600;letter-spacing:-0.03em;line-height:1.15">${money(v.value)}</div>
-      <p class="note" style="margin-top:4px">8 in 10 sales should land between ${money(v.lo)} and ${money(v.hi)}. Worked out from ${v.n.toLocaleString('en-US')} sales, each converted into this exact card and grade.</p>
+      <p class="note" style="margin-top:4px">8 in 10 sales should land between ${money(v.lo)} and ${money(v.hi)}. From ${v.n.toLocaleString('en-US')} sales.</p>
       ${used.length ? `<h3 style="margin-top:16px">How we got it</h3>${used.map(g => `<div class="row" style="padding:10px 0"><span><span class="t" style="font-weight:500">${esc(g.label)}</span><span class="s">${g.n.toLocaleString('en-US')} sale${g.n === 1 ? '' : 's'}${g.est ? ', points to ' + money(g.est) : ''}</span></span><span class="r">${(g.share * 100).toFixed(0)}%</span><span class="hbar"><i style="width:${(g.share * 100).toFixed(1)}%"></i></span></div>`).join('')}` : ''}</div>` : '';
     const comps = sales.length ? `<div class="sec"><div class="sec-h"><h2>Comps</h2><span class="more">Latest ${sales.length}</span></div>${sales.map(x => `<div class="row"><span><span class="t">${money(x.price)}</span><span class="s">${esc([H.fmtDate(x.date), x.market].filter(Boolean).join(' · '))}</span></span><span class="r">${/^https:\/\//.test(x.url || '') ? `<a class="link" href="${esc(x.url)}" target="_blank" rel="noopener">View ›</a>` : ''}</span></div>`).join('')}</div>` : '';
     const by = r && (s && s.source || sales.length) ? `<div class="sec"><p class="note" style="margin:0">Sales data from ${esc((s && s.source) || sales[0].source)}. ${r.updatedAt ? 'Updated ' + esc(H.fmtDate(r.updatedAt)) + '.' : ''}</p></div>` : '';

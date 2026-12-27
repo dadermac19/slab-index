@@ -5,10 +5,13 @@
 import '../../../site/engine.js';
 import * as TCA from '../../../scripts/sources/thecardapi.mjs';
 import SEARCHES from './searches.json';
-const ROSTER = [...new Set(SEARCHES.map(w => w.player).filter(p => p && p.includes(' ')))];
+const ROSTER = [...new Set(SEARCHES.map(w => w.player).filter(Boolean))];
+const EXCLUDED = new Set(['Caitlin Clark', 'Paige Bueckers', 'Angel Reese', "A'ja Wilson", 'Breanna Stewart', 'Sabrina Ionescu', 'JuJu Watkins']);
+// Index cards are walked first, on their own position; the main pass covers everything else.
+const CARDS = SEARCHES.filter(w => w.kind === 'card'), MAIN = SEARCHES.filter(w => w.kind !== 'card');
 import { handleInsights, purgeInsights } from './insights.js';
 import { parseCert, psaLookup } from '../../../scripts/lib/certs.mjs';
-import { keepRow, namesPlayer } from '../../../scripts/lib/quality.mjs';
+import { QUALITY_V, keepRow, namesPlayer } from '../../../scripts/lib/quality.mjs';
 const E = globalThis.CardEngine;
 const PROVIDER = 'thecardapi';
 // Cloudflare D1 free tier (enforced since 2026-09-01): 100,000 rows written and 5,000,000 read a day, 500 MB a database.
@@ -25,7 +28,7 @@ const EXPORT_PAGE = 500;
 const PAGE_SIZE = 100, FETCHES_PER_RUN = 40, PAGES_PER_SEARCH = 25, TOP_SEARCHES = 10, TOP_PAGES = 400, DAILY_ROW_CAP = 48000, DAILY_STORE_CAP = 28000, PULL_WRITE_BUDGET = 65000, LOOKBACK_DAYS = 365;
 
 const json = (body, status, env, req) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
-const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', Vary: 'Origin' } : {}; };
+const cors = (env, req) => { const o = req && req.headers.get('Origin'); return o && o === env.ALLOWED_ORIGIN ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '86400', Vary: 'Origin' } : {}; };
 function authed(req, env) {
   const h = req.headers.get('Authorization') || '', t = h.replace(/^Bearer\s+/i, ''), k = env.OWNER_TOKEN || '';
   if (!k || k.length < 12 || t.length !== k.length) return false;
@@ -73,7 +76,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   const writesToday = (await kvGet(env, 'store_day')) === today ? +(await kvGet(env, 'writes_today', 0)) : 0;
   if (writesToday >= PULL_WRITE_BUDGET) return { skipped: 'daily write budget reached' };
   insertRows.written = 0;
-  let cur = +(await kvGet(env, 'cursor', 0)) % SEARCHES.length, stored = 0, done = 0, fetches = 0, errors = [];
+  let cur = +(await kvGet(env, 'cursor', 0)) % MAIN.length, stored = 0, done = 0, fetches = 0, errors = [];
   let cursor = (await kvGet(env, 'page_cursor', '')) || null, pages = +(await kvGet(env, 'page_n', 0));
   // After a full pass over every search, wait 6 hours before the next pass (new sales trickle in; rows count against the daily limit).
   const lastCycle = Date.parse(await kvGet(env, 'cycle_done_at', '') || 0);
@@ -84,15 +87,44 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   const pulledAt = new Date().toISOString();
   if (fetchImpl) globalThis.fetch = fetchImpl;
   let stop = false, runOldest = '', runNewest = '', skipped = 0, dropped = 0;
+  const room = () => !stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP && writesToday + (insertRows.written || 0) < PULL_WRITE_BUDGET;
   try {
-  while (!stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP && writesToday + (insertRows.written || 0) < PULL_WRITE_BUDGET) {
-    const idx = cur % SEARCHES.length, w = SEARCHES[idx];
+  // One fixed list of searches walked page by page, resuming across runs from its own saved position.
+  const walk = async (list, key, maxPagesOf) => {
+    let i = +(await kvGet(env, key + '_i', 0)), c = (await kvGet(env, key + '_cursor', '')) || null, pg = +(await kvGet(env, key + '_pages', 0));
+    while (i < list.length && room()) {
+      const w = list[i];
+      const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: w.from, to: w.to, cursor: c, limit: PAGE_SIZE, platform: w.platform }); fetches++;
+      if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } c = null; }
+      else {
+        used += r.list.length;
+        const rows = TCA.rows(r.list, w).filter(x => keepRow(x, { ...w, roster: ROSTER })).map(x => toRow(x, pulledAt)); dropped += r.list.length - rows.length;
+        stored += await insertRows(env, rows);
+        for (const x of rows) if (x.date && !x.lot) { if (x.date > runNewest) runNewest = x.date; if (!runOldest || x.date < runOldest) runOldest = x.date; }
+        c = r.next || null; pg++;
+      }
+      if (!c || pg >= maxPagesOf(w)) { c = null; pg = 0; i++; }
+    }
+    await kvSet(env, key + '_i', i); await kvSet(env, key + '_cursor', c || ''); await kvSet(env, key + '_pages', pg);
+    return i >= list.length;
+  };
+  // Each day starts with the newest sales: every tracked player over the last 3 days, before any older history.
+  if ((await kvGet(env, 'recent_day')) !== today) { await kvSet(env, 'recent_day', today); await kvSet(env, 'recent_i', 0); await kvSet(env, 'recent_cursor', ''); await kvSet(env, 'recent_pages', 0); }
+  const rFrom = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
+  await walk(ROSTER.map(p => ({ query: p, player: p, from: rFrom })), 'recent', () => RECENT_PAGES);
+  // Cards looked up by cert come next, then the list is cleared once all are fetched.
+  { const wanted = JSON.parse(await kvGet(env, 'wanted', '[]'));
+    if (wanted.length && await walk(wanted, 'wanted', () => 3)) { const now = JSON.parse(await kvGet(env, 'wanted', '[]')); await kvSet(env, 'wanted', JSON.stringify(now.slice(wanted.length))); await kvSet(env, 'wanted_i', 0); } }
+  // Then each index's own cards (kind 'card'), all months since June, until every one is done once.
+  if (CARDS.length) await walk(CARDS, 'cards', (w) => w.pages || 5);
+  while (room()) {
+    const idx = cur % MAIN.length, w = MAIN[idx];
     // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
     // numbered parallel of the same card is what the grade and serial indexes learn from.
     const maxPages = w.pages || (idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH);
     // After the first full pass, closed date windows are done: only windows reaching into the last 14 days are refetched.
-    if (!deep && w.to && w.to < from) { cursor = null; pages = 0; done++; cur = (cur + 1) % SEARCHES.length; if (cur === 0) { await kvSet(env, 'cycle_done_at', new Date().toISOString()); break; } if (++skipped > SEARCHES.length) break; continue; }
-    const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: w.from || from, to: w.to, cursor, limit: PAGE_SIZE }); fetches++;
+    if (!deep && w.to && w.to < from) { cursor = null; pages = 0; done++; cur = (cur + 1) % MAIN.length; if (cur === 0) { await kvSet(env, 'cycle_done_at', new Date().toISOString()); break; } if (++skipped > MAIN.length) break; continue; }
+    const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: w.from || from, to: w.to, cursor, limit: PAGE_SIZE, platform: w.platform, category: w.category }); fetches++;
     if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } cursor = null; }
     else {
       used += r.list.length;
@@ -103,7 +135,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
       cursor = r.next || null; pages++;
     }
     if (!cursor || pages >= maxPages) {
-      cursor = null; pages = 0; done++; cur = (cur + 1) % SEARCHES.length;
+      cursor = null; pages = 0; done++; cur = (cur + 1) % MAIN.length;
       if (cur === 0) { await kvSet(env, 'cycle_done_at', new Date().toISOString()); if (deep) await kvSet(env, 'deep_done_at', new Date().toISOString()); if (!force) break; }
     }
   }
@@ -115,12 +147,12 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     await kvSet(env, 'store_day', today); await kvSet(env, 'stored_today', storedToday + stored); await kvSet(env, 'writes_today', writesToday + (insertRows.written || 0) + 12);
   } catch {}
   await kvSet(env, 'rows_day', today); await kvSet(env, 'rows_used', used);
-  await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, fetches, stored, dropped, nextSearch: cur, of: SEARCHES.length, deep, errors: errors.slice(0, 5) }));
+  await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, fetches, stored, dropped, nextSearch: cur, of: MAIN.length, cardsDone: +(await kvGet(env, "cards_i", 0)), cards: CARDS.length, deep, errors: errors.slice(0, 5) }));
   return { searches: done, fetches, stored, dropped, rowsUsedToday: used, nextSearch: cur, deep, errors };
 }
 
 // Rows stored before the quality filter existed are kept, but left out when read.
-const good = (r) => r.provider !== 'thecardapi' || keepRow({ price: r.price, title: r.title }, { player: r.player, roster: ROSTER });
+const good = (r) => r.provider !== 'thecardapi' || (!EXCLUDED.has(r.player) && keepRow({ price: r.price, title: r.title }, { player: r.player, roster: ROSTER })); // WNBA players are hidden (Dade: basketball is NBA only)
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,
   player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, ucid: r.ucid || null, cfid: r.cfid || null, usid: r.usid || null, urid: r.urid || null, matchConfidence: r.match_conf ?? null, cardNumber: r.card_number || null, private: true });
 
@@ -137,6 +169,7 @@ async function purge(env, opts = {}) {
   return { deletedSales: a.meta.changes, deletedIndexValues: b.meta.changes, pullEnabled: false };
 }
 // ---------- Migrations + re-parse (parser improvements reach rows already stored; a few hundred rows a tick, inside D1 limits)
+const RECENT_DAYS = 3, RECENT_PAGES = 3;
 const SCHEMA_V = 5, PARSER_V = 5; // 3: autographs, season years, slab grades and inserts read correctly; 4: one short name per grading company; 5: more inserts and Select levels
 async function migrate(env) {
   if (+(await kvGet(env, 'schema_v', 1)) < 2) {
@@ -238,7 +271,16 @@ export async function certLookup(env, grader, cert, { fetchImpl } = {}) {
   const now = new Date().toISOString(), entry = { ...r, grader: c.grader, cert: c.cert, notFound: !!r.notFound, checkedAt: now };
   await env.DB.prepare('INSERT INTO certs (key, data, not_found, checked_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, not_found = excluded.not_found, checked_at = excluded.checked_at')
     .bind(c.key, JSON.stringify(entry), r.notFound ? 1 : 0, now).run();
+  if (!r.notFound && entry.subject && entry.year) await wantCard(env, entry);
   return r.notFound ? { error: 'not-found' } : { cert: entry };
+}
+// A card someone looked up by cert is wanted: the next pull fetches its sales ahead of the deep history.
+async function wantCard(env, c) {
+  const player = String(c.subject).split(' / ')[0].toLowerCase().replace(/\b\w/g, m => m.toUpperCase());
+  const query = [c.year, c.brand, player, c.cardNumber ? '#' + c.cardNumber : ''].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  const list = JSON.parse(await kvGet(env, 'wanted', '[]'));
+  if (list.some(w => w.query === query) || list.length >= 200) return;
+  list.push({ player, query, from: '2026-01-01', kind: 'wanted' }); await kvSet(env, 'wanted', JSON.stringify(list));
 }
 
 // ---------- Public routes for app visitors (no sign-in). Two switches, both OFF by default:
@@ -346,8 +388,8 @@ export async function handle(req, env) {
     return json({ sales: r.results.filter(good).map(pickRow) }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/debug/count') { // how many sales the API has for a query and date window (counts only)
-    const r = await TCA.sales(env.THECARDAPI_KEY, q('q') || 'Topps Chrome', { from: q('from') || undefined, to: q('to') || undefined, limit: q('limit') || undefined });
-    return json(r.error ? { error: r.error } : { q: q('q'), from: q('from'), to: q('to'), pagination: r.pagination, items: r.list.length, oldest: r.list.reduce((a, x) => !a || (x.sale_date || '') < a ? x.sale_date : a, ''), newest: r.list.reduce((a, x) => (x.sale_date || '') > a ? x.sale_date : a, '') }, 200, env, req);
+    const r = await TCA.sales(env.THECARDAPI_KEY, q('q') === '*' ? '' : (q('q') || 'Topps Chrome'), { from: q('from') || undefined, to: q('to') || undefined, limit: q('limit') || undefined, platform: q('platform') || undefined, category: q('category') || undefined });
+    return json(r.error ? { error: r.error } : { q: q('q'), platform: q('platform'), from: q('from'), to: q('to'), pagination: r.pagination, items: r.list.length, oldest: r.list.reduce((a, x) => !a || (x.sale_date || '') < a ? x.sale_date : a, ''), newest: r.list.reduce((a, x) => (x.sale_date || '') > a ? x.sale_date : a, '') }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/debug/shape') { // field NAMES and types only, never values: safe for public logs
     const w = SEARCHES[0], r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10) });
@@ -366,11 +408,16 @@ export async function handle(req, env) {
   if (req.method === 'GET' && path === '/export') { // owner-only, for the private backtest job
     const since = q('since') || '', lim = Math.min(EXPORT_PAGE, +q('limit') || EXPORT_PAGE);
     // epoch changes when stored rows are deleted (purge) or rewritten (re-parse): a client's saved copy is then stale.
-    const epoch = `${await kvGet(env, 'last_purge', '')}|${await kvGet(env, 'parser_v', 1)}`, updatedAt = await kvGet(env, 'updated_at', null);
+    // QUALITY_V is part of it too, so a saved copy also loses the sales a stricter filter now hides.
+    const kv = Object.fromEntries((await env.DB.prepare("SELECT k, v FROM kv WHERE k IN ('last_purge', 'parser_v', 'updated_at', 'deep_done_at')").all()).results.map(x => [x.k, x.v]));
+    const epoch = `${kv.last_purge || ''}|${kv.parser_v || 1}|${QUALITY_V}`, updatedAt = kv.updated_at || null;
     if (q('afterRow') != null) { // incremental: rows stored after a given row number (the table's insert order)
-      const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND date >= ? ORDER BY rowid LIMIT ?').bind(+q('afterRow') || 0, since, lim).all();
-      const last = r.results.length ? r.results[r.results.length - 1].seq : +q('afterRow') || 0;
-      return json({ sales: r.results.filter(good).map(pickRow), lastRow: last, more: r.results.length === lim, epoch, updatedAt }, 200, env, req);
+      // toRow ends the page at an exact row, so a client can ask for several pages at once without overlap; maxRow says where the table ends.
+      const from = +q('afterRow') || 0, to = +q('toRow') || Number.MAX_SAFE_INTEGER;
+      const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND rowid <= ? AND date >= ? ORDER BY rowid LIMIT ?').bind(from, to, since, lim).all();
+      const last = r.results.length ? r.results[r.results.length - 1].seq : from, max = (await env.DB.prepare('SELECT MAX(rowid) AS n FROM sales').first()).n || 0;
+      // filling: the first walk through older months isn't finished, so past days still gain sales.
+      return json({ sales: r.results.filter(good).map(pickRow), lastRow: last, more: r.results.length === lim, maxRow: max, filling: !kv.deep_done_at, epoch, updatedAt }, 200, env, req);
     }
     const after = q('after') || '';
     const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();

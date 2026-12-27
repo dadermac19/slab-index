@@ -3,8 +3,10 @@
 //
 // TO SWAP OR ADD A SOLD-PRICE SOURCE: edit SALES_FEEDS below. A feed is
 //   { id, name, url }          a JSON file or endpoint, or
-//   { id, name, load }         an async function, for anything that needs a sign-in or its own request format.
-// Either way it returns { sales: [...], updatedAt, modelExclude? }. A sale needs `date` (YYYY-MM-DD), `price` (USD paid),
+//   { id, name, load }         an async function, for anything that needs a sign-in or its own request format. It gets
+//                              { saved, onProgress, read }: `saved` asks for a copy kept on this device, without waiting for the source.
+// Either way it returns { sales: [...], updatedAt, modelExclude? }. `ready: true` means the sales already went through read(),
+// `filling: true` that past days are still gaining sales, and `error` that these are saved sales and the source didn't answer. A sale needs `date` (YYYY-MM-DD), `price` (USD paid),
 // `title` and `player`; everything else is optional. The full row shape is documented in scripts/lib/sales.mjs.
 // `modelExclude` lists markets that are shown in comps but kept out of values.
 //
@@ -14,10 +16,11 @@
   // Order matters: when two feeds report the same sale, the earlier feed's row is kept.
   const SALES_FEEDS = [
     // Owner only: private store behind a sign-in (private.js, workers/private-comps). Off for everyone without the token.
-    { id: 'private', name: 'The Card API', private: true, load: async () => {
+    { id: 'private', name: 'The Card API', private: true, load: async ({ saved, onProgress, read } = {}) => {
       const P = root.SlabPrivate; if (!P || !P.configured()) return null;
-      const r = await P.allSales({ since: '' }); if (r.error && !r.sales.length) throw new Error(r.error);
-      return r;
+      const r = await P.allSales({ since: '', read, savedOnly: saved, onProgress });
+      if (r.error && !r.complete) throw new Error(r.error); // half the sales would give wrong totals; the next try carries on from here
+      return { ...r, ready: true };
     } },
     { id: 'comps', name: 'Sold-price feed', url: 'data/comps-sales.json' },
     { id: 'community', name: 'Shared sales', url: 'data/community-sales.json' },
@@ -44,15 +47,20 @@
   // Drops sales an earlier source already has. Same sale = same eBay item or id, else same date, price and title (unless both
   // carry eBay item numbers that differ). Repeats inside one source are kept: two copies of a card can sell for the same price.
   function counter() {
-    const byId = new Map(), byText = new Map();
-    return (source, rows) => rows.filter(s => {
-      const e = ebayId(s), id = e ? 'ebay:' + e : s.id || null, t = s.title ? textKey(s) : null, seen = t && byText.get(t);
-      if (id && byId.has(id) && byId.get(id) !== source) return false;
-      if (seen && seen.source !== source && !(e && seen.e && e !== seen.e)) return false;
-      if (id) byId.set(id, source);
-      if (t && !seen) byText.set(t, { source, e });
-      return true;
-    });
+    const byId = new Map(), byText = new Map(); let first = null; // the first source is only looked through once a second one has sales to compare
+    const read = (s) => { const e = ebayId(s); return { e, id: e ? 'ebay:' + e : s.id || null, t: s.title ? textKey(s) : null }; };
+    const note = (source, { e, id, t }) => { if (id) byId.set(id, source); if (t && !byText.has(t)) byText.set(t, { source, e }); };
+    return (source, rows) => {
+      if (!rows.length) return rows;
+      if (!first) { first = { source, rows }; return rows; }
+      if (first.rows) { for (const s of first.rows) note(first.source, read(s)); first.rows = null; }
+      return rows.filter(s => {
+        const k = read(s), seen = k.t && byText.get(k.t);
+        if (k.id && byId.has(k.id) && byId.get(k.id) !== source) return false;
+        if (seen && seen.source !== source && !(k.e && seen.e && k.e !== seen.e)) return false;
+        note(source, k); return true;
+      });
+    };
   }
 
   /** Feed sales plus the user's saved imports (one array per import), each sale once. A saved import wins over its archived copy. */
@@ -72,18 +80,24 @@
 
   /** Every sold price we have, as engine rows: { sales, exclude, feeds: [{ id, name, count, updatedAt, status }], failed }.
    *  status: 'on' (has sales), 'empty' (answered, no sales), 'off' (not set up), 'error' (request failed). */
-  async function loadSales(feeds = SALES_FEEDS) {
+  async function loadSales(feeds = SALES_FEEDS, { saved = false, onProgress } = {}) {
+    const read = root.CardEngine.rowsFromPulled;
     const got = await Promise.all(feeds.map(async (f) => {
-      try { return { f, j: await (f.load ? f.load() : getJson(f.url)) }; } catch (e) { return { f, error: e }; }
+      try { return { f, j: await (f.load ? f.load({ saved, onProgress, read }) : getJson(f.url)) }; } catch (e) { return { f, error: e }; }
     }));
     const sales = [], once = counter(), exclude = new Set(DEFAULT_EXCLUDE), report = [];
     for (const { f, j, error } of got) {
-      const rows = once(f.id, root.CardEngine.rowsFromPulled((j && j.sales) || [])), count = rows.length;
+      const rows = once(f.id, j && j.ready ? j.sales : read((j && j.sales) || [])), count = rows.length;
       for (const s of rows) { if (f.private) s.private = true; if (f.archive) s.archived = true; sales.push(s); }
       for (const m of (j && j.modelExclude) || []) exclude.add(m);
-      report.push({ id: f.id, name: f.name, count, updatedAt: (j && j.updatedAt) || '', private: !!f.private, error: error ? String(error.message || error) : '', status: error ? 'error' : !j ? 'off' : count ? 'on' : 'empty' });
+      report.push({ id: f.id, name: f.name, count, updatedAt: (j && j.updatedAt) || '', private: !!f.private, filling: !!(j && j.filling), stale: !!(j && j.error), error: error ? String(error.message || error) : '', status: error ? 'error' : !j ? 'off' : count ? 'on' : 'empty' });
     }
     return { sales, exclude: [...exclude], feeds: report, failed: report.some(r => r.status === 'error') && !sales.length };
+  }
+
+  /** The sales kept on this device from an earlier visit, in the same shape, or null when there are none. */
+  async function savedSales() {
+    const r = await loadSales(SALES_FEEDS, { saved: true }); return r.feeds.some(f => f.private && f.count) ? r : null;
   }
 
   /** Live eBay listings: { fetchedAt, items } or null. */
@@ -148,5 +162,5 @@
   }
   const privateOn = () => !!(root.SlabPrivate && root.SlabPrivate.configured());
 
-  root.SlabData = { insights, publicData, privateSignIn, privateOn, archiveImports, archiveInfo, unarchive, PRIVATE_STORE, loadSales, withImports, loadListings, loadCerts, lookupCert, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
+  root.SlabData = { insights, publicData, privateSignIn, privateOn, archiveImports, archiveInfo, unarchive, PRIVATE_STORE, loadSales, savedSales, withImports, loadListings, loadCerts, lookupCert, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
 })(typeof window !== 'undefined' ? window : globalThis);

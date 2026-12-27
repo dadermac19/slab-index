@@ -28,66 +28,70 @@
   const cardKeyOf = (s) => `${s.player}|${setKeyOf(s)}|${s.parallel}`;
 
   // ---------- linear algebra
-  function solve(A, b) {
-    const n = b.length, M = A.map((r, i) => r.concat([b[i]]));
-    for (let c = 0; c < n; c++) {
-      let p = c;
-      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
-      if (Math.abs(M[p][c]) < 1e-10) return null;
-      [M[c], M[p]] = [M[p], M[c]];
-      for (let r = 0; r < n; r++) if (r !== c) {
-        const f = M[r][c] / M[c][c];
-        if (f) for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+  /** Solves A x = b for a symmetric positive definite A (n × n, row by row) and gives the diagonal of A's inverse, from one
+   *  factorisation (Cholesky). null when A is singular. A product can have hundreds of versions, so one solve per version is far too slow. */
+  function solveSym(A, b, n) {
+    const L = Float64Array.from(A);
+    for (let i = 0; i < n; i++) {
+      const I = i * n;
+      for (let j = 0; j <= i; j++) {
+        const J = j * n; let v = L[I + j];
+        for (let k = 0; k < j; k++) v -= L[I + k] * L[J + k];
+        if (i === j) { if (!(v > 1e-10)) return null; L[I + i] = Math.sqrt(v); } else L[I + j] = v / L[J + j];
       }
     }
-    return M.map((r, i) => r[n] / r[i]);
+    const x = new Float64Array(n), inv = new Float64Array(n), y = new Float64Array(n);
+    for (let i = 0; i < n; i++) { let v = b[i]; for (let k = 0; k < i; k++) v -= L[i * n + k] * x[k]; x[i] = v / L[i * n + i]; }
+    for (let i = n - 1; i >= 0; i--) { let v = x[i]; for (let k = i + 1; k < n; k++) v -= L[k * n + i] * x[k]; x[i] = v / L[i * n + i]; }
+    for (let c = 0; c < n; c++) { // column c of L's inverse; its squares add up to the inverse's diagonal
+      for (let i = c; i < n; i++) { let v = i === c ? 1 : 0; const I = i * n; for (let k = c; k < i; k++) v -= L[I + k] * y[k]; y[i] = v / L[I + i]; inv[c] += y[i] * y[i]; }
+    }
+    return { x, inv };
   }
 
   const ONE = [1], NONE = []; // shared rows for withinOLS
   /** OLS with one absorbed fixed effect. rows: [{y, at, x, g}], where column at[i] holds x[i] and every other column is 0.
    *  → {beta, se, ok:[bool]}. Demeaning within each group is done on the totals, X'X = sum(x x') - sum over groups
    *  (sum x)(sum x)' / n: the same numbers as demeaning every row, for far less work. */
-  function withinOLS(rows, k) {
-    const G = new Map(), of = new Array(rows.length);
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i]; let s = G.get(r.g);
-      if (!s) G.set(r.g, s = { n: 0, y: 0, f: 0, at: [], x: [] });
-      of[i] = s; s.n++; s.y += r.y;
-      for (let q = 0; q < r.at.length; q++) { const p = s.at.indexOf(r.at[q]); if (p < 0) { s.at.push(r.at[q]); s.x.push(r.x[q]); } else s.x[p] += r.x[q]; }
+  const withinOLS = (rows, k) => fitTotals([withinTotals(rows, k)], k);
+  /** The totals withinOLS needs. When no group spans two batches of rows, the totals of the batches simply add up. */
+  function withinTotals(rows, k) {
+    const G = new Map(), XtX = new Float64Array(k * k), Xty = new Float64Array(k);
+    for (const r of rows) {
+      let s = G.get(r.g);
+      if (!s) { G.set(r.g, { n: 1, y: r.y, first: r, at: null, x: null }); continue; } // most groups hold one sale and say nothing
+      if (s.first) { const f = s.first; s.first = null; s.at = []; s.x = []; s.y = 0; s.yy = 0; s.n = 0; add(s, f); }
+      add(s, r);
     }
-    const XtX = Array.from({ length: k }, () => new Array(k).fill(0)), Xty = new Array(k).fill(0);
-    let groups = 0, used = 0;
+    function add(s, r) {
+      s.n++; s.y += r.y; s.yy += r.y * r.y;
+      for (let q = 0; q < r.at.length; q++) {
+        const p = s.at.indexOf(r.at[q]); if (p < 0) { s.at.push(r.at[q]); s.x.push(r.x[q]); } else s.x[p] += r.x[q];
+        Xty[r.at[q]] += r.x[q] * r.y; for (let u = 0; u < r.at.length; u++) XtX[r.at[q] * k + r.at[u]] += r.x[q] * r.x[u];
+      }
+    }
+    let groups = 0, used = 0, yy = 0;
     for (const s of G.values()) {
       if (s.n < 2) continue;
-      groups++; used += s.n;
-      for (let p = 0; p < s.at.length; p++) { Xty[s.at[p]] -= s.x[p] * s.y / s.n; for (let q = 0; q < s.at.length; q++) XtX[s.at[p]][s.at[q]] -= s.x[p] * s.x[q] / s.n; }
+      groups++; used += s.n; yy += s.yy - s.y * s.y / s.n;
+      for (let p = 0; p < s.at.length; p++) { Xty[s.at[p]] -= s.x[p] * s.y / s.n; for (let q = 0; q < s.at.length; q++) XtX[s.at[p] * k + s.at[q]] -= s.x[p] * s.x[q] / s.n; }
     }
-    for (let i = 0; i < rows.length; i++) {
-      if (of[i].n < 2) continue;
-      const r = rows[i];
-      for (let p = 0; p < r.at.length; p++) { Xty[r.at[p]] += r.x[p] * r.y; for (let q = 0; q < r.at.length; q++) XtX[r.at[p]][r.at[q]] += r.x[p] * r.x[q]; }
-    }
-    const ok = XtX.map((r, j) => r[j] > 1e-6);
+    return { XtX, Xty, yy, groups, used };
+  }
+  function fitTotals(list, k) {
+    const XtX = new Float64Array(k * k), Xty = new Float64Array(k); let yy = 0, groups = 0, used = 0;
+    for (const t of list) { for (let i = 0; i < XtX.length; i++) XtX[i] += t.XtX[i]; for (let i = 0; i < k; i++) Xty[i] += t.Xty[i]; yy += t.yy; groups += t.groups; used += t.used; }
+    const ok = Array.from({ length: k }, (_, j) => XtX[j * k + j] > 1e-6);
     const idx = ok.map((v, j) => v ? j : -1).filter(j => j >= 0);
     const beta = new Array(k).fill(NaN), se = new Array(k).fill(NaN);
     if (!idx.length) return { beta, se, ok: ok.map(() => false) };
-    const A = idx.map(a => idx.map(b => XtX[a][b])), bb = idx.map(a => Xty[a]);
-    const sol = solve(A, bb);
+    const n = idx.length, A = new Float64Array(n * n), b = idx.map(a => Xty[a]);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) A[i * n + j] = XtX[idx[i] * k + idx[j]];
+    const sol = solveSym(A, b, n);
     if (!sol) return { beta, se, ok: ok.map(() => false) };
-    idx.forEach((j, i) => beta[j] = sol[i]);
-    let ssr = 0;
-    for (const s of G.values()) if (s.n > 1) for (let p = 0; p < s.at.length; p++) if (ok[s.at[p]]) s.f += s.x[p] * beta[s.at[p]] / s.n;
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i], s = of[i]; if (s.n < 2) continue;
-      let f = 0; for (let p = 0; p < r.at.length; p++) if (ok[r.at[p]]) f += r.x[p] * beta[r.at[p]];
-      ssr += (r.y - s.y / s.n - (f - s.f)) ** 2;
-    }
-    const dof = Math.max(used - idx.length - groups, 1), s2 = ssr / dof;
-    idx.forEach((j, i) => {
-      const e = idx.map((_, q) => q === i ? 1 : 0);
-      const col = solve(A, e);
-      se[j] = col ? Math.sqrt(Math.max(s2 * col[i], 0)) : NaN;
-    });
+    const ssr = Math.max(yy - b.reduce((a, v, i) => a + v * sol.x[i], 0), 0); // what the fit leaves unexplained
+    const s2 = ssr / Math.max(used - n - groups, 1);
+    idx.forEach((j, i) => { beta[j] = sol.x[i]; se[j] = Math.sqrt(Math.max(s2 * sol.inv[i], 0)); });
     return { beta, se, ok, n: used };
   }
 
@@ -134,18 +138,21 @@
     const gradeCounts = count(sales, s => s.gk);
     const base = gradeCounts.has(BASE_GRADE) ? BASE_GRADE : [...gradeCounts].sort((a, b) => b[1] - a[1])[0][0];
     const cats = [...gradeCounts.keys()].filter(g => g !== base).sort((a, b) => gradePos(b) - gradePos(a));
-    // One row per sale, reused by every window below. Its group is the exact card in that week, as a number: cheaper to look up than text.
+    // A group is the exact card in one week, so each week is totalled once and any stretch of weeks is a sum of those totals.
     const cardNo = new Map(), colOf = new Map(cats.map((c, j) => [c, [j]]));
     for (const s of sales) if (!cardNo.has(s.card)) cardNo.set(s.card, cardNo.size);
-    const gradeRow = new Map(sales.map(s => [s, { y: s.lp, g: cardNo.get(s.card) * (T + 1) + s.week, at: colOf.get(s.gk) || NONE, x: colOf.has(s.gk) ? ONE : NONE }]));
-    const fitGrades = (subset) => {
-      const r = withinOLS(subset.map(s => gradeRow.get(s)), cats.length);
+    const weekRows = new Map();
+    for (const s of sales) { let l = weekRows.get(s.week); if (!l) weekRows.set(s.week, l = []); const at = colOf.get(s.gk); l.push({ y: s.lp, g: cardNo.get(s.card), at: at || NONE, x: at ? ONE : NONE }); }
+    const weekTotals = new Map([...weekRows].map(([w, rows]) => [w, withinTotals(rows, cats.length)]));
+    const fitGrades = (from, to) => { // weeks from..to
+      const list = []; for (let w = from; w <= to; w++) if (weekTotals.has(w)) list.push(weekTotals.get(w));
+      const r = fitTotals(list, cats.length);
       const out = {};
       cats.forEach((c, j) => { if (r.ok[j] && isFinite(r.beta[j])) out[c] = { logm: r.beta[j], se: r.se[j] }; });
       return out;
     };
-    const recent = fitGrades(sales.filter(s => s.week > T - 12));
-    const full = fitGrades(sales);
+    const recent = fitGrades(Math.max(0, T - 11), T);
+    const full = fitGrades(0, T);
     const grade = { [base]: { logm: 0, se: 0, src: 'base', n: gradeCounts.get(base) } };
     for (const c of cats) {
       const n = gradeCounts.get(c);
@@ -156,12 +163,9 @@
     // rolling 8-week series for the main grades (for the index chart and time-correct comp translation)
     const seriesCats = cats.filter(c => grade[c].src !== 'assumed' && gradeCounts.get(c) >= 25);
     const series = {}; seriesCats.forEach(c => series[c] = []);
-    const byWeek = groupBy(sales, s => s.week);
     const step = T > 120 ? 2 : 1;
     for (let w = Math.min(3, T); w <= T; w += step) { // starts at week 4 so a short history still charts; wide-error weeks are dropped below
-      const sub = [];
-      for (let q = w - 7; q <= w; q++) if (byWeek.has(q)) sub.push(...byWeek.get(q));
-      const f = fitGrades(sub);
+      const f = fitGrades(w - 7, w);
       for (const c of seriesCats) if (f[c] && f[c].se < 0.3) series[c].push({ week: w, date: weekDate(w), logm: f[c].logm, se: f[c].se });
     }
     const gradeAt = (gk, week) => {
@@ -225,24 +229,20 @@
     const byPlayer = groupBy(sales, s => s.player);
     const c = new Map(), d = new Map();
     for (const s of sales) s.d = 0;
+    // Player-set pairs are numbered once, so the three passes add into arrays instead of looking up text for every sale.
+    const psNo = new Map(), pairs = [...byPlayer].map(([pl, ps]) => [pl, ps, ps.map(s => { const k = s.player + '|' + s.setKey; let n = psNo.get(k); if (n === undefined) psNo.set(k, n = psNo.size); return n; })]);
+    let level = null;
     for (let it = 0; it < 3; it++) {
-      c.clear();
-      const cs = new Map();
-      for (const s of sales) {
-        const k = s.player + '|' + s.setKey, a = cs.get(k) || [0, 0];
-        a[0] += s.std - s.d; a[1]++; cs.set(k, a);
-      }
-      for (const [k, a] of cs) c.set(k, a[0] / a[1]);
-      for (const [pl, ps] of byPlayer) {
-        const wk = new Map();
-        for (const s of ps) {
-          const a = wk.get(s.week) || [0, 0];
-          a[0] += s.std - c.get(pl + '|' + s.setKey); a[1]++; wk.set(s.week, a);
-        }
+      const sum = new Float64Array(psNo.size), num = new Float64Array(psNo.size);
+      for (const [, ps, no] of pairs) for (let i = 0; i < ps.length; i++) { sum[no[i]] += ps[i].std - ps[i].d; num[no[i]]++; }
+      level = sum.map((x, i) => x / num[i]);
+      for (const [pl, ps, no] of pairs) {
+        const ws = new Float64Array(T + 1), wn = new Float64Array(T + 1);
+        for (let i = 0; i < ps.length; i++) { ws[ps[i].week] += ps[i].std - level[no[i]]; wn[ps[i].week]++; }
         const arr = new Array(T + 1).fill(NaN);
         let st = NaN;
         for (let w = 0; w <= T; w++) {
-          if (wk.has(w)) { const m = wk.get(w)[0] / wk.get(w)[1]; st = isNaN(st) ? m : alpha * m + (1 - alpha) * st; }
+          if (wn[w]) { const m = ws[w] / wn[w]; st = isNaN(st) ? m : alpha * m + (1 - alpha) * st; }
           arr[w] = st;
         }
         const firstVal = arr.find(v => !isNaN(v));
@@ -251,13 +251,16 @@
         for (const s of ps) s.d = arr[s.week];
       }
     }
-    for (const s of sales) { s.cc = c.get(s.player + '|' + s.setKey); s.resid = s.std - s.cc - s.d; }
+    for (const [k, n] of psNo) c.set(k, level[n]);
+    for (const [, ps, no] of pairs) for (let i = 0; i < ps.length; i++) ps[i].cc = level[no[i]];
+    for (const s of sales) { s.resid = s.std - s.cc - s.d; }
 
     // market index = average player index move (the "sport index" a generic tool would use)
     const players = [...byPlayer.keys()];
     const market = new Array(T + 1).fill(0).map((_, w) => mean(players.map(p => d.get(p)[w])));
 
-    const cards = [...groupBy(sales, s => s.card)].map(([k, ss]) => ({
+    const byCard = groupBy(sales, s => s.card);
+    const cards = [...byCard].map(([k, ss]) => ({
       key: k, player: ss[0].player, year: ss[0].year, set: ss[0].set, setKey: ss[0].setKey, parallel: ss[0].parallel,
       run: runOf(ss[0]), n: ss.length, last: ss.reduce((a, s) => s.t > a.t ? s : a, ss[0]),
       grades: [...count(ss, s => s.gk).keys()],
@@ -276,20 +279,20 @@
     // price trend taken out, then the two versions are compared inside the same player and set, so only the parallel differs.
     // Autographs are a different product from the same print run without one, so they are never mixed.
     const autoRe = /\bauto\b/i, versionOf = (s) => s.run ? '/' + (+s.run) + (autoRe.test(s.parallel) ? ' Auto' : '') : s.parallel;
-    const versions = [...count(sales, versionOf)].map(([key, n]) => ({ key, n, run: key[0] === '/' ? parseInt(key.slice(1), 10) : null }))
+    const byVersion = groupBy(sales, versionOf), versions = [...byVersion].map(([key, l]) => ({ key, n: l.length, run: key[0] === '/' ? parseInt(key.slice(1), 10) : null }))
       .sort((a, b) => (a.run || (a.key === 'Base' ? 1e9 : 1e8)) - (b.run || (b.key === 'Base' ? 1e9 : 1e8)) || b.n - a.n);
     const resSd = Math.max(0.15, Math.min(0.6, Math.sqrt(mean(sales.map(s => s.resid * s.resid))) || 0.3));
+    // One version's sales in a stretch of weeks: total and count per player and set. Kept, because every comparison with Base needs Base's.
+    const sumsOf = new Map(), versionSums = (k, from, to, setKey) => {
+      const key = [k, from, to, setKey || ''].join('|'); let m = sumsOf.get(key); if (m) return m;
+      m = new Map(); for (const s of byVersion.get(k) || []) { if (s.week < from || s.week > to || (setKey && s.setKey !== setKey)) continue; const c0 = s.player + '|' + s.setKey, x = m.get(c0); if (x) { x[0] += s.lp - s.g - s.d; x[1]++; } else m.set(c0, [s.lp - s.g - s.d, 1]); }
+      if (sumsOf.size > 2000) sumsOf.clear(); sumsOf.set(key, m); return m;
+    };
     const compareVersions = (a, b, from, to, setKey) => {
-      const cells = new Map(); let na = 0, nb = 0;
-      for (const s of sales) {
-        if (s.week < from || s.week > to || (setKey && s.setKey !== setKey)) continue;
-        const k = versionOf(s); if (k !== a && k !== b) continue;
-        const c0 = s.player + '|' + s.setKey, c1 = cells.get(c0) || [0, 0, 0, 0], y = s.lp - s.g - s.d;
-        if (k === a) { c1[0] += y; c1[1]++; } else { c1[2] += y; c1[3]++; }
-        cells.set(c0, c1);
-      }
-      let num = 0, den = 0;
-      for (const [ya, n1, yb, n2] of cells.values()) if (n1 && n2) { const w = n1 * n2 / (n1 + n2); num += w * (ya / n1 - yb / n2); den += w; na += n1; nb += n2; }
+      if (a === b) return null;
+      const A = versionSums(a, from, to, setKey), B = versionSums(b, from, to, setKey), few = A.size < B.size ? A : B;
+      let na = 0, nb = 0, num = 0, den = 0;
+      for (const c0 of few.keys()) { const x = A.get(c0), y = B.get(c0); if (!x || !y) continue; const w = x[1] * y[1] / (x[1] + y[1]); num += w * (x[0] / x[1] - y[0] / y[1]); den += w; na += x[1]; nb += y[1]; }
       return den ? { log: num / den, se: resSd / Math.sqrt(den), na, nb } : null;
     };
     const solid = (m) => m && m.se < 0.25 && m.na >= 3 && m.nb >= 3; // otherwise it is a couple of sales, not an index
@@ -305,60 +308,56 @@
       return out;
     };
 
-    const model = { versions, versionOf, versionNow, versionSeries, sales, T, t0, weekDate, daily, ratioSeries, ratioNow, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer };
+    const model = { versions, versionOf, versionNow, versionSeries, sales, T, t0, weekDate, daily, ratioSeries, ratioNow, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer, byCard, recentOf: new Map() };
     model.value = (target) => valueCard(model, target);
     return model;
   }
 
+  const COMP_GROUPS = ['Exact card and grade', 'Same card, other grades', 'Same set, other parallels', 'Other sets of this player'];
+  const STRUCT = [0, 0.05 ** 2, 0.10 ** 2, 0.15 ** 2];
+  // A card page values every version of its card, each from up to thousands of the player's sales, so the sums are made in one
+  // pass and the list of comps (`rows`) is only built when a screen asks for it.
   function valueCard(M, tg) {
     const ps = M.byPlayer.get(tg.player) || [];
     if (!ps.length) return null;
-    let comps = ps.filter(s => s.week > M.T - 26);
-    if (comps.length < 5) comps = ps;
+    let comps = M.recentOf.get(tg.player); // the last 26 weeks, or everything when that is under 5 sales
+    if (!comps) { comps = ps.filter(s => s.week > M.T - 26); if (comps.length < 5) comps = ps; M.recentOf.set(tg.player, comps); }
     const setKey = `${tg.year} ${tg.set}`;
     const gT = M.gradeNow(tg.gk), vT = M.parVal(setKey, tg.parallel, tg.run);
     const cT = M.c.has(tg.player + '|' + setKey) ? M.c.get(tg.player + '|' + setKey) : mean(comps.map(s => s.cc));
-    const dT = M.d.get(tg.player)[M.T];
-    const rows = comps.map(s => {
-      const adj = { grade: gT - s.g, parallel: vT - s.v, set: cT - s.cc, time: dT - s.d };
-      const implied = Math.exp(s.lp + adj.grade + adj.parallel + adj.set + adj.time);
-      const sameSet = s.setKey === setKey, samePar = s.parallel === tg.parallel, sameGrade = s.gk === tg.gk;
-      const varI = V.sale + V.perWeek * (M.T - s.week) + V.gradeStep * Math.abs(gradePos(s.gk) - gradePos(tg.gk))
-        + (samePar ? 0 : V.parallel) + (sameSet ? 0 : V.set);
-      const group = sameSet && samePar ? (sameGrade ? 'Exact card and grade' : 'Same card, other grades')
-        : sameSet ? 'Same set, other parallels' : 'Other sets of this player';
-      return { s, adj, implied, w: 1 / varI, group };
-    });
+    const dT = M.d.get(tg.player)[M.T], sumT = gT + vT + cT + dT, posT = gradePos(tg.gk), posOf = new Map();
+    const pos = (gk) => { let p = posOf.get(gk); if (p === undefined) posOf.set(gk, p = V.gradeStep * Math.abs(gradePos(gk) - posT)); return p; };
+    const groupNo = (s) => s.setKey !== setKey ? 3 : s.parallel !== tg.parallel ? 2 : s.gk === tg.gk ? 0 : 1;
+    const weight = (s) => 1 / (V.sale + V.perWeek * (M.T - s.week) + pos(s.gk) + (s.parallel === tg.parallel ? 0 : V.parallel) + (s.setKey === setKey ? 0 : V.set));
+    const n = [0, 0, 0, 0], w = [0, 0, 0, 0], wl = [0, 0, 0, 0];
+    for (const s of comps) { const g = groupNo(s), k = weight(s); n[g]++; w[g] += k; wl[g] += k * (s.lp + sumT - s.g - s.v - s.cc - s.d); }
     // Two-level blend. Comps in one group share the same translation error (one parallel multiple,
     // one grade multiple), so a group of 300 comps is not 300 independent votes. Each group's
     // variance = sampling variance + a shared structural error (GUESS), then groups are blended.
-    const order = ['Exact card and grade', 'Same card, other grades', 'Same set, other parallels', 'Other sets of this player'];
-    const STRUCT = { 'Exact card and grade': 0, 'Same card, other grades': 0.05 ** 2, 'Same set, other parallels': 0.10 ** 2, 'Other sets of this player': 0.15 ** 2 };
-    const groups = order.map(label => {
-      const g = rows.filter(r => r.group === label);
-      if (!g.length) return { label, n: 0, share: 0, est: null };
-      const w = g.reduce((a, r) => a + r.w, 0);
-      const logm = g.reduce((a, r) => a + r.w * Math.log(r.implied), 0) / w;
-      g.forEach(r => r.within = r.w / w);
-      return { label, n: g.length, w, logm, varG: 1 / w + STRUCT[label], est: Math.exp(logm) };
-    });
+    const groups = COMP_GROUPS.map((label, g) => n[g] ? { label, n: n[g], w: w[g], logm: wl[g] / w[g], varG: 1 / w[g] + STRUCT[g], est: Math.exp(wl[g] / w[g]) } : { label, n: 0, share: 0, est: null });
     const live = groups.filter(g => g.n);
     const GW = live.reduce((a, g) => a + 1 / g.varG, 0);
     groups.forEach(g => g.share = g.n ? (1 / g.varG) / GW : 0);
-    rows.forEach(r => r.share = groups.find(g => g.label === r.group).share * r.within);
     const logEst = live.reduce((a, g) => a + g.share * g.logm, 0);
     const seFair = Math.sqrt(1 / GW + V.floor), seSale = Math.sqrt(seFair ** 2 + V.sale);
     // CardLadder-style baseline: last sale of this exact card & grade × market move since
-    const exact = ps.filter(s => s.setKey === setKey && s.parallel === tg.parallel && s.gk === tg.gk);
+    const exact = (M.byCard.get(cardKeyOf(tg)) || []).filter(s => s.gk === tg.gk);
     let baseline = null;
     if (exact.length) {
       const last = exact.reduce((a, s) => s.t > a.t ? s : a, exact[0]);
       baseline = { value: last.price * Math.exp(M.market[M.T] - M.market[last.week]), last };
     }
     const exactRecent = exact.filter(s => s.week > M.T - 13).map(s => s.price * Math.exp(dT - s.d));
+    let rows = null;
     return {
       value: Math.exp(logEst), lo: Math.exp(logEst - Z80 * seSale), hi: Math.exp(logEst + Z80 * seSale),
-      seFair, n: rows.length, rows: rows.sort((a, b) => b.share - a.share || b.s.t - a.s.t), groups, baseline,
+      seFair, n: comps.length, groups, baseline,
+      get rows() {
+        return rows || (rows = comps.map(s => {
+          const adj = { grade: gT - s.g, parallel: vT - s.v, set: cT - s.cc, time: dT - s.d }, g = groupNo(s), k = weight(s), within = k / w[g];
+          return { s, adj, implied: Math.exp(s.lp + adj.grade + adj.parallel + adj.set + adj.time), w: k, group: COMP_GROUPS[g], within, share: groups[g].share * within };
+        }).sort((a, b) => b.share - a.share || b.s.t - a.s.t));
+      },
       exactMedian: exactRecent.length ? median(exactRecent) : null, exactCount: exactRecent.length,
       parts: { gT, vT, cT, dT },
     };
@@ -371,7 +370,7 @@
     'Topps Heritage', 'Topps Update', 'Topps Inception', 'Topps Dynasty', 'Topps Tier One', 'Topps Tribute', 'Topps Museum Collection',
     'Bowman Chrome Sapphire', 'Bowman Sapphire', 'Bowman Chrome Draft', 'Bowman Draft', 'Bowman Sterling', "Bowman's Best", 'Bowman University Chrome',
     'Bowman University', 'Bowman Platinum', 'Prizm Draft Picks', 'Select Draft', 'Donruss Optic', 'Contenders Optic', 'Prizm Monopoly',
-    'National Treasures', 'Topps Chrome', 'Bowman Chrome', 'Mega Cracks', 'Court Kings', 'Upper Deck',
+    'National Treasures', 'Topps Chrome', 'Bowman Chrome', 'Mega Cracks', 'Court Kings', 'O-Pee-Chee', 'Upper Deck',
     'Prizm', 'Select', 'Optic', 'Mosaic', 'Chrome', 'Donruss', 'Flawless', 'Immaculate', 'Contenders', 'Fleer',
     'Hoops', 'Spectra', 'Obsidian', 'Phoenix', 'Certified', 'Revolution', 'Origins', 'Finest', 'Stadium Club',
     'Bowman', 'Topps', 'Leaf', 'Score', 'Metal Universe', 'Exquisite', 'SP Authentic', 'Panini'];
@@ -568,7 +567,7 @@
   // A starter list of real players whose cards trade the most. Anyone else is guessed from the set name, or set by hand.
   const KNOWN_SPORT = {
     Soccer: ['Lamine Yamal', 'Kylian Mbappe', 'Erling Haaland', 'Jude Bellingham', 'Lionel Messi', 'Cristiano Ronaldo', 'Vinicius Junior', 'Bukayo Saka', 'Pedri', 'Gavi', 'Jamal Musiala', 'Florian Wirtz', 'Cole Palmer', 'Endrick', 'Mohamed Salah', 'Kevin De Bruyne', 'Christian Pulisic', 'Phil Foden', 'Alejandro Garnacho', 'Pau Cubarsi', 'Arda Guler', 'Kobbie Mainoo', 'Warren Zaire-Emery', 'Rodrygo', 'Harry Kane', 'Neymar', 'Pele', 'Diego Maradona'],
-    Basketball: ['Luka Doncic', 'Victor Wembanyama', 'LeBron James', 'Stephen Curry', 'Giannis Antetokounmpo', 'Nikola Jokic', 'Anthony Edwards', 'Shai Gilgeous-Alexander', 'Jayson Tatum', 'Ja Morant', 'Zion Williamson', 'Caitlin Clark', 'Michael Jordan', 'Kobe Bryant', 'Cooper Flagg', 'Paolo Banchero', 'Chet Holmgren', 'Kevin Durant', 'Tyrese Haliburton', 'Jalen Brunson', 'Paige Bueckers', 'Angel Reese'],
+    Basketball: ['Luka Doncic', 'Victor Wembanyama', 'LeBron James', 'Stephen Curry', 'Giannis Antetokounmpo', 'Nikola Jokic', 'Anthony Edwards', 'Shai Gilgeous-Alexander', 'Jayson Tatum', 'Ja Morant', 'Zion Williamson', 'Michael Jordan', 'Kobe Bryant', 'Cooper Flagg', 'Paolo Banchero', 'Chet Holmgren', 'Kevin Durant', 'Tyrese Haliburton', 'Jalen Brunson'],
     Football: ['Patrick Mahomes', 'Josh Allen', 'Joe Burrow', 'Justin Herbert', 'Lamar Jackson', 'C.J. Stroud', 'CJ Stroud', 'Caleb Williams', 'Jayden Daniels', 'Drake Maye', 'Bo Nix', 'Brock Purdy', 'Jalen Hurts', 'Tom Brady', 'Justin Jefferson', "Ja'Marr Chase", 'Bijan Robinson', 'Puka Nacua', 'Marvin Harrison Jr', 'Malik Nabers', 'Brock Bowers', 'Travis Hunter', 'Cam Ward', 'Ashton Jeanty', 'Saquon Barkley', 'Joe Montana', 'Jerry Rice'],
     Baseball: ['Shohei Ohtani', 'Aaron Judge', 'Mike Trout', 'Juan Soto', 'Paul Skenes', 'Elly De La Cruz', 'Gunnar Henderson', 'Julio Rodriguez', 'Bobby Witt Jr', 'Jackson Holliday', 'Ronald Acuna Jr', 'Fernando Tatis Jr', 'Vladimir Guerrero Jr', 'Roki Sasaki', 'Jackson Chourio', 'Wyatt Langford', 'Corbin Carroll', 'Mookie Betts', 'Ken Griffey Jr', 'Derek Jeter', 'Mickey Mantle', 'Babe Ruth', 'Jackie Robinson'],
     Hockey: ['Connor McDavid', 'Connor Bedard', 'Wayne Gretzky', 'Sidney Crosby', 'Alex Ovechkin', 'Macklin Celebrini', 'Auston Matthews', 'Cale Makar', 'Nathan MacKinnon'],
@@ -576,11 +575,14 @@
   const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const KNOWN = new Map(); for (const [sp, ps] of Object.entries(KNOWN_SPORT)) for (const p of ps) KNOWN.set(fold(p), sp);
   const SET_SPORT = [[/\b(merlin|uefa|champions league|premier league|la liga|bundesliga|serie a|mls|fifa|world cup|euro 20|copa|naturally|topps chrome uefa|panini prizm (?:epl|premier)|select soccer|donruss soccer|obsidian soccer)\b/i, 'Soccer'],
-    [/\b(bowman|topps chrome update|heritage|allen ginter|stadium club baseball|mlb)\b/i, 'Baseball'], [/\b(hoops|court kings|nba|wnba|fast break)\b/i, 'Basketball'],
+    [/\b(bowman|topps chrome update|heritage|allen ginter|stadium club baseball|mlb)\b/i, 'Baseball'], [/\b(hoops|court kings|nba|fast break)\b/i, 'Basketball'],
     [/\b(nfl|contenders|score|absolute|playoff|rated rookie)\b/i, 'Football'], [/\b(upper deck young guns|young guns|o-pee-chee|nhl)\b/i, 'Hockey']];
   const SPORTS = ['Soccer', 'Basketball', 'Football', 'Baseball', 'Hockey', 'Other'];
+  // Basketball means the NBA here, so these players belong to no index even though their cards share its products.
+  const NOT_NBA = new Set(['Caitlin Clark', 'Paige Bueckers', 'Angel Reese', "A'ja Wilson", 'Sabrina Ionescu', 'Cameron Brink'].map(fold));
   /** Best guess at a player's sport: hand override, sample list, known players, then set names / titles. */
   function sportOf(player, hints = [], overrides = {}) {
+    if (NOT_NBA.has(fold(player))) return 'WNBA';
     if (overrides[player]) return overrides[player];
     const k = KNOWN.get(fold(player)); if (k) return k;
     const votes = new Map();
@@ -693,7 +695,7 @@
       const sales = M.byPlayer.get(name);
       const pool = method === 'repeat' ? sales : eligibleSales(M, sales);
       return { name, sport: sportOf(name, [...hints.get(name)], overrides), sales, idx: salesIndex(M, pool, { method, weight }) };
-    }).filter(p => p.idx);
+    }).filter(p => p.idx && p.sport !== 'WNBA');
     const sports = SPORTS.map(sp => {
       const parts = players.filter(p => p.sport === sp);
       return parts.length ? { name: sp, players: parts, ...chainIndex(M, parts, weight) } : null;

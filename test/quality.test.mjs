@@ -38,3 +38,17 @@ test('checking a page of sales stays well inside the store\'s 10 ms processing l
   const t = performance.now(); assert.equal(go(), 5000); const per500 = (performance.now() - t) / 10;
   assert.ok(per500 < 10, `${per500.toFixed(1)} ms for 500 rows`); // about 2 ms here; the version that broke the store took about 35
 });
+
+test('a Jr suffix is optional in the title', () => {
+  assert.equal(namesPlayer('2024 Topps Chrome Bobby Witt PSA 10', 'Bobby Witt Jr'), true);
+  assert.equal(namesPlayer('1989 Upper Deck Ken Griffey Jr. #1 PSA 9', 'Ken Griffey Jr'), true);
+});
+
+test('first-name spellings: C.J., JaMarr, one-word names', () => {
+  assert.equal(namesPlayer('2023 Prizm C.J. Stroud Silver PSA 10', 'CJ Stroud'), true);
+  assert.equal(namesPlayer('2023 Prizm CJ Stroud Silver PSA 10', 'CJ Stroud'), true);
+  assert.equal(namesPlayer('2021 Prizm JaMarr Chase PSA 10', "Ja'Marr Chase"), true);
+  assert.equal(namesPlayer("2021 Prizm Ja'Marr Chase PSA 10", "Ja'Marr Chase"), true);
+  assert.equal(namesPlayer('2024 Topps Chrome Estevao Willian PSA 10', 'Estevao'), true);
+  assert.equal(namesPlayer('2021 Prizm Joe Chase PSA 10', "Ja'Marr Chase"), false);
+});
