@@ -129,8 +129,8 @@ jobs:
               # How many sales the API holds per query and month (totals only), and whether limit=100 is honoured.
               curl -sf -H "$A" "$U/debug/count?q=Topps%20Chrome&limit=100" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log("limit=100 →",j.items,"per page")})'
               # Sports sales per platform and month (totals only): which marketplaces besides eBay are worth pulling.
-              for pf in ebay goldin fanatics_collect rea scp hakes lelands; do for m in 2026-06 2026-09 2026-11 2026-12; do to=$(date -u -d "$m-01 +1 month -1 day" +%Y-%m-%d)
-                curl -sf -H "$A" "$U/debug/count?q=*&category=sports&platform=$pf&from=$m-01&to=$to" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({platform:j.platform,month:j.from&&j.from.slice(0,7),total:j.pagination&&j.pagination.total,error:j.error}))})'
+              for pf in goldin fanatics_collect rea scp; do for m in 2026-06 2026-09 2026-11 2026-12; do to=$(date -u -d "$m-01 +1 month -1 day" +%Y-%m-%d)
+                curl -sf -H "$A" "$U/debug/count?q=*&platform=$pf&from=$m-01&to=$to" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({platform:j.platform,month:j.from&&j.from.slice(0,7),total:j.pagination&&j.pagination.total,error:j.error}))})'
               done; done
               # Newest sales the supplier holds (last 4 days), to tell a supplier lag from a pull-order problem.
               for q in "Topps Chrome" "PSA 10"; do for n in 0 1 2 3; do day=$(date -u -d "-$n day" +%Y-%m-%d)
