@@ -1,53 +1,368 @@
 {
-  "note": "Index constituents. Each player gets a player index from all of their sales; each sport index chain-links its players. The nightly eBay pull searches every query below. Edit this list to add or drop players; history fills in from the day a player is added (eBay's sold-items API returns about the last 90 days).",
-  "rules": {
-    "cardEligibility": "A card counts once it has 2+ sales in the last 12 months and 1+ in the last 6 months (Card Ladder's rule), so one stray sale can't move an index.",
-    "playerEligibility": "A player carries weight in a sport index in a week only with 5+ sales in the trailing 13 weeks.",
-    "review": "Constituents are reviewed quarterly: add players whose sales volume enters the sport's top 10, drop ones that fall out of the top 20."
-  },
-  "sports": {
-    "Basketball": [
-      { "player": "Luka Doncic", "queries": ["Luka Doncic"] },
-      { "player": "Victor Wembanyama", "queries": ["Victor Wembanyama"] },
-      { "player": "LeBron James", "queries": ["LeBron James"] },
-      { "player": "Stephen Curry", "queries": ["Stephen Curry"] },
-      { "player": "Anthony Edwards", "queries": ["Anthony Edwards"] },
-      { "player": "Cooper Flagg", "queries": ["Cooper Flagg"] },
-      { "player": "Caitlin Clark", "queries": ["Caitlin Clark"] },
-      { "player": "Michael Jordan", "queries": ["Michael Jordan"] }
-    ],
-    "Football": [
-      { "player": "Patrick Mahomes", "queries": ["Patrick Mahomes"] },
-      { "player": "Josh Allen", "queries": ["Josh Allen Bills"] },
-      { "player": "Joe Burrow", "queries": ["Joe Burrow"] },
-      { "player": "Jayden Daniels", "queries": ["Jayden Daniels"] },
-      { "player": "Caleb Williams", "queries": ["Caleb Williams Bears"] },
-      { "player": "Justin Jefferson", "queries": ["Justin Jefferson"] },
-      { "player": "Tom Brady", "queries": ["Tom Brady"] }
-    ],
-    "Baseball": [
-      { "player": "Shohei Ohtani", "queries": ["Shohei Ohtani"] },
-      { "player": "Aaron Judge", "queries": ["Aaron Judge"] },
-      { "player": "Paul Skenes", "queries": ["Paul Skenes"] },
-      { "player": "Elly De La Cruz", "queries": ["Elly De La Cruz"] },
-      { "player": "Juan Soto", "queries": ["Juan Soto"] },
-      { "player": "Mike Trout", "queries": ["Mike Trout"] },
-      { "player": "Ken Griffey Jr", "queries": ["Ken Griffey Jr"] }
-    ],
-    "Soccer": [
-      { "player": "Lamine Yamal", "queries": ["Lamine Yamal"] },
-      { "player": "Lionel Messi", "queries": ["Lionel Messi"] },
-      { "player": "Cristiano Ronaldo", "queries": ["Cristiano Ronaldo"] },
-      { "player": "Kylian Mbappe", "queries": ["Kylian Mbappe"] },
-      { "player": "Erling Haaland", "queries": ["Erling Haaland"] },
-      { "player": "Jude Bellingham", "queries": ["Jude Bellingham"] },
-      { "player": "Cole Palmer", "queries": ["Cole Palmer"] }
-    ],
-    "Hockey": [
-      { "player": "Connor McDavid", "queries": ["Connor McDavid"] },
-      { "player": "Connor Bedard", "queries": ["Connor Bedard"] },
-      { "player": "Macklin Celebrini", "queries": ["Macklin Celebrini"] },
-      { "player": "Wayne Gretzky", "queries": ["Wayne Gretzky"] }
-    ]
-  }
+ "note": "What every index is made of: named cards, by player, in the grades listed. A sport index moves with its players, and a player with these cards. The sales pull reads this file too. Basketball is the NBA only.",
+ "rules": {"review": "Reviewed every quarter: a card leaves when it stops trading, and a new one enters at the index's current level, so changing the list never moves the index."},
+ "sports": {
+  "Basketball": [
+   { "player": "Michael Jordan", "queries": ["Michael Jordan"], "cards": [
+      {"year": 1986, "set": "Fleer", "parallel": "Base", "grades": ["PSA 9", "PSA 8", "PSA 7", "PSA 6"]},
+      {"year": 1987, "set": "Fleer", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 1988, "set": "Fleer", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 1989, "set": "Fleer", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 1990, "set": "Fleer", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Kobe Bryant", "queries": ["Kobe Bryant"], "cards": [
+      {"year": 1996, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 1996, "set": "Topps", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 1996, "set": "Fleer", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 1996, "set": "Finest", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]}
+   ] },
+   { "player": "LeBron James", "queries": ["LeBron James"], "cards": [
+      {"year": 2003, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 2003, "set": "Topps", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 2003, "set": "Upper Deck", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2003, "set": "Bowman Chrome", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 2012, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Stephen Curry", "queries": ["Stephen Curry"], "cards": [
+      {"year": 2009, "set": "Topps", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 2009, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 2009, "set": "Panini", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2012, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Kevin Durant", "queries": ["Kevin Durant"], "cards": [
+      {"year": 2007, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2007, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2012, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Giannis Antetokounmpo", "queries": ["Giannis Antetokounmpo"], "cards": [
+      {"year": 2013, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2013, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2013, "set": "Select", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2013, "set": "Hoops", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Nikola Jokic", "queries": ["Nikola Jokic"], "cards": [
+      {"year": 2015, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2015, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2015, "set": "Select", "parallel": "Concourse", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2015, "set": "Hoops", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Luka Doncic", "queries": ["Luka Doncic"], "cards": [
+      {"year": 2018, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Optic", "parallel": "Holo", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Select", "parallel": "Concourse", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Mosaic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Shai Gilgeous-Alexander", "queries": ["Shai Gilgeous-Alexander"], "cards": [
+      {"year": 2018, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Optic", "parallel": "Holo", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Jayson Tatum", "queries": ["Jayson Tatum"], "cards": [
+      {"year": 2017, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2017, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2017, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2017, "set": "Optic", "parallel": "Holo", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Anthony Edwards", "queries": ["Anthony Edwards"], "cards": [
+      {"year": 2020, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Optic", "parallel": "Holo", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Victor Wembanyama", "queries": ["Victor Wembanyama"], "cards": [
+      {"year": 2023, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Mosaic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Cooper Flagg", "queries": ["Cooper Flagg"], "cards": [
+      {"year": 2025, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Topps Chrome", "parallel": "Refractor", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Topps Chrome Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Dylan Harper", "queries": ["Dylan Harper"], "cards": [
+      {"year": 2025, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Topps Chrome", "parallel": "Refractor", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Kon Knueppel", "queries": ["Kon Knueppel"], "cards": [
+      {"year": 2025, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Topps Chrome", "parallel": "Refractor", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] }
+  ],
+  "Football": [
+   { "player": "Tom Brady", "queries": ["Tom Brady"], "cards": [
+      {"year": 2000, "set": "Bowman Chrome", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 2000, "set": "Bowman", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 2000, "set": "Upper Deck", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 2000, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 2000, "set": "Topps", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]}
+   ] },
+   { "player": "Patrick Mahomes", "queries": ["Patrick Mahomes"], "cards": [
+      {"year": 2017, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2017, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2017, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2017, "set": "Donruss", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2017, "set": "Select", "parallel": "Concourse", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Josh Allen", "queries": ["Josh Allen Bills"], "cards": [
+      {"year": 2018, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Donruss", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Select", "parallel": "Concourse", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Lamar Jackson", "queries": ["Lamar Jackson"], "cards": [
+      {"year": 2018, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Donruss", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Joe Burrow", "queries": ["Joe Burrow"], "cards": [
+      {"year": 2020, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Mosaic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Select", "parallel": "Concourse", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Justin Herbert", "queries": ["Justin Herbert"], "cards": [
+      {"year": 2020, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Mosaic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Justin Jefferson", "queries": ["Justin Jefferson"], "cards": [
+      {"year": 2020, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Mosaic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Ja'Marr Chase", "queries": ["Ja'Marr Chase"], "cards": [
+      {"year": 2021, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2021, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2021, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2021, "set": "Mosaic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Jalen Hurts", "queries": ["Jalen Hurts"], "cards": [
+      {"year": 2020, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Mosaic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "CJ Stroud", "queries": ["CJ Stroud"], "cards": [
+      {"year": 2023, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Mosaic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Caleb Williams", "queries": ["Caleb Williams Bears"], "cards": [
+      {"year": 2024, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Optic", "parallel": "Holo", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Jayden Daniels", "queries": ["Jayden Daniels"], "cards": [
+      {"year": 2024, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Optic", "parallel": "Holo", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Drake Maye", "queries": ["Drake Maye"], "cards": [
+      {"year": 2024, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Optic", "parallel": "Holo", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Bo Nix", "queries": ["Bo Nix"], "cards": [
+      {"year": 2024, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Optic", "parallel": "Holo", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Jaxson Dart", "queries": ["Jaxson Dart"], "cards": [
+      {"year": 2025, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Prizm", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Optic", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Fernando Mendoza", "queries": ["Fernando Mendoza"], "cards": [
+      {"year": 2025, "set": "Bowman Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Bowman University Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2026, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2026, "set": "Topps Chrome", "parallel": "Refractor", "grades": ["PSA 10", "PSA 9"]}
+   ] }
+  ],
+  "Baseball": [
+   { "player": "Ken Griffey Jr", "queries": ["Ken Griffey Jr"], "cards": [
+      {"year": 1989, "set": "Upper Deck", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 1989, "set": "Fleer", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 1989, "set": "Donruss", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 1989, "set": "Bowman", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Derek Jeter", "queries": ["Derek Jeter"], "cards": [
+      {"year": 1993, "set": "Upper Deck", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 1993, "set": "Topps", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 1993, "set": "Bowman", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 1993, "set": "Stadium Club", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Mike Trout", "queries": ["Mike Trout"], "cards": [
+      {"year": 2011, "set": "Topps Update", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 2011, "set": "Bowman Draft", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2011, "set": "Bowman Chrome Draft", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Shohei Ohtani", "queries": ["Shohei Ohtani"], "cards": [
+      {"year": 2018, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Topps Chrome Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Topps Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Bowman Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Aaron Judge", "queries": ["Aaron Judge"], "cards": [
+      {"year": 2017, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2017, "set": "Topps Chrome Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2017, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2017, "set": "Topps Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2013, "set": "Bowman Draft", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Juan Soto", "queries": ["Juan Soto"], "cards": [
+      {"year": 2018, "set": "Topps Chrome Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Topps Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Bowman Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Ronald Acuna Jr", "queries": ["Ronald Acuna Jr"], "cards": [
+      {"year": 2018, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Topps Chrome Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Topps Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Bobby Witt Jr", "queries": ["Bobby Witt Jr"], "cards": [
+      {"year": 2022, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2022, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Bowman Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Julio Rodriguez", "queries": ["Julio Rodriguez"], "cards": [
+      {"year": 2022, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2022, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2019, "set": "Bowman Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Elly De La Cruz", "queries": ["Elly De La Cruz"], "cards": [
+      {"year": 2024, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2022, "set": "Bowman Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Paul Skenes", "queries": ["Paul Skenes"], "cards": [
+      {"year": 2024, "set": "Topps Chrome Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Topps Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Bowman Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Bowman Draft", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Roman Anthony", "queries": ["Roman Anthony"], "cards": [
+      {"year": 2025, "set": "Topps Chrome Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Topps Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Bowman Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Nick Kurtz", "queries": ["Nick Kurtz"], "cards": [
+      {"year": 2025, "set": "Topps Chrome Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Topps Update", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2024, "set": "Bowman Draft", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] }
+  ],
+  "Soccer": [
+   { "player": "Lionel Messi", "queries": ["Lionel Messi"], "cards": [
+      {"year": 2004, "set": "Mega Cracks", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
+      {"year": 2014, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2022, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2022, "set": "Prizm World Cup", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Cristiano Ronaldo", "queries": ["Cristiano Ronaldo"], "cards": [
+      {"year": 2014, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2022, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2021, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Neymar", "queries": ["Neymar"], "cards": [
+      {"year": 2014, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2022, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Kylian Mbappe", "queries": ["Kylian Mbappe"], "cards": [
+      {"year": 2017, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Prizm World Cup", "parallel": "Silver", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2022, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Erling Haaland", "queries": ["Erling Haaland"], "cards": [
+      {"year": 2019, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Topps Chrome", "parallel": "Refractor", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Jude Bellingham", "queries": ["Jude Bellingham"], "cards": [
+      {"year": 2020, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Topps Chrome", "parallel": "Refractor", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2022, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Vinicius Jr", "queries": ["Vinicius Jr"], "cards": [
+      {"year": 2018, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2018, "set": "Select", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2022, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Jamal Musiala", "queries": ["Jamal Musiala"], "cards": [
+      {"year": 2020, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2020, "set": "Topps Chrome", "parallel": "Refractor", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2022, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Cole Palmer", "queries": ["Cole Palmer"], "cards": [
+      {"year": 2021, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Lamine Yamal", "queries": ["Lamine Yamal"], "cards": [
+      {"year": 2023, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Topps Chrome", "parallel": "Refractor", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Select", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] },
+   { "player": "Estevao", "queries": ["Estevao Willian"], "cards": [
+      {"year": 2024, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2025, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+   ] }
+  ],
+  "Hockey": [
+   { "player": "Wayne Gretzky", "queries": ["Wayne Gretzky"], "cards": [
+      {"year": 1979, "set": "O-Pee-Chee", "parallel": "Base", "grades": ["PSA 8", "PSA 7", "PSA 9", "PSA 6"]},
+      {"year": 1979, "set": "Topps", "parallel": "Base", "grades": ["PSA 8", "PSA 7", "PSA 9", "PSA 6"]}
+   ] },
+   { "player": "Sidney Crosby", "queries": ["Sidney Crosby"], "cards": [
+      {"year": 2005, "set": "Upper Deck", "parallel": "Young Guns", "grades": ["PSA 10", "PSA 9", "PSA 8"]}
+   ] },
+   { "player": "Alex Ovechkin", "queries": ["Alex Ovechkin"], "cards": [
+      {"year": 2005, "set": "Upper Deck", "parallel": "Young Guns", "grades": ["PSA 10", "PSA 9", "PSA 8"]}
+   ] },
+   { "player": "Connor McDavid", "queries": ["Connor McDavid"], "cards": [
+      {"year": 2015, "set": "Upper Deck", "parallel": "Young Guns", "grades": ["PSA 10", "PSA 9", "PSA 8"]}
+   ] },
+   { "player": "Auston Matthews", "queries": ["Auston Matthews"], "cards": [
+      {"year": 2016, "set": "Upper Deck", "parallel": "Young Guns", "grades": ["PSA 10", "PSA 9", "PSA 8"]}
+   ] },
+   { "player": "Connor Bedard", "queries": ["Connor Bedard"], "cards": [
+      {"year": 2023, "set": "Upper Deck", "parallel": "Young Guns", "grades": ["PSA 10", "PSA 9", "PSA 8"]}
+   ] },
+   { "player": "Macklin Celebrini", "queries": ["Macklin Celebrini"], "cards": [
+      {"year": 2024, "set": "Upper Deck", "parallel": "Young Guns", "grades": ["PSA 10", "PSA 9", "PSA 8"]}
+   ] },
+   { "player": "Matthew Schaefer", "queries": ["Matthew Schaefer"], "cards": [
+      {"year": 2025, "set": "Upper Deck", "parallel": "Young Guns", "grades": ["PSA 10", "PSA 9", "PSA 8"]}
+   ] }
+  ]
+ }
 }

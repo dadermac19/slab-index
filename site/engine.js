@@ -370,7 +370,7 @@
     'Topps Heritage', 'Topps Update', 'Topps Inception', 'Topps Dynasty', 'Topps Tier One', 'Topps Tribute', 'Topps Museum Collection',
     'Bowman Chrome Sapphire', 'Bowman Sapphire', 'Bowman Chrome Draft', 'Bowman Draft', 'Bowman Sterling', "Bowman's Best", 'Bowman University Chrome',
     'Bowman University', 'Bowman Platinum', 'Prizm Draft Picks', 'Select Draft', 'Donruss Optic', 'Contenders Optic', 'Prizm Monopoly',
-    'National Treasures', 'Topps Chrome', 'Bowman Chrome', 'Mega Cracks', 'Court Kings', 'Upper Deck',
+    'National Treasures', 'Topps Chrome', 'Bowman Chrome', 'Mega Cracks', 'Court Kings', 'O-Pee-Chee', 'Upper Deck',
     'Prizm', 'Select', 'Optic', 'Mosaic', 'Chrome', 'Donruss', 'Flawless', 'Immaculate', 'Contenders', 'Fleer',
     'Hoops', 'Spectra', 'Obsidian', 'Phoenix', 'Certified', 'Revolution', 'Origins', 'Finest', 'Stadium Club',
     'Bowman', 'Topps', 'Leaf', 'Score', 'Metal Universe', 'Exquisite', 'SP Authentic', 'Panini'];
@@ -567,7 +567,7 @@
   // A starter list of real players whose cards trade the most. Anyone else is guessed from the set name, or set by hand.
   const KNOWN_SPORT = {
     Soccer: ['Lamine Yamal', 'Kylian Mbappe', 'Erling Haaland', 'Jude Bellingham', 'Lionel Messi', 'Cristiano Ronaldo', 'Vinicius Junior', 'Bukayo Saka', 'Pedri', 'Gavi', 'Jamal Musiala', 'Florian Wirtz', 'Cole Palmer', 'Endrick', 'Mohamed Salah', 'Kevin De Bruyne', 'Christian Pulisic', 'Phil Foden', 'Alejandro Garnacho', 'Pau Cubarsi', 'Arda Guler', 'Kobbie Mainoo', 'Warren Zaire-Emery', 'Rodrygo', 'Harry Kane', 'Neymar', 'Pele', 'Diego Maradona'],
-    Basketball: ['Luka Doncic', 'Victor Wembanyama', 'LeBron James', 'Stephen Curry', 'Giannis Antetokounmpo', 'Nikola Jokic', 'Anthony Edwards', 'Shai Gilgeous-Alexander', 'Jayson Tatum', 'Ja Morant', 'Zion Williamson', 'Caitlin Clark', 'Michael Jordan', 'Kobe Bryant', 'Cooper Flagg', 'Paolo Banchero', 'Chet Holmgren', 'Kevin Durant', 'Tyrese Haliburton', 'Jalen Brunson', 'Paige Bueckers', 'Angel Reese'],
+    Basketball: ['Luka Doncic', 'Victor Wembanyama', 'LeBron James', 'Stephen Curry', 'Giannis Antetokounmpo', 'Nikola Jokic', 'Anthony Edwards', 'Shai Gilgeous-Alexander', 'Jayson Tatum', 'Ja Morant', 'Zion Williamson', 'Michael Jordan', 'Kobe Bryant', 'Cooper Flagg', 'Paolo Banchero', 'Chet Holmgren', 'Kevin Durant', 'Tyrese Haliburton', 'Jalen Brunson'],
     Football: ['Patrick Mahomes', 'Josh Allen', 'Joe Burrow', 'Justin Herbert', 'Lamar Jackson', 'C.J. Stroud', 'CJ Stroud', 'Caleb Williams', 'Jayden Daniels', 'Drake Maye', 'Bo Nix', 'Brock Purdy', 'Jalen Hurts', 'Tom Brady', 'Justin Jefferson', "Ja'Marr Chase", 'Bijan Robinson', 'Puka Nacua', 'Marvin Harrison Jr', 'Malik Nabers', 'Brock Bowers', 'Travis Hunter', 'Cam Ward', 'Ashton Jeanty', 'Saquon Barkley', 'Joe Montana', 'Jerry Rice'],
     Baseball: ['Shohei Ohtani', 'Aaron Judge', 'Mike Trout', 'Juan Soto', 'Paul Skenes', 'Elly De La Cruz', 'Gunnar Henderson', 'Julio Rodriguez', 'Bobby Witt Jr', 'Jackson Holliday', 'Ronald Acuna Jr', 'Fernando Tatis Jr', 'Vladimir Guerrero Jr', 'Roki Sasaki', 'Jackson Chourio', 'Wyatt Langford', 'Corbin Carroll', 'Mookie Betts', 'Ken Griffey Jr', 'Derek Jeter', 'Mickey Mantle', 'Babe Ruth', 'Jackie Robinson'],
     Hockey: ['Connor McDavid', 'Connor Bedard', 'Wayne Gretzky', 'Sidney Crosby', 'Alex Ovechkin', 'Macklin Celebrini', 'Auston Matthews', 'Cale Makar', 'Nathan MacKinnon'],
@@ -575,11 +575,14 @@
   const fold = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const KNOWN = new Map(); for (const [sp, ps] of Object.entries(KNOWN_SPORT)) for (const p of ps) KNOWN.set(fold(p), sp);
   const SET_SPORT = [[/\b(merlin|uefa|champions league|premier league|la liga|bundesliga|serie a|mls|fifa|world cup|euro 20|copa|naturally|topps chrome uefa|panini prizm (?:epl|premier)|select soccer|donruss soccer|obsidian soccer)\b/i, 'Soccer'],
-    [/\b(bowman|topps chrome update|heritage|allen ginter|stadium club baseball|mlb)\b/i, 'Baseball'], [/\b(hoops|court kings|nba|wnba|fast break)\b/i, 'Basketball'],
+    [/\b(bowman|topps chrome update|heritage|allen ginter|stadium club baseball|mlb)\b/i, 'Baseball'], [/\b(hoops|court kings|nba|fast break)\b/i, 'Basketball'],
     [/\b(nfl|contenders|score|absolute|playoff|rated rookie)\b/i, 'Football'], [/\b(upper deck young guns|young guns|o-pee-chee|nhl)\b/i, 'Hockey']];
   const SPORTS = ['Soccer', 'Basketball', 'Football', 'Baseball', 'Hockey', 'Other'];
+  // Basketball means the NBA here, so these players belong to no index even though their cards share its products.
+  const NOT_NBA = new Set(['Caitlin Clark', 'Paige Bueckers', 'Angel Reese', "A'ja Wilson", 'Sabrina Ionescu', 'Cameron Brink'].map(fold));
   /** Best guess at a player's sport: hand override, sample list, known players, then set names / titles. */
   function sportOf(player, hints = [], overrides = {}) {
+    if (NOT_NBA.has(fold(player))) return 'WNBA';
     if (overrides[player]) return overrides[player];
     const k = KNOWN.get(fold(player)); if (k) return k;
     const votes = new Map();
@@ -692,7 +695,7 @@
       const sales = M.byPlayer.get(name);
       const pool = method === 'repeat' ? sales : eligibleSales(M, sales);
       return { name, sport: sportOf(name, [...hints.get(name)], overrides), sales, idx: salesIndex(M, pool, { method, weight }) };
-    }).filter(p => p.idx);
+    }).filter(p => p.idx && p.sport !== 'WNBA');
     const sports = SPORTS.map(sp => {
       const parts = players.filter(p => p.sport === sp);
       return parts.length ? { name: sp, players: parts, ...chainIndex(M, parts, weight) } : null;
