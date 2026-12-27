@@ -111,7 +111,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     const maxPages = w.pages || (idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH);
     // After the first full pass, closed date windows are done: only windows reaching into the last 14 days are refetched.
     if (!deep && w.to && w.to < from) { cursor = null; pages = 0; done++; cur = (cur + 1) % SEARCHES.length; if (cur === 0) { await kvSet(env, 'cycle_done_at', new Date().toISOString()); break; } if (++skipped > SEARCHES.length) break; continue; }
-    const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: w.from || from, to: w.to, cursor, limit: PAGE_SIZE }); fetches++;
+    const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: w.from || from, to: w.to, cursor, limit: PAGE_SIZE, platform: w.platform, category: w.category }); fetches++;
     if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } cursor = null; }
     else {
       used += r.list.length;
@@ -366,8 +366,8 @@ export async function handle(req, env) {
     return json({ sales: r.results.filter(good).map(pickRow) }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/debug/count') { // how many sales the API has for a query and date window (counts only)
-    const r = await TCA.sales(env.THECARDAPI_KEY, q('q') || 'Topps Chrome', { from: q('from') || undefined, to: q('to') || undefined, limit: q('limit') || undefined });
-    return json(r.error ? { error: r.error } : { q: q('q'), from: q('from'), to: q('to'), pagination: r.pagination, items: r.list.length, oldest: r.list.reduce((a, x) => !a || (x.sale_date || '') < a ? x.sale_date : a, ''), newest: r.list.reduce((a, x) => (x.sale_date || '') > a ? x.sale_date : a, '') }, 200, env, req);
+    const r = await TCA.sales(env.THECARDAPI_KEY, q('q') === '*' ? '' : (q('q') || 'Topps Chrome'), { from: q('from') || undefined, to: q('to') || undefined, limit: q('limit') || undefined, platform: q('platform') || undefined, category: q('category') || undefined });
+    return json(r.error ? { error: r.error } : { q: q('q'), platform: q('platform'), from: q('from'), to: q('to'), pagination: r.pagination, items: r.list.length, oldest: r.list.reduce((a, x) => !a || (x.sale_date || '') < a ? x.sale_date : a, ''), newest: r.list.reduce((a, x) => (x.sale_date || '') > a ? x.sale_date : a, '') }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/debug/shape') { // field NAMES and types only, never values: safe for public logs
     const w = SEARCHES[0], r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10) });
