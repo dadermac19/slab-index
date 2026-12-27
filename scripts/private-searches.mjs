@@ -28,9 +28,19 @@ const RUNS = ['/5', '/10', '/25', '/50', '/99', '/199', '1/1', 'auto'];
 const EXTRA = [{ player: 'Fernando Mendoza', sport: 'Football', products: ['Topps Chrome', 'Bowman Chrome University', 'Prizm Draft Picks', 'Topps Chrome Sapphire', 'Bowman Chrome'] }];
 const players = [...EXTRA];
 for (const [sport, list] of Object.entries(ix.sports || {})) for (const c of list) players.push({ player: c.player, sport, products: PRODUCTS[sport] || ['Topps Chrome', 'Prizm'] });
-const last = (p) => p.split(' ').slice(-1)[0];
+const last = (p) => p.replace(/ (Jr\.?|Sr\.?|II|III)$/i, '').split(' ').slice(-1)[0];
 const out = [], seen = new Set();
-const add = (s) => { const k = s.query.toLowerCase() + '|' + (s.from || ''); if (!seen.has(k)) { seen.add(k); out.push(s); } };
+const add = (s) => { const k = s.query.toLowerCase() + '|' + (s.from || '') + '|' + (s.platform || ''); if (!seen.has(k)) { seen.add(k); out.push(s); } };
+// 0. each index's own cards (site/indexes.json players[].cards, chosen by the index thread): every month since June,
+//    paged deep, so the same cards' regular sales are what the indexes are built from. Comes before breadth.
+const cards = [];
+for (const [sport, list] of Object.entries(ix.sports || {})) for (const c of list) for (const k of c.cards || []) cards.push({ player: c.player, sport, card: k });
+for (const win of [...MONTHLY].reverse()) for (const { player, sport, card } of cards) {
+  const q = card.query || [card.year, card.set, player, card.number ? '#' + card.number : '', card.grade].filter(Boolean).join(' ');
+  add({ player, sport, query: q, mustContain: last(player), pages: 5, kind: 'card', from: win.from, to: win.to });
+}
+// Other marketplaces The Card API carries (Goldin, Fanatics Collect): every player, all months at once.
+for (const platform of ['goldin', 'fanatics_collect']) for (const p of players) add({ player: p.player, sport: p.sport, query: p.player, mustContain: last(p.player), pages: 5, kind: 'platform', platform, from: MONTHS[0] + '-01' });
 // 1. round-robin over products so one pass covers every player in a product before going to the next
 const maxP = Math.max(...players.map(p => p.products.length));
 // newest month first, so the most recent ratios fill in before older ones
@@ -42,4 +52,4 @@ for (const win of MONTHLY) for (const w of watch) add({ player: w.player, sport:
 // 4. remaining constituent queries
 for (const [sport, list] of Object.entries(ix.sports || {})) for (const c of list) for (const q of c.queries || [c.player]) add({ player: c.player, sport, query: q, mustContain: last(c.player), pages: 5, kind: 'player' });
 await writeFile('workers/private-comps/src/searches.json', JSON.stringify(out, null, 1));
-console.log(`${out.length} searches: ${['product', 'run', 'deep', 'player'].map(k => out.filter(s => s.kind === k).length + ' ' + k).join(', ')}`);
+console.log(`${out.length} searches: ${['card', 'platform', 'product', 'run', 'deep', 'player'].map(k => out.filter(s => s.kind === k).length + ' ' + k).join(', ')}`);

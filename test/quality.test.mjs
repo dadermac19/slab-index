@@ -38,3 +38,8 @@ test('checking a page of sales stays well inside the store\'s 10 ms processing l
   const t = performance.now(); assert.equal(go(), 5000); const per500 = (performance.now() - t) / 10;
   assert.ok(per500 < 10, `${per500.toFixed(1)} ms for 500 rows`); // about 2 ms here; the version that broke the store took about 35
 });
+
+test('a Jr suffix is optional in the title', () => {
+  assert.equal(namesPlayer('2024 Topps Chrome Bobby Witt PSA 10', 'Bobby Witt Jr'), true);
+  assert.equal(namesPlayer('1989 Upper Deck Ken Griffey Jr. #1 PSA 9', 'Ken Griffey Jr'), true);
+});
