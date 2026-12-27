@@ -308,15 +308,33 @@
       return out;
     };
 
-    const model = { versions, versionOf, versionNow, versionSeries, sales, T, t0, weekDate, daily, ratioSeries, ratioNow, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer, byCard, recentOf: new Map() };
+    const model = { versions, versionOf, versionNow, versionSeries, sales, T, t0, weekDate, daily, ratioSeries, ratioNow, base, grade, series, gradeNow, gradeAt, parallel, pooled, pooledVal, parVal, c, d, market, cards, players, byPlayer, byCard, recentOf: new Map(), sumsOf: new Map(), meanOf: new Map() };
     model.value = (target) => valueCard(model, target);
     return model;
   }
 
   const COMP_GROUPS = ['Exact card and grade', 'Same card, other grades', 'Same set, other parallels', 'Other sets of this player'];
   const STRUCT = [0, 0.05 ** 2, 0.10 ** 2, 0.15 ** 2];
-  // A card page values every version of its card, each from up to thousands of the player's sales, so the sums are made in one
-  // pass and the list of comps (`rows`) is only built when a screen asks for it.
+  // Sums over a player's recent sales for one target grade, so valuing a card doesn't walk through all of them again.
+  // A sale's weight depends on the target only through its grade, and on whether the set and parallel match, so each sale is
+  // added up under the four cases: SP = other set and parallel, S = other set only, P = other parallel only, O = both match.
+  function gradeSums(M, player, comps, gk) {
+    const key = player + '|' + gk, hit = M.sumsOf.get(key); if (hit) return hit;
+    const posT = gradePos(gk), posOf = new Map(), out = { all: null, par: new Map(), set: new Map(), both: new Map() };
+    const blank = () => ({ n: 0, SPw: 0, SPl: 0, Sw: 0, Sl: 0, Pw: 0, Pl: 0, Ow: 0, Ol: 0, nx: 0, xw: 0, xl: 0 }); // x = also the target's own grade
+    const of = (m, k) => { let o = m.get(k); if (!o) m.set(k, o = blank()); return o; }; out.all = blank();
+    for (const s of comps) {
+      let p = posOf.get(s.gk); if (p === undefined) posOf.set(s.gk, p = V.gradeStep * Math.abs(gradePos(s.gk) - posT));
+      const v = V.sale + V.perWeek * (M.T - s.week) + p, x = s.lp - s.g - s.v - s.cc - s.d;
+      const sp = 1 / (v + V.parallel + V.set), se = 1 / (v + V.set), pa = 1 / (v + V.parallel), o = 1 / v;
+      for (const b of [out.all, of(out.par, s.parallel), of(out.set, s.setKey), of(out.both, s.setKey + '|' + s.parallel)]) {
+        b.n++; b.SPw += sp; b.SPl += sp * x; b.Sw += se; b.Sl += se * x; b.Pw += pa; b.Pl += pa * x; b.Ow += o; b.Ol += o * x;
+        if (s.gk === gk) { b.nx++; b.xw += o; b.xl += o * x; }
+      }
+    }
+    M.sumsOf.set(key, out); return out;
+  }
+  const NO_SUMS = { n: 0, SPw: 0, SPl: 0, Sw: 0, Sl: 0, Pw: 0, Pl: 0, Ow: 0, Ol: 0, nx: 0, xw: 0, xl: 0 };
   function valueCard(M, tg) {
     const ps = M.byPlayer.get(tg.player) || [];
     if (!ps.length) return null;
@@ -324,13 +342,15 @@
     if (!comps) { comps = ps.filter(s => s.week > M.T - 26); if (comps.length < 5) comps = ps; M.recentOf.set(tg.player, comps); }
     const setKey = `${tg.year} ${tg.set}`;
     const gT = M.gradeNow(tg.gk), vT = M.parVal(setKey, tg.parallel, tg.run);
-    const cT = M.c.has(tg.player + '|' + setKey) ? M.c.get(tg.player + '|' + setKey) : mean(comps.map(s => s.cc));
+    const cT = M.c.has(tg.player + '|' + setKey) ? M.c.get(tg.player + '|' + setKey) : M.meanOf.has(tg.player) ? M.meanOf.get(tg.player) : (M.meanOf.set(tg.player, mean(comps.map(s => s.cc))), M.meanOf.get(tg.player));
     const dT = M.d.get(tg.player)[M.T], sumT = gT + vT + cT + dT, posT = gradePos(tg.gk), posOf = new Map();
     const pos = (gk) => { let p = posOf.get(gk); if (p === undefined) posOf.set(gk, p = V.gradeStep * Math.abs(gradePos(gk) - posT)); return p; };
     const groupNo = (s) => s.setKey !== setKey ? 3 : s.parallel !== tg.parallel ? 2 : s.gk === tg.gk ? 0 : 1;
     const weight = (s) => 1 / (V.sale + V.perWeek * (M.T - s.week) + pos(s.gk) + (s.parallel === tg.parallel ? 0 : V.parallel) + (s.setKey === setKey ? 0 : V.set));
-    const n = [0, 0, 0, 0], w = [0, 0, 0, 0], wl = [0, 0, 0, 0];
-    for (const s of comps) { const g = groupNo(s), k = weight(s); n[g]++; w[g] += k; wl[g] += k * (s.lp + sumT - s.g - s.v - s.cc - s.d); }
+    const sums = gradeSums(M, tg.player, comps, tg.gk), A = sums.all, B = sums.par.get(tg.parallel) || NO_SUMS, C = sums.set.get(setKey) || NO_SUMS, D = sums.both.get(setKey + '|' + tg.parallel) || NO_SUMS;
+    const n = [D.nx, D.n - D.nx, C.n - D.n, A.n - C.n];
+    const w = [D.xw, D.Ow - D.xw, C.Pw - D.Pw, A.SPw - C.SPw - (B.SPw - D.SPw) + (B.Sw - D.Sw)];
+    const wl = [D.xl, D.Ol - D.xl, C.Pl - D.Pl, A.SPl - C.SPl - (B.SPl - D.SPl) + (B.Sl - D.Sl)].map((v, g) => v + sumT * w[g]);
     // Two-level blend. Comps in one group share the same translation error (one parallel multiple,
     // one grade multiple), so a group of 300 comps is not 300 independent votes. Each group's
     // variance = sampling variance + a shared structural error (GUESS), then groups are blended.
@@ -405,6 +425,11 @@
     const specific = sm.filter(x => !BRANDS.includes(x.s));
     const pick = specific.length ? specific : sm;
     if (pick.length) out.set = pick.sort((a, b) => b.s.length - a.s.length)[0].s;
+    // Short forms sellers use for the maker's name.
+    if (/\bmega\s?cracks\b/i.test(t)) out.set = 'Mega Cracks';
+    if (/\b(?:opc|o[- ]pee[- ]chee)\b/i.test(t) && !specific.length) out.set = 'O-Pee-Chee';
+    if (out.set === 'O-Pee-Chee' && /\bplatinum\b/i.test(t)) out.set = 'O-Pee-Chee Platinum';
+    if (!out.set && /\bUD\b/.test(t)) out.set = 'Upper Deck';
     if (/\bchrome\b/i.test(t) && (out.set === 'Topps' || out.set === 'Bowman')) out.set += ' Chrome';
     if (out.set === 'Chrome' && /\b(topps|bowman)\b/i.test(t)) out.set = (/\bbowman\b/i.test(t) ? 'Bowman' : 'Topps') + ' Chrome';
     if (/\bsapphire\b/i.test(t) && out.set && !/sapphire/i.test(out.set)) { if (/^Topps( Chrome)?$/.test(out.set)) out.set = 'Topps Chrome Sapphire'; else if (/^Bowman( Chrome)?$/.test(out.set)) out.set = 'Bowman Chrome Sapphire'; }
@@ -412,6 +437,8 @@
     if (out.set === 'Cosmic Chrome') out.set = 'Topps Cosmic Chrome';
     if (out.set === 'Topps Chrome Black' && out.year && out.year < 2021) out.set = 'Topps Chrome'; // the Black product started in 2021; earlier "Chrome Black" is a parallel
     if (out.set === 'Donruss Optic') out.set = 'Optic';
+    // Tiffany sets (1984-1991) are glossy limited versions worth several times the regular card.
+    if (/\btiffany\b/i.test(t) && /^(Topps|Bowman)( Traded)?$/.test(out.set || '')) out.set += ' Tiffany';
     // World Cup editions and 1st Edition runs are their own products, priced apart from the league or flagship release.
     if (out.set && /\bworld cup\b/i.test(t)) out.set += ' World Cup';
     if (out.set && /\b1st edition\b/i.test(t)) out.set += ' 1st Edition';
@@ -421,6 +448,7 @@
       .replace(/\b(?:19|20)\d{2}\s?\/\s?(?:\d{4}|\d{2})\b/g, ' ').replace(/^(\s*)(\d{2})\/(\d{2})(?=\s)/, (m, sp, a, b) => (+a + 1) % 100 === +b ? sp : m);
     const rm = nums.match(/(?:^|[\s#(])(?:\d{1,4})?\s?\/\s?(\d{1,4})(?=[\s),.]|$)/);
     if (rm && +rm[1] > 0 && +rm[1] < 10000 && !(ym && rm[0].includes(ym[1]))) out.run = +rm[1];
+    if (out.run === 999 && out.year === 2009 && out.set === 'Topps Chrome') delete out.run; // every base card in that set is /999, and few titles say so
     if (/\b1\s?\/\s?1\b/.test(t) || /superfractor/i.test(t)) out.run = 1;
     const colors = [];
     let rest = t;
