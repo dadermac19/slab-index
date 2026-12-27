@@ -33,13 +33,14 @@ const out = [], seen = new Set();
 const add = (s) => { const k = s.query.toLowerCase() + '|' + (s.from || '') + '|' + (s.platform || ''); if (!seen.has(k)) { seen.add(k); out.push(s); } };
 // 0. each index's own cards (site/indexes.json players[].cards, chosen by the index thread): every month since June,
 //    paged deep, so the same cards' regular sales are what the indexes are built from. Comes before breadth.
-const cards = [], BIG = ['Basketball', 'Football', 'Baseball', 'Soccer']; // basketball is the thinnest, so it goes first
+const cards = [], BIG = ['Basketball', 'Soccer', 'Hockey', 'Football', 'Baseball']; // thinnest indexes first
 for (const [sport, list] of Object.entries(ix.sports || {})) for (const c of list) for (const k of c.cards || []) cards.push({ player: c.player, sport, card: k });
 cards.sort((a, b) => (BIG.indexOf(a.sport) + 1 || 9) - (BIG.indexOf(b.sport) + 1 || 9));
-// One query per card catches every PSA grade of it, newest month first.
-for (const win of [...MONTHLY].reverse()) for (const { player, sport, card } of cards) {
-  const q = card.query || [player, card.year, card.set, card.parallel && card.parallel !== 'Base' ? card.parallel : '', card.number ? '#' + card.number : '', 'PSA'].filter(Boolean).join(' '); // indexes use PSA grades; raw copies come later in the pass
-  add({ player, sport, query: q, mustContain: last(player), pages: 3, kind: 'card', from: win.from, to: win.to, grades: card.grades });
+// One query per card over June to now catches every PSA grade of it (newest first, up to 5 pages): most index cards
+// sell under 100 PSA copies in that time, so one page usually covers them.
+for (const { player, sport, card } of cards) {
+  const q = card.query || [player, card.year, card.set, card.parallel && card.parallel !== 'Base' ? card.parallel : '', card.number ? '#' + card.number : '', 'PSA'].filter(Boolean).join(' ');
+  add({ player, sport, query: q, mustContain: last(player), pages: 5, kind: 'card', from: MONTHS[0] + '-01', grades: card.grades });
 }
 // Other marketplaces The Card API carries (Goldin, Fanatics Collect): every player, all months at once.
 for (const platform of ['goldin', 'fanatics_collect']) for (const p of players) add({ player: p.player, sport: p.sport, query: p.player, mustContain: last(p.player), pages: 5, kind: 'platform', platform, from: MONTHS[0] + '-01' });
