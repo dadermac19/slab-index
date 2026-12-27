@@ -146,7 +146,8 @@ a.row, a.tile { text-decoration: none; }
 .sortbar { display: flex; gap: 16px; margin: 4px 0 2px; }
 .sortbar button { font-size: 14px; font-weight: 600; color: var(--muted); padding: 6px 0; }
 .sortbar button[aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
-.search { display: flex; align-items: center; gap: 10px; background: var(--fill); border-radius: 12px; padding: 0 14px; height: 44px; flex: 1; }
+.search { display: flex; align-items: center; gap: 10px; background: var(--fill); border-radius: 12px; padding: 0 14px; height: 44px; flex: 1; min-width: 0; }
+@media (max-width: 350px) { .search input::placeholder { font-size: 14px; } }
 .search input { border: 0; background: none; flex: 1; min-width: 0; font-size: 16px; outline: none; }
 .search svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
 [hidden] { display: none !important; }
@@ -957,7 +958,7 @@ function viewAbout() {
 // A card you own or watch that has no value yet: your position, its live eBay listings, and any single sales we do have.
 function positionRow(M, it) {
   const v = valuePath(M, it), val = v ? v.r.value : null, g = val != null && it.cost ? val - it.cost : null;
-  return `<div class="row"><span><span class="t">${esc(it.gk)}${it.cost ? ' · paid ' + money(it.cost) : ''}</span><span class="s">${esc([it.date ? 'Bought ' + fmtDate(it.date) : 'No purchase date', it.cert ? 'cert ' + it.cert : ''].filter(Boolean).join(' · '))}</span></span><span class="r">${val != null ? money(val) : ''}<small class="${g != null ? cls(g) : ''}">${g != null ? signMoney(g) + ' · ' + pct(val / it.cost - 1, 0) : ''}</small></span><span class="adj" style="gap:4px 18px">${it.cert ? `<a class="link" href="#slab/${encodeURIComponent(it.gk.split(' ')[0] + ':' + it.cert)}">Slab history</a>` : ''}<button class="link" data-sell="${esc(it.id)}">Record a sale</button><button class="link" data-rm="${esc(it.id)}">Remove</button></span></div>`;
+  return `<div class="row"><span><span class="t">${esc(it.gk)}${it.cost ? ' · paid ' + money(it.cost) : ''}</span><span class="s">${esc([it.date ? 'Bought ' + fmtDate(it.date) : 'No purchase date', it.cert ? 'cert ' + it.cert : ''].filter(Boolean).join(' · '))}</span></span><span class="r">${val != null ? money(val) : ''}<small class="${g != null ? cls(g) : ''}">${g != null ? signMoney(g) + ' · ' + pct(val / it.cost - 1, 0) : ''}</small></span><span class="adj" style="gap:4px 18px"><button class="link" data-sell="${esc(it.id)}">Record a sale</button><button class="link" data-rm="${esc(it.id)}">Remove</button></span></div>`;
 }
 const starBtn = (c, gk) => `<button class="ib star" id="watch-btn" aria-pressed="${!!findWatch(c, gk)}" aria-label="${findWatch(c, gk) ? 'Edit price alerts' : 'Add to watchlist'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg></button>`;
 function viewCardUnpriced(M, c) {

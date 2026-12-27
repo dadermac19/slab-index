@@ -126,7 +126,7 @@
     if (!url) { P.setConfig(null); return ''; }
     P.setConfig(url, token);
     const st = await P.status();
-    if (st && st.error) { P.setConfig(null); return st.error === 'wrong token' ? 'That token was not accepted.' : 'Could not reach that address.'; }
+    if (st && st.error) { P.setConfig(null); return st.error === 'wrong token' ? 'That token was not accepted.' : 'Couldn’t connect. Try again in a minute.'; }
     return '';
   }
   /** Copy imported sales to the owner's permanent archive. null when signed out, else { added, duplicates, refused, newIds, error? }. */
