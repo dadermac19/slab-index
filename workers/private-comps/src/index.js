@@ -393,6 +393,20 @@ export async function handle(req, env) {
     const r = await TCA.sales(env.THECARDAPI_KEY, q('q') === '*' ? '' : (q('q') || 'Topps Chrome'), { from: q('from') || undefined, to: q('to') || undefined, limit: q('limit') || undefined, platform: q('platform') || undefined, category: q('category') || undefined });
     return json(r.error ? { error: r.error } : { q: q('q'), platform: q('platform'), from: q('from'), to: q('to'), pagination: r.pagination, items: r.list.length, oldest: r.list.reduce((a, x) => !a || (x.sale_date || '') < a ? x.sale_date : a, ''), newest: r.list.reduce((a, x) => (x.sale_date || '') > a ? x.sale_date : a, '') }, 200, env, req);
   }
+  if (req.method === 'GET' && path === '/debug/quality') { // data-quality counts only (one scan of the table each), safe for public logs
+    const one = async (sql) => (await env.DB.prepare(sql).first()) || {};
+    return json({
+      sales: (await one('SELECT COUNT(*) n FROM sales')).n,
+      sameUrl: await one('SELECT COUNT(*) groups, COALESCE(SUM(c) - COUNT(*), 0) extra FROM (SELECT COUNT(*) c FROM sales WHERE url IS NOT NULL AND url != \'\' GROUP BY url HAVING c > 1)'),
+      sameTitlePriceDay: await one('SELECT COUNT(*) groups, COALESCE(SUM(c) - COUNT(*), 0) extra FROM (SELECT COUNT(*) c FROM sales GROUP BY title, price, date HAVING c > 1)'),
+      noGrade: (await one("SELECT COUNT(*) n FROM sales WHERE gk IS NULL OR gk = ''")).n,
+      raw: (await one("SELECT COUNT(*) n FROM sales WHERE grader = 'Raw'")).n,
+      noSet: (await one('SELECT COUNT(*) n FROM sales WHERE set_name IS NULL')).n,
+      noYear: (await one('SELECT COUNT(*) n FROM sales WHERE year IS NULL')).n,
+      byMarket: (await env.DB.prepare('SELECT market, COUNT(*) n FROM sales GROUP BY market ORDER BY n DESC LIMIT 10').all()).results,
+      topGrades: (await env.DB.prepare('SELECT gk, COUNT(*) n FROM sales GROUP BY gk ORDER BY n DESC LIMIT 12').all()).results,
+    }, 200, env, req);
+  }
   if (req.method === 'GET' && path === '/debug/shape') { // field NAMES and types only, never values: safe for public logs
     const w = SEARCHES[0], r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10) });
     if (r.error) return json({ error: r.error, text: String(r.text || '').replace(/[0-9a-f]{20,}/gi, '…').slice(0, 160) }, 200, env, req);

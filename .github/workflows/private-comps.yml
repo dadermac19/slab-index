@@ -13,7 +13,7 @@ on:
         description: "deploy + backtest, or control the store"
         type: choice
         default: deploy
-        options: [deploy, status, pull-on, pull-off, pull-now, check-api-fields, count-sales, restart-pass, check-app-load, purge-all-card-api-data]
+        options: [deploy, status, quality, pull-on, pull-off, pull-now, check-api-fields, count-sales, restart-pass, check-app-load, purge-all-card-api-data]
 permissions:
   contents: read
 concurrency: { group: private-comps, cancel-in-progress: false }
@@ -143,6 +143,7 @@ jobs:
                   sleep 1
                 done
               done ;;
+            quality) curl -sf -H "$A" "$U/debug/quality"; echo ;;
             purge-all-card-api-data) curl -sf -X POST -H "$A" -d '{"confirm":"DELETE-CARD-API"}' "$U/purge" ;;
           esac
           echo; curl -sf -H "$A" "$U/status?ids=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({salesStored:j.sales.n,oldestSale:j.sales.oldest,newestSale:j.sales.newest,indexValues:j.indexValues,pullEnabled:j.pullEnabled,subscribed:j.subscribed,trialEnd:j.trialEnd,purgeAfter:j.purgeAfter,lastPull:j.lastPull&&{at:j.lastPull.at,stored:j.lastPull.stored,dropped:j.lastPull.dropped,errors:j.lastPull.errors},today:j.today,ids:j.ids}))})'
