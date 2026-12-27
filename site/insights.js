@@ -106,7 +106,7 @@
       <div class="sec"><div class="sec-h"><h2>Every point</h2><span class="more">vs expected</span></div>
       ${pts.map((x, i) => `<button class="row" data-in-pt="${i}"><span><span class="t">${H.esc(label(x))}</span><span class="s">Expected ${H.money(x.lo)} to ${H.money(x.hi)}</span></span><span class="r">${H.money(x.price)}<small>${x.flag ? (x.flag === 'cheap' ? 'Cheap ' : 'Expensive ') : ''}${whole(x.gap)}</small></span></button>`).join('')}
       <button class="btn block" style="margin-top:14px" data-card="${H.cardData({ ...c, ...p }, p.gk)}">Sales and value for ${H.esc(p.gk)} ${H.esc(p.parallel)}</button>
-      <p class="note">The expected price comes only from this player’s other cards in the set, never the card’s own sales. A card can sit off the curve for good, so “cheap” and “expensive” appear only when it moves away from its own usual spot, which is its normal price. Prices use a stretched scale so small and large ones fit together.</p></div>`;
+      <p class="note">Expected prices come from this player’s other cards in the set. “Cheap” and “expensive” compare a card with its own usual spot.</p></div>`;
   }
 
   // ---------- mispriced
@@ -119,16 +119,16 @@
     // Flags have to beat the unflagged cards by a clear margin on 30+ cards before we call them useful.
     const beat = (o, sign) => o.n >= 30 && k.rest.n >= 30 && sign * (o.move - k.rest.move) >= 0.03;
     const verdict = beat(k.cheap, 1) || beat(k.rich, -1) ? '' : '<b>Not proven yet.</b> There are too few past flags, or flagged cards haven’t clearly moved more than the others. Treat this list as leads to check. ';
-    return `<div class="sec"><div class="sec-h"><h2>Did past flags work?</h2></div>${k.cheap.n >= 10 || k.rich.n >= 10 ? `<div class="kv one">${rows}</div><p class="note">${verdict}We rebuilt this list as it would have looked in earlier weeks, then checked the same cards’ prices over the next ${k.weeksAhead} weeks. These are typical moves on top of the player’s own trend. Part of any rebound is chance, and fees aren’t counted.</p>` : '<p class="note">There isn’t enough history yet to test whether past flags came true. Treat this list as leads to check, not as proof.</p>'}</div>`;
+    return `<div class="sec"><div class="sec-h"><h2>Did past flags work?</h2></div>${k.cheap.n >= 10 || k.rich.n >= 10 ? `<div class="kv one">${rows}</div><p class="note">${verdict}Typical moves over the next ${k.weeksAhead} weeks, beyond the player’s own trend, before fees.</p>` : '<p class="note">There isn’t enough history yet to test whether past flags came true. Treat this list as leads to check, not as proof.</p>'}</div>`;
   }
   function viewMispriced(H) {
     const st = load(H, 'status'), r = load(H, 'mispriced'), stop = gate(r, st); if (stop) return stop;
     const d = r.data, items = d.items.filter(i => S.side === 'cheap' ? i.gap < 0 : i.gap > 0), show = items.slice(0, S.all ? 200 : 20);
     return `<div class="sec" style="padding-top:8px"><div class="seg" role="group" aria-label="Which side"><button data-in-side="cheap" aria-pressed="${S.side === 'cheap'}">Selling cheap</button><button data-in-side="rich" aria-pressed="${S.side === 'rich'}">Selling high</button></div>
-      <p class="note">${plural(d.checked, 'graded card')} checked with 3 or more recent sales. Listed when recent prices sit unusually far from normal, judging by this player’s other cards.</p>
+      <p class="note">${plural(d.checked, 'graded card')} checked.</p>
       ${show.map(i => `<button class="row" data-in-item="${d.items.indexOf(i)}"><span><span class="t">${H.esc(i.player)}</span><span class="s">${H.esc(H.cardName(i))} · ${H.nb(i.gk)}</span><span class="s">${CONF[i.conf]} · ${plural(i.sales, 'recent sale')}</span></span><span class="r">${H.money(i.market)}<small><span class="${i.gap < 0 ? 'up' : 'down'}">${whole(i.gap)}</span> vs ${H.money(i.value)}</small></span></button>`).join('') || `<p class="note" style="padding:14px 0">No graded card is selling unusually ${S.side === 'cheap' ? 'cheap' : 'high'} right now.</p>`}
       ${!S.all && items.length > show.length ? `<button class="link" data-in-all style="padding:12px 0">Show all ${items.length}</button>` : ''}</div>
-      ${checkBox(d.check)}<div class="sec"><p class="note" style="margin:0">Updated ${localDay(r.updatedAt)}. Uses sold prices only, never asking prices.</p></div>`;
+      ${checkBox(d.check)}<div class="sec"><p class="note" style="margin:0">Updated ${localDay(r.updatedAt)}.</p></div>`;
   }
   function itemSheet(H, i) {
     H.openSheet(`<div class="grab"></div><h2>${H.esc(i.player)}</h2><p class="note" style="margin-top:0">${H.esc(H.cardName(i))} · ${H.esc(i.gk)}</p>
@@ -178,11 +178,11 @@
     const lead = !f.enough ? 'Not enough cards sold both ways yet' : !f.clear ? 'Auction or fixed price: no clear winner' : f.diff < 0 ? 'Fixed price has brought more' : 'Auctions have brought more';
     return { title, body: `<div class="hero" style="padding-top:12px"><div class="v" style="font-size:28px;line-height:1.15">${lead}</div><p class="note" style="font-size:15px">${f.enough && f.clear ? `The same card and grade sold for about ${Math.abs(f.diff * 100).toFixed(0)}% ${f.diff < 0 ? 'less' : 'more'} at auction.` : 'Compared on the same graded card over the past year. Raw cards are left out because their prices mostly reflect condition.'}</p></div>
       <div class="sec" style="padding-top:14px"><div class="sec-h"><h2>How it was sold</h2></div>${d.formats.map(c => versus(H, c)).join('')}
-      <p class="note">We only see listings that sold. A fixed price that nobody paid never shows up, so fixed prices look a little better here than they are. An auction ends on a set date; a fixed price may sit unsold.</p></div>
+      <p class="note">We only see listings that sold. A fixed price that nobody paid never shows up, so fixed prices look a little better here than they are.</p></div>
       ${bands.length ? `<div class="sec"><div class="sec-h"><h2>By price</h2></div>${bands.map(x => `<h3>${H.esc(x.label)}</h3>${x.formats.filter(c => c.enough).map(c => versus(H, c)).join('')}`).join('')}</div>` : ''}
-      ${d.markets.length ? `<div class="sec"><div class="sec-h"><h2>Where it was sold</h2></div>${d.markets.map(c => versus(H, c)).join('')}<p class="note">Before fees. Marketplaces charge sellers and buyers differently, so take their fees off before you choose.</p></div>` : ''}
+      ${d.markets.length ? `<div class="sec"><div class="sec-h"><h2>Where it was sold</h2></div>${d.markets.map(c => versus(H, c)).join('')}<p class="note">Before fees.</p></div>` : ''}
       ${b.enough ? `<div class="sec"><div class="sec-h"><h2>What patience is worth</h2></div><div class="kv one"><div><span>Cheapest quarter of sales</span><span>${whole(b.low)} or lower</span></div><div><span>Dearest quarter of sales</span><span>${whole(b.high)} or higher</span></div></div><p class="note">Against the typical price of the same card and grade in the same 3 months. One in four buyers paid at least that much less. ${plural(b.cards, 'group')} of 5 or more sales.</p></div>` : ''}
-      <div class="sec"><p class="note" style="margin:0">Updated ${localDay(r.updatedAt)}. Each card counts once however often it sold, and prices are adjusted for the player’s own trend. The range under each number is where the true gap likely sits.</p></div>` };
+      <div class="sec"><p class="note" style="margin:0">Updated ${localDay(r.updatedAt)}.</p></div>` };
   }
 
   root.SlabInsights = {
