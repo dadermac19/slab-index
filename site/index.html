@@ -198,8 +198,8 @@ td.r, th.r { text-align: right; } td:first-child { white-space: normal; }
 .lbar .sp { width: 40px; flex: none; }
 .lbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(110px + var(--sab)); }
 .dock { flex: none; display: flex; align-items: center; gap: 14px; padding: 12px 20px calc(12px + var(--sab)); border-top: 1px solid var(--line); background: var(--bg); }
-.dock .info { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dock .info b { display: block; color: var(--ink); font-size: 15px; font-weight: 600; }
+.dock .dinfo { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock .dinfo b { display: block; color: var(--ink); font-size: 15px; font-weight: 600; }
 .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 40; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .scrim.open { opacity: 1; pointer-events: auto; }
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; max-width: 560px; margin: 0 auto; z-index: 41; background: var(--bg); border-radius: 20px 20px 0 0; border-top: 1px solid var(--line); padding: 10px 20px calc(20px + var(--sab));
@@ -592,6 +592,8 @@ const subMoney = (when) => (p, f) => `${changeLine(p.y, f.y, '').replace(/<span 
 
 // ---------- shared rows
 const cardRow = (c, gk, right, sub) => `<button class="row" data-card="${cardData(c, gk)}"><span><span class="t">${esc(c.player)}</span><span class="s">${esc(sub || cardName(c) + (gk ? ' · ' + gk : ''))}</span></span>${right}</button>`;
+// Where a sale happened: eBay, Goldin, Fanatics Collect…
+const mk = (s) => s.market || s.source || 'Other';
 const saleRow = (s, right) => cardRow(s, s.gk, `<span class="r">${money(s.price)}<small>${right || esc(fmtDate(s.date))}</small></span>`);
 function watchRow(M, c, gk) {
   const p = valuePath(M, { ...c, gk }); if (!p) return '';
@@ -608,7 +610,7 @@ function centreChips(root) { $$('.chips', root).forEach(c => { const on = $('[ar
 const setupBox = () => state.loadFailed ? `<div class="setup"><b>Couldn't load sales</b>${state.loadPart && state.loadPart.done ? `<p class="note">${Math.floor(100 * state.loadPart.done / state.loadPart.of)}% are saved on this device.</p>` : ''}<button class="link" data-retry>Try again</button></div>`
   : SlabVisitor.on() ? '<div class="setup"><b>This part opens soon</b></div>'
   : `<div class="setup"><b>${NO_SALES}</b>${SlabData.privateOn() ? '' : '<button class="link" data-owner style="padding:12px 0;margin:0">Owner sign-in</button>'}</div>`;
-const bindSetup0 = (root) => { $$('[data-owner]', root).forEach(b => b.onclick = openOwnerSheet); $$('[data-retry]', root).forEach(b => b.onclick = () => { state.loading = true; state.loadFailed = false; render(); loadAllSales(); }); $$('[data-push]', root).forEach(a => a.addEventListener('click', () => { pushedLayer = true; })); };
+const bindSetup0 = (root) => { $$('[data-retry]', root).forEach(b => b.onclick = () => { state.loading = true; state.loadFailed = false; render(); loadAllSales(); }); $$('[data-push]', root).forEach(a => a.addEventListener('click', () => { pushedLayer = true; })); };
 function bindSetup(root) {
   bindSetup0(root);
   $$('[data-manual]', root).forEach(b => b.onclick = () => openManualAdd());
@@ -680,7 +682,7 @@ function viewHome(M) {
   const li = lastFullDay(M), last = M.daily[li], prev30 = M.daily.slice(Math.max(0, li - 30), li);
   const avg30 = prev30.reduce((a, d) => a + d.total, 0) / Math.max(prev30.length, 1);
   const daySales = M.sales.filter(s => s.date.slice(0, 10) === last.date).sort((a, b) => b.price - a.price);
-  const deals = [...M.sales].sort((a, b) => b.t - a.t).slice(0, 80).map(s => ({ s, v: M.value({ ...s }) })).filter(x => x.v && x.s.price < x.v.value * 0.85).slice(0, 4);
+  const deals = M.sales.filter(s => s.price >= 20).sort((a, b) => b.t - a.t).slice(0, 80).map(s => ({ s, v: M.value({ ...s }) })).filter(x => x.v && x.v.n >= 5 && x.s.price < x.v.value * 0.85).slice(0, 4);
   return `<div class="sec" style="padding-top:4px;padding-bottom:0">${slabBox('slab-home')}</div><div class="${trend}">${hero}</div>
   ${market}
   ${rows.length ? `<div class="sec"><div class="sec-h"><h2>Your cards</h2><button class="more" data-goto="2">See all</button></div>${rows.slice(0, 5).map(x => watchRow(M, x.it, x.it.gk)).join('')}</div>` : ''}
@@ -690,7 +692,7 @@ function viewHome(M) {
   <div class="sec"><div class="sec-h"><h2>Latest day</h2><button class="more" data-goto="3">${esc(fmtDay(last.date))} ›</button></div>
     <div class="kv" style="margin-bottom:4px"><div><span>Volume</span><span>${moneyShort(last.total)}</span></div><div><span>Sales</span><span>${last.count.toLocaleString('en-US')}</span></div>
     ${avg30 > 0 && !stillFilling() ? `<div><span>vs 30-day avg</span><span class="${cls(last.total - avg30)}">${pct(last.total / avg30 - 1, 0)}</span></div>` : ''}<div><span>Top sale</span><span>${daySales[0] ? moneyShort(daySales[0].price) : '–'}</span></div></div>
-    ${daySales.slice(0, 3).map(s => saleRow(s, esc(s.gk))).join('')}</div>
+    ${daySales.slice(0, 3).map(s => saleRow(s, esc(mk(s)))).join('')}</div>
   ${spreadTiles(M)}
   ${deals.length ? `<div class="sec"><div class="sec-h"><h2>Sold under value</h2></div>${deals.map(x => saleRow(x.s, `<span class="up">${pct(x.s.price / x.v.value - 1, 0)}</span> vs ${money(x.v.value)}`)).join('')}</div>` : ''}
   <div class="sec"><p class="note" style="margin:0">${realCount().toLocaleString('en-US')} sales. ${esc(freshLine(M))} <a class="link" href="#sources" data-push>About the data</a></p></div>`;
@@ -759,9 +761,9 @@ function sportsOf(M) {
   state.sports = { M, k: state.constituents, o: state.sportOverrides, by }; return by;
 }
 function marketDays(M) {
-  const by = sportsOf(M), sp = state.mktSport, gk = state.mktGrade;
-  if (!sp && !gk) return { sales: M.sales, daily: M.daily };
-  const sales = M.sales.filter(s => (!sp || by.get(s.player) === sp) && (!gk || s.gk === gk)), daily = M.daily.map(d => ({ date: d.date, t: d.t, total: 0, count: 0 }));
+  const by = sportsOf(M), sp = state.mktSport, gk = state.mktGrade, at = state.mktPlace;
+  if (!sp && !gk && !at) return { sales: M.sales, daily: M.daily };
+  const sales = M.sales.filter(s => (!sp || by.get(s.player) === sp) && (!gk || s.gk === gk) && (!at || mk(s) === at)), daily = M.daily.map(d => ({ date: d.date, t: d.t, total: 0, count: 0 }));
   for (const s of sales) { const d = daily[Math.round((s.t - M.t0) / DAY)]; d.total += s.price; d.count++; }
   return { sales, daily };
 }
@@ -769,6 +771,7 @@ function viewMarket(M) {
   const by = sportsOf(M), sports = [...M.players.reduce((m, p) => m.set(by.get(p), (m.get(by.get(p)) || 0) + M.byPlayer.get(p).length), new Map())].sort((a, b) => b[1] - a[1]).map(x => x[0]);
   const counts = M.sales.reduce((m, s) => m.set(s.gk, (m.get(s.gk) || 0) + 1), new Map()), grades = [...counts].filter(x => x[1] >= 25).map(x => x[0]).sort(gradeOrder);
   if (!sports.includes(state.mktSport)) state.mktSport = ''; if (!grades.includes(state.mktGrade)) state.mktGrade = '';
+  const places = [...M.sales.reduce((m, s) => m.set(mk(s), (m.get(mk(s)) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1]).map(x => x[0]); if (!places.includes(state.mktPlace)) state.mktPlace = '';
   const D = marketDays(M), rk = state.salesRange, days = Math.min(SALES_R[rk], D.daily.length);
   const cur = D.daily.slice(-days), prev = D.daily.slice(-2 * days, -days);
   const sum = (a) => a.reduce((s, d) => s + d.total, 0), cnt = (a) => a.reduce((s, d) => s + d.count, 0);
@@ -776,7 +779,8 @@ function viewMarket(M) {
   let bars;
   if (days <= 92) bars = cur.map(d => ({ y: d.total, n: d.count, label: fmtDay(d.date) }));
   else { bars = []; for (let i = 0; i < cur.length; i += 7) { const wk = cur.slice(i, i + 7); bars.push({ y: sum(wk), n: cnt(wk), label: 'Week of ' + fmtDate(wk[0].date) }); } }
-  const from = cur[0].date, topSales = D.sales.filter(s => s.date.slice(0, 10) >= from).sort((a, b) => b.price - a.price).slice(0, 6);
+  const start = cur[0].date, where = state.mktPlace ? [] : [...D.sales.reduce((m, s) => { if (s.date.slice(0, 10) >= start) { const o = m.get(mk(s)) || { n: 0, v: 0 }; o.n++; o.v += s.price; m.set(mk(s), o); } return m; }, new Map())].sort((a, b) => b[1].v - a[1].v);
+  const topSales = D.sales.filter(s => s.date.slice(0, 10) >= start).sort((a, b) => b.price - a.price).slice(0, 6);
   const pick = (id, sel, all, list) => `<span class="selbox"><select id="${id}" aria-label="${all}"><option value="">${all}</option>${list.map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></span>`;
   const recentT = M.sales.length ? M.sales.reduce((a, s) => Math.max(a, s.t), 0) - 30 * DAY : 0;
   const hot = new Map(); for (const s of D.sales) if (s.t >= recentT) { const k = cardKey(s); const o = hot.get(k) || { c: s, n: 0, g: new Map() }; o.n++; o.g.set(s.gk, (o.g.get(s.gk) || 0) + 1); hot.set(k, o); }
@@ -786,12 +790,14 @@ function viewMarket(M) {
     <div class="sub" id="mv-s">${vs ? `<span class="${cls(total - prevT)}">${pct(total / prevT - 1, 1)}</span> <span class="muted">vs the period before · ${n} sales</span>` : `<span class="muted">${n} sales</span>`}</div></div>
     ${barChart('mv', bars, { fmt: moneyShort, sub: (p) => `<span class="muted">${p.n.toLocaleString('en-US')} sales · ${esc(p.label)}</span>`, label: 'Sales volume' })}
     ${ranges('salesRange', ['1W', '1M', '3M', '1Y', 'All'])}</div>
-  <div class="sec" style="padding-top:14px"><div class="pair">${pick('mk-sport', state.mktSport, 'All sports', sports)}${pick('mk-grade', state.mktGrade, 'All grades', grades)}</div><p class="note" style="margin:10px 0 0">${esc(freshLine(M))}</p></div>
+  <div class="sec" style="padding-top:14px"><div class="pair">${pick('mk-sport', state.mktSport, 'All sports', sports)}${pick('mk-grade', state.mktGrade, 'All grades', grades)}</div>${places.length > 1 ? `<div style="margin-top:10px;display:grid">${pick('mk-place', state.mktPlace, 'All marketplaces', places)}</div>` : ''}<p class="note" style="margin:10px 0 0">${esc(freshLine(M))}</p></div>
   <div class="sec"><div class="sec-h"><h2>Top sales</h2><span class="more">${rk === 'All' ? 'All time' : RANGE_TXT[rk]}</span></div>${topSales.map(s => saleRow(s)).join('') || '<p class="note">No sales in this range.</p>'}</div>
+  ${where.length > 1 ? `<div class="sec"><div class="sec-h"><h2>Where cards sell</h2><span class="more">${rk === 'All' ? 'All time' : RANGE_TXT[rk]}</span></div>${where.map(([k, w]) => `<button class="row" data-place="${esc(k)}"><span><span class="t">${esc(k)}</span><span class="s">${w.n.toLocaleString('en-US')} sale${w.n === 1 ? '' : 's'}</span></span><span class="r">${moneyShort(w.v)}<small>${total > 0 ? (w.v / total * 100).toFixed(w.v / total < .1 ? 1 : 0) + '%' : ''}</small></span></button>`).join('')}</div>` : ''}
   <div class="sec"><div class="sec-h"><h2>Most traded</h2><span class="more">30 days</span></div>${hotList.map(o => { const gk = [...o.g.entries()].sort((a, b) => b[1] - a[1])[0][0]; return watchRow(M, o.c, gk); }).join('')}</div>`;
 }
 function bindMarket(M, root) {
-  for (const [id, k] of [['#mk-sport', 'mktSport'], ['#mk-grade', 'mktGrade']]) { const el = $(id, root); if (el) el.onchange = () => { state[k] = el.value; paint('market'); $(id).focus({ preventScroll: true }); }; }
+  $$('[data-place]', root).forEach(b => b.onclick = () => { state.mktPlace = b.dataset.place; paint('market'); root.scrollTo({ top: 0, behavior: 'smooth' }); });
+  for (const [id, k] of [['#mk-sport', 'mktSport'], ['#mk-grade', 'mktGrade'], ['#mk-place', 'mktPlace']]) { const el = $(id, root); if (el) el.onchange = () => { state[k] = el.value; paint('market'); $(id).focus({ preventScroll: true }); }; }
 }
 
 // ---------- GRADES
@@ -965,7 +971,7 @@ function viewCardUnpriced(M, c) {
     ${sold ? lastSoldSec(c, gk) : ''}${asksSec(c, gk)}`,
     dock: unpricedDock(c, gk, owned) };
 }
-const unpricedDock = (c, gk, owned) => `<div class="dock trend-up"><div class="info"><b>${esc(gk)}</b>${owned.length ? `You own ${owned.length}` : 'Not in your collection'}</div>${starBtn(c, gk)}<button class="btn" id="add-btn">${owned.length ? 'Add another' : 'Add to collection'}</button></div>`;
+const unpricedDock = (c, gk, owned) => `<div class="dock trend-up"><div class="dinfo"><b>${esc(gk)}</b>${owned.length ? `You own ${owned.length}` : 'Not in your collection'}</div>${starBtn(c, gk)}<button class="btn" id="add-btn">${owned.length ? 'Add another' : 'Add to collection'}</button></div>`;
 // Every sale of one card in one grade, newest first. `_odd`: far from its usual price, so probably another card, a lot or a typo.
 function cardSales(c, gk) {
   const list = allSales().filter(s => sameCard(s, c) && E.gradeKey(s.grader, s.grade) === gk).sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -1020,6 +1026,8 @@ function viewCard(M) {
   const parInfo = M.parallel[setKey] && M.parallel[setKey][c.parallel];
   const ladder = grades.map(g => ({ g, v: valuePath(M, { ...c, gk: g }), n: same.filter(s => s.gk === g).length })).filter(x => x.v).sort((a, b) => b.v.r.value - a.v.r.value);
   const pars = M.cards.filter(x => x.player === c.player && x.setKey === setKey).map(x => ({ x, v: valuePath(M, { ...x, gk }) })).filter(o => o.v).sort((a, b) => a.v.r.value - b.v.r.value);
+  // A modern set can have a hundred of them: the best-selling ones first, all of them on a tap.
+  const busy = pars.length > 14 && !state.allPars ? new Set([...pars].sort((a, b) => b.x.n - a.x.n).slice(0, 11).map(o => o.x)) : null, parShown = busy ? pars.filter(o => busy.has(o.x) || o.x.parallel === c.parallel) : pars;
   const owned = state.collection.filter(it => cardKey(it) === cardKey(c));
   const body = `<div class="${trendOf(l.y, f.y)}">
     <div class="sec" style="padding:2px 20px 0"><div class="chips" role="group" aria-label="Grade">${grades.map(g => `<button data-gk="${esc(g)}" aria-pressed="${g === gk}" class="${here.includes(g) ? '' : 'dim'}">${esc(g)}</button>`).join('')}</div></div>
@@ -1045,9 +1053,9 @@ function viewCard(M) {
     ${asksSec(c, gk)}
     ${subgradeSec(M, c, gk)}
     <div class="sec"><div class="sec-h"><h2>Every grade</h2></div>${ladder.map(o => `<button class="row" data-gk="${esc(o.g)}"><span><span class="t">${esc(o.g)}${o.g === gk ? ' <span class="muted" style="font-weight:500">· viewing</span>' : ''}</span><span class="s">${o.n} sold · ${mult(Math.exp(M.gradeNow(o.g)))} PSA 9</span></span><span class="r">${money(o.v.r.value)}</span></button>`).join('')}</div>
-    <div class="sec"><div class="sec-h"><h2>Every parallel</h2><span class="more">${esc(setKey)}</span></div>${pars.map(o => `<button class="row" data-par="${esc(o.x.parallel)}"><span><span class="t">${esc(o.x.parallel)}${o.x.parallel === c.parallel ? ' <span class="muted" style="font-weight:500">· viewing</span>' : ''}</span><span class="s">${o.x.n} sold</span></span><span class="r">${money(o.v.r.value)}</span></button>`).join('')}</div>
+    <div class="sec" id="all-pars"><div class="sec-h"><h2>Every parallel</h2><span class="more">${esc(setKey)}</span></div>${parShown.map(o => `<button class="row" data-par="${esc(o.x.parallel)}"><span><span class="t">${esc(o.x.parallel)}${o.x.parallel === c.parallel ? ' <span class="muted" style="font-weight:500">· viewing</span>' : ''}</span><span class="s">${o.x.n} sold</span></span><span class="r">${money(o.v.r.value)}</span></button>`).join('')}${parShown.length < pars.length ? `<button class="btn ghost block" data-allpars style="margin-top:12px">Show all ${pars.length}</button>` : ''}</div>
   </div>`;
-  const dock = `<div class="dock ${trendOf(l.y, f.y)}"><div class="info"><b>${esc(gk)}</b>${owned.length ? `You own ${owned.length}` : `${moneyShort(r.lo)}–${moneyShort(r.hi)}`}</div>${starBtn(c, gk)}<button class="btn trend" id="add-btn">${owned.length ? 'Add another' : 'Add to collection'}</button></div>`;
+  const dock = `<div class="dock ${trendOf(l.y, f.y)}"><div class="dinfo"><b>${esc(gk)}</b>${owned.length ? `You own ${owned.length}` : `${moneyShort(r.lo)}–${moneyShort(r.hi)}`}</div>${starBtn(c, gk)}<button class="btn trend" id="add-btn">${owned.length ? 'Add another' : 'Add to collection'}</button></div>`;
   return { title: c.player, body, dock };
 }
 // The store fetches a looked-up card's sales in its next pulls, so say so for the first hour after the first lookup.
@@ -1080,6 +1088,7 @@ function ourValue(M, c, gk, r, good) {
 }
 function bindCard(M, root) {
   $$('[data-gk]', root).forEach(b => b.addEventListener('click', () => { state.gk = b.dataset.gk; renderLayer(); }));
+  $$('[data-allpars]', root).forEach(b => b.onclick = () => { state.allPars = true; renderLayer(); });
   $$('[data-par]', root).forEach(b => b.addEventListener('click', () => { const c = M.cards.find(x => x.player === state.card.player && x.setKey === `${state.card.year} ${state.card.set}` && x.parallel === b.dataset.par); if (c) openCard(c, state.gk); }));
   $$('[data-rm]', root).forEach(b => b.addEventListener('click', async () => {
     if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to remove'; return; }
@@ -1264,7 +1273,8 @@ function compStrip(r) {
   const maxS = Math.max(...r.rows.map(x => x.share), 1e-6);
   let o = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Each comp's implied value, with the final value and range" style="display:block;margin-top:8px">`;
   o += `<rect x="${sx(r.lo).toFixed(1)}" y="14" width="${(sx(r.hi) - sx(r.lo)).toFixed(1)}" height="30" rx="6" fill="var(--trend)" opacity="0.12"/>`;
-  for (const x of [...r.rows].sort((a, b) => a.share - b.share)) o += `<circle cx="${sx(x.implied).toFixed(1)}" cy="29" r="${(2 + Math.sqrt(x.share / maxS) * 6).toFixed(1)}" fill="var(--ink)" opacity="${(0.18 + 0.6 * x.share / maxS).toFixed(2)}"><title>${esc(cardName(x.s) + ' · ' + x.s.gk + ' · implies ' + money(x.implied))}</title></circle>`;
+  for (const x of r.rows.slice(0, 400).reverse()) o += // rows come biggest share first; more dots than this only slow the phone
+    `<circle cx="${sx(x.implied).toFixed(1)}" cy="29" r="${(2 + Math.sqrt(x.share / maxS) * 6).toFixed(1)}" fill="var(--ink)" opacity="${(0.18 + 0.6 * x.share / maxS).toFixed(2)}"><title>${esc(cardName(x.s) + ' · ' + x.s.gk + ' · implies ' + money(x.implied))}</title></circle>`;
   o += `<line x1="${sx(r.value).toFixed(1)}" x2="${sx(r.value).toFixed(1)}" y1="8" y2="50" stroke="var(--trend)" stroke-width="2.5"/>`;
   o += `<text x="${sx(r.lo).toFixed(1)}" y="62" font-size="11" fill="var(--muted)" text-anchor="start">${esc(moneyShort(r.lo))}</text><text x="${sx(r.hi).toFixed(1)}" y="62" font-size="11" fill="var(--muted)" text-anchor="end">${esc(moneyShort(r.hi))}</text>`;
   return o + '</svg>';
@@ -1317,7 +1327,7 @@ function viewValue(M) {
   };
   return { title: 'How we got it', body: `<div class="hero" style="padding-top:8px"><div class="lbl">${esc(c.player)} · ${esc(cardName(c))} · ${esc(gk)}</div><div class="v">${money(r.value)}</div>
       <div class="sub"><span class="muted">8 in 10 sales should land between ${money(r.lo)} and ${money(r.hi)}</span></div></div>
-    <div class="sec"><div class="sec-h"><h2>The blend</h2><span class="more">${r.n} sale${r.n === 1 ? '' : 's'}</span></div>
+    <div class="sec"><div class="sec-h"><h2>The blend</h2><span class="more">${r.n.toLocaleString('en-US')} sale${r.n === 1 ? '' : 's'}</span></div>
       <p class="note" style="margin-top:0">Each sale is converted into this exact card and grade. Closer and newer sales count more.</p>
       ${compStrip(r)}${used.map(group).join('')}${r.more && r.more.n ? `<p class="note">Showing the sales that count most. ${r.more.n.toLocaleString('en-US')} more make up the other ${(r.more.share * 100).toFixed(0)}%.</p>` : ''}</div>
     <div class="sec"><div class="sec-h"><h2>The ratios behind it</h2></div>
@@ -1345,7 +1355,7 @@ function accuracyHtml(c, gk, r) {
   return `${head}<div style="font-size:32px;font-weight:600;letter-spacing:-0.03em;line-height:1.15">${off(best.miss)}</div><p class="note" style="margin-top:4px">Typical miss. Half of ${best.n.toLocaleString('en-US')} test sales landed closer than this. Group: ${esc(best.name.charAt(0).toLowerCase() + best.name.slice(1))}.</p>
     <div class="kv one"><div><span>Landed inside our range (aim: 80%)</span><span>${(best.inside * 100).toFixed(0)}%</span></div>${v ? `<div><span>Our miss, where there was a last sale</span><span>${off(v.ours)}</span></div><div><span>Miss from just using the last sale</span><span>${off(v.last)}</span></div>` : ''}</div>
     <h3 style="margin-top:16px">By type of card</h3>${rows.map(x => `<div class="row"><span><span class="t" style="font-weight:500;white-space:normal">${esc(x.name)}</span><span class="s">${x.n.toLocaleString('en-US')} test sale${x.n === 1 ? '' : 's'}</span></span><span class="r">${x.miss != null ? off(x.miss) : '<span class="muted" style="font-weight:500">Too few</span>'}</span></div>`).join('')}
-    <p class="note">Tested on real sales from ${esc(fmtDate(a.from))} to ${esc(fmtDate(a.to))}. Each was valued using only sales from before its week, then compared with what it sold for.</p>${link}`;
+    <p class="note">Tested on real sales from ${esc(fmtDate(a.from))} to ${esc(fmtDate(a.to))}.</p>${link}`;
 }
 // Runs the accuracy test once per set of sales, after the screen has drawn.
 async function measureAccuracy() {
@@ -1572,7 +1582,7 @@ function viewImport() {
     <p class="note">Search a card on 130point or eBay's sold listings, copy the results and paste them here. Each line needs a date, a $ price and the listing title. CSV files work too.</p>
     <div class="form2" style="margin-top:12px"><label class="f">Player<input id="imp-player" placeholder="First and last name"></label><label class="f">Source<select id="imp-source"><option>130point</option><option>eBay sold</option><option>Goldin</option><option>Fanatics Collect</option><option>Heritage</option><option>PSA auction prices</option><option>Other</option></select></label>
     <label class="f">Year if missing<input id="imp-year" inputmode="numeric" placeholder="2018"></label><label class="f">Set if missing<input id="imp-set" placeholder="Prizm"></label></div>
-    <label class="f" style="margin-top:10px">Sold listings<textarea id="imp-text" spellcheck="false" placeholder="Nov 25, 2026  $412.00  2018 Panini Prizm Luka Doncic #280 Silver PSA 10"></textarea></label>
+    <label class="f" style="margin-top:10px">Sold listings<textarea id="imp-text" spellcheck="false" placeholder="Nov 25, 2026  $412.00  Listing title"></textarea></label>
     <div class="btns"><button class="btn" id="imp-preview">Read sales</button><label class="btn ghost">Upload file<input id="imp-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label></div>
     ${pv && pv.rows.length ? `<button class="btn trend block trend-up" id="imp-save" style="margin-top:10px">Save ${pv.rows.length} sales</button><button class="btn ghost block" id="imp-share" style="margin-top:8px">Share with everyone</button>` : ''}
     <p class="note" id="imp-msg">${esc(state.importMsg || state.dbNote || '')}</p></div>
@@ -1670,13 +1680,11 @@ function asksSec(c, gk) {
     ${list.slice(0, 8).map(a => `<a class="row" href="${esc(a.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span><span class="t">${money(a.price)} <span class="muted" style="font-weight:500">${a.kind === 'auction' ? `bid${a.bids != null ? ` · ${a.bids} bid${a.bids === 1 ? '' : 's'}` : ''}` : a.bestOffer ? 'ask · or Best Offer' : 'ask'}</span></span><span class="s">${esc(a.title)}</span></span><span class="r"><small>${a.endsAt ? esc(left(a.endsAt)) : 'Buy It Now'}</small></span></a>`).join('')}</div>`;
 }
 const sameCard = (s, c) => s.player === c.player && String(s.year) === String(c.year) && s.set === c.set && s.parallel === c.parallel;
-const saleKind = (s) => (s.private ? `Private · ${s.source}` + (saleType(s) ? ' · ' : '') : '') + saleType(s);
 const saleType = (s) => s.saleType === 'auction' ? `Auction${s.bids != null ? ` · ${s.bids} bid${s.bids === 1 ? '' : 's'}` : ''}` : s.saleType === 'best-offer' ? (s.priceNote === 'best-offer-unknown' ? 'Best Offer · real price unknown' : 'Best Offer accepted') : s.saleType === 'fixed' ? 'Buy It Now' : '';
 const median = (a) => { const v = [...a].sort((x, y) => x - y), n = v.length; return !n ? null : n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
 function lastSoldSec(c, gk, opts = {}) {
   const list = cardSales(c, gk), first = opts.first || 25;
   if (!list.length) return `<div class="sec" id="last-sold"><div class="sec-h"><h2>Comps</h2></div><p class="note" style="margin-top:0">No ${esc(gk)} sales of this exact card in the data yet.</p></div>`;
-  const mk = (s) => s.market || s.source || 'Other';
   const counts = {}; for (const s of list) counts[mk(s)] = (counts[mk(s)] || 0) + 1;
   const src = state.lsSrc && counts[state.lsSrc] ? state.lsSrc : 'All';
   const shown = src === 'All' ? list : list.filter(s => mk(s) === src);
@@ -1687,7 +1695,7 @@ function lastSoldSec(c, gk, opts = {}) {
   const rows = (state.lsAll ? shown : shown.slice(0, first)).map(s => {
     const exact = certN && s.cert && String(s.cert).replace(/\D/g, '') === certN;
     const flags = [s._odd ? 'far from the usual price' : '', s.gradeConflict ? 'title says a different grade' : '', !inModel(s) && s.priceNote !== 'best-offer-unknown' ? 'not in value' : ''].filter(Boolean);
-    const sub = [fmtDate(s.date), mk(s), saleKind(s), s.cert ? `cert ${s.cert}` : '', s.seenIn && s.seenIn.length > 1 ? 'also in ' + s.seenIn.filter(x => x !== mk(s)).join(', ') : ''].filter(Boolean).join(' · ');
+    const sub = [fmtDate(s.date), mk(s), saleType(s), s.cert ? `cert ${s.cert}` : '', s.seenIn && s.seenIn.length > 1 ? 'also in ' + s.seenIn.filter(x => x !== mk(s)).join(', ') : ''].filter(Boolean).join(' · ');
     const price = s.priceNote === 'best-offer-unknown' ? `<span class="muted">${money(s.price)} ask</span>` : money(s.price);
     return `<div class="row"${exact ? ' style="background:var(--fill);margin:0 -10px;padding-left:10px;padding-right:10px;border-radius:8px"' : ''}><span><span class="t">${price}${s.origPrice && s.currency !== 'USD' ? ` <span class="muted" style="font-weight:500">(${esc(s.currency)} ${Math.round(s.origPrice).toLocaleString('en-US')})</span>` : ''}${exact ? ' <span class="up" style="font-weight:600">· this slab</span>' : ''}</span><span class="s" style="white-space:normal">${esc(sub)}${flags.length ? ` · <span class="down">${esc(flags.join(', '))}</span>` : ''}</span></span><span class="r">${s.url ? `<a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">View ›</a>` : ''}</span></div>`;
   }).join('');
@@ -1781,7 +1789,7 @@ function bindSlab(M, root) {
   const again = (g) => { state.slabGrader = g; const v = $('#slab-q', root).value.trim(); if (parseCertInput(v, g)) searchCert(v.replace(/[^0-9-]/g, ''), g); else renderLayer(); };
   $$('[data-sg]', root).forEach(b => b.addEventListener('click', () => again(b.dataset.sg)));
   const q = parseCertInput(state.slabQ || '', state.slabGrader || 'PSA'), f = state.slabRes && state.slabRes.fields;
-  $$('[data-owner]', root).forEach(b => b.onclick = openOwnerSheet);
+ 
   const o = $('[data-certcard]', root); if (o) o.onclick = () => openCertCard(q, f);
   const a = $('[data-certadd]', root); if (a) a.onclick = () => openManualAdd({ ...(f || {}), grader: q.grader, cert: q.cert, look: true });
   if (!q && !state.slabQ) setTimeout(() => { const i = $('#slab-q', root); if (i && route() === 'slab') i.focus(); }, 300);
@@ -1803,12 +1811,13 @@ function viewSources() {
   return { title: 'Data sources', body: `<div class="sec" style="padding-top:8px"><div class="sec-h"><h2>Sold prices</h2></div>
       
       ${feeds.map(f => row(f.name, f.count ? `${f.count.toLocaleString('en-US')} sales${f.stale ? ', saved on this device (the source did not answer just now)' : f.updatedAt ? ', updated ' + fmtDate(f.updatedAt) : ''}` : f.status === 'error' ? 'Could not be reached just now' : 'Not live yet', on(f.count ? 'On' : f.status === 'error' ? 'Error' : 'Off', f.count))).join('')}
+      ${(() => { const m = new Map(); for (const s of allSales()) m.set(mk(s), (m.get(mk(s)) || 0) + 1); return m.size ? `<h3>Marketplaces</h3><div class="kv one">${[...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div><span>${esc(k)}</span><span>${n.toLocaleString('en-US')}</span></div>`).join('')}</div>` : ''; })()}
       ${imported ? row('Your imports', `${imported.toLocaleString('en-US')} sales, saved on this device`, on('On', true)) : ''}</div>
     <div class="sec"><div class="sec-h"><h2>Live listings</h2></div>
       ${row('eBay', asksFresh() ? `${state.asks.length.toLocaleString('en-US')} listings, updated ${new Date(state.asksAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'Refreshes about every hour', on(asksFresh() ? 'On' : 'Waiting', asksFresh()))}
       <p class="note">Never used in a value or an index.</p></div>
-    <div class="sec"><div class="sec-h"><h2>Slab lookups</h2></div>
-      ${row('Certs', `${Object.keys(state.certs || {}).length} looked up so far. Any PSA, BGS, SGC or CGC cert also opens on the grader's own site.`, '<span></span>')}
+    <div class="sec"><div class="sec-h"><h2>Certification search</h2></div>
+      ${row('PSA', 'Up to 25 new certs a day', on(SlabData.privateOn() ? 'On' : 'Off', SlabData.privateOn()))}
       ${state.guide ? row('SportsCardsPro', 'Guide values, shown next to sales for comparison', on('On', true)) : ''}</div>
     <div class="sec" style="padding-bottom:0;border-bottom:0"><div class="sec-h"><h2>Optional tools</h2></div></div>
     <details class="lined"><summary>Add sales yourself</summary><p class="note" style="margin-top:0">Paste sold listings or upload a CSV, for a card you want more sales of.</p><a class="btn ghost block" href="#import" data-push style="margin-bottom:14px">Import sales</a></details>
@@ -1918,9 +1927,9 @@ function pickCard(M, title, onPick) {
     const show = () => {
       const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
       const hits = terms.length ? M.cards.filter(c => { const s = `${c.player} ${c.year} ${c.set} ${c.parallel}`.toLowerCase(); return terms.every(t => s.includes(t)); }).slice(0, 25) : [];
-      const list = terms.length ? hits.map(c => ({ c, gk: defaultGk(M, c), s: `${c.n} sales` })) : coll.length ? coll.map(it => ({ c: it, gk: it.gk, s: 'In your collection' })) : [...M.cards].sort((a, b) => b.n - a.n).slice(0, 12).map(c => ({ c, gk: defaultGk(M, c), s: `${c.n} sales` }));
-      res.innerHTML = (!terms.length ? `<div class="sec-h" style="margin-top:12px"><h3 style="margin:0">${coll.length ? 'Your collection' : 'Most traded'}</h3></div>` : '') +
-        (list.length ? list.map((x, i) => `<button class="row" data-pk="${i}"><span><span class="t">${esc(x.c.player)}</span><span class="s">${esc(cardName(x.c))} · ${esc(x.gk)}</span></span><span class="r muted" style="font-weight:500;font-size:13px">${esc(x.s)} ＋</span></button>`).join('') : '<p class="note">No cards match.</p>');
+      const list = terms.length ? hits.map(c => ({ c, gk: defaultGk(M, c), s: `${c.n} sales` })) : coll.length ? coll.map(it => ({ c: it, gk: it.gk, s: 'In your collection' })) : state.recent.filter(c => M.byPlayer.has(c.player)).map(c => ({ c, gk: c.gk || defaultGk(M, c), s: '' }));
+      res.innerHTML = (!terms.length && list.length ? `<div class="sec-h" style="margin-top:12px"><h3 style="margin:0">${coll.length ? 'Your collection' : 'Recently viewed'}</h3></div>` : '') +
+        (!terms.length && !list.length ? '' : list.length ? list.map((x, i) => `<button class="row" data-pk="${i}"><span><span class="t">${esc(x.c.player)}</span><span class="s">${esc(cardName(x.c))} · ${esc(x.gk)}</span></span><span class="r muted" style="font-weight:500;font-size:13px">${esc(x.s)} ＋</span></button>`).join('') : '<p class="note">No cards match.</p>');
       $$('[data-pk]', res).forEach(b => b.onclick = () => { const x = list[+b.dataset.pk]; closeSheet(); onPick(itemOf(x.c, x.gk)); });
     };
     q.addEventListener('input', show); show();
@@ -1958,7 +1967,7 @@ function viewTrade(M) {
   const share = A.v + B.v ? B.v / (A.v + B.v) : 0.5;
   return { title: 'Trade analyzer', body: `<div class="${trend}"><div class="hero" style="padding-top:4px"><div class="lbl">Value check, today's prices</div>
     <div class="v" style="font-size:34px">${verdict}</div>
-    <div class="sub">${has ? `<span class="${close ? '' : cls(diff)}">${signMoney(diff)} (${pct(rel, 1)})</span> <span class="muted">· ${pWin > 0.99 ? 'over 99%' : pWin < 0.01 ? 'under 1%' : (pWin * 100).toFixed(0) + '%'} chance you come out ahead</span>` : '<span class="muted">Put the cards you give on one side and the cards you get on the other.</span>'}</div>
+    <div class="sub">${has ? `<span class="${close ? '' : cls(diff)}">${signMoney(diff)} (${pct(rel, 1)})</span> <span class="muted">· ${pWin > 0.99 ? 'over 99%' : pWin < 0.01 ? 'under 1%' : (pWin * 100).toFixed(0) + '%'} chance you come out ahead</span>` : '<span class="muted"></span>'}</div>
     ${has ? `<div class="alloc" role="img" aria-label="Share of total value on each side" style="height:12px"><i style="flex:${(1 - share).toFixed(3)};background:var(--faint)"></i><i style="flex:${share.toFixed(3)};background:var(--trend)"></i></div>
     <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:600"><span class="muted">You give ${money(A.v)}</span><span>You get ${money(B.v)}</span></div>` : ''}</div></div>
     ${side('give', A, 'You give', 'cashGive')}${side('get', B, 'You get', 'cashGet')}
@@ -2114,7 +2123,7 @@ const idxNum = (v) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maxi
 // ---------- INVESTOR TOOLS: risk & liquidity, watchlist & alerts, grading ROI, portfolio risk
 // Everything here runs on SOLD prices only (the same sales the valuation uses). eBay asks are never used:
 // the eBay API License (§9.5) forbids using its listings to suggest or model prices.
-const salesOf = (M, c, gk) => { const sk = `${c.year} ${c.set}`; return M.sales.filter(s => s.player === c.player && s.setKey === sk && s.parallel === c.parallel && (!gk || s.gk === gk)); };
+const salesOf = (M, c, gk) => { const sk = `${c.year} ${c.set}`; const l = M.byCard.get(`${c.player}|${sk}|${c.parallel}`) || []; return gk ? l.filter(s => s.gk === gk) : [...l]; };
 const sdev = (a) => { if (a.length < 2) return NaN; const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / (a.length - 1)); };
 function betaOf(ys, xs) {
   const n = Math.min(ys.length, xs.length); if (n < 8) return NaN;
@@ -2242,14 +2251,14 @@ function viewWatch(M) {
   const noM = !M;
   const al = alertsFor(M).sort((a, b) => (!!state.alertSeen[a.id] - !!state.alertSeen[b.id]) || String(b.when || '').localeCompare(String(a.when || '')));
   const canNotify = 'Notification' in window, perm = canNotify ? Notification.permission : 'unsupported';
-  if (!state.watch.length) return { title: 'Watchlist', body: `<div class="empty" style="padding-top:56px"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg><h2 style="margin:0">Watch the cards you want to buy</h2><p class="note" style="max-width:300px;margin:0 auto">Tap the star on any card. Set a buy price, a sell price, or get told when one sells well under value.</p>${M ? '<a class="btn" href="#search">Find a card</a>' : '<button class="btn" data-manual>Add a card to watch</button>'}</div>` };
+  if (!state.watch.length) return { title: 'Watchlist', body: `<div class="empty" style="padding-top:56px"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg><h2 style="margin:0">Watch the cards you want to buy</h2>${M ? '<a class="btn" href="#search">Find a card</a>' : '<button class="btn" data-manual>Add a card to watch</button>'}</div>` };
   return { title: 'Watchlist', body: `
     ${al.length ? `<div class="sec" style="padding-top:8px"><div class="sec-h"><h2>Alerts</h2><span class="more">${al.filter(a => !state.alertSeen[a.id]).length} new</span></div>
       ${al.map(a => `<button class="row" data-card="${cardData(a.w, a.w.gk)}"><span><span class="t"><span class="${a.kind}">${state.alertSeen[a.id] ? '' : '● '}</span>${esc(a.title)}</span><span class="s">${esc(a.name)}${a.when ? ' · ' + esc(fmtDate(a.when)) : ''}</span></span><span class="r muted">›</span></button>`).join('')}</div>` : ''}
     <div class="sec" ${al.length ? '' : 'style="padding-top:8px"'}><div class="sec-h"><h2>Watching</h2><span class="more">${state.watch.length}</span></div>${watchRows(M, state.watch)}
       <p class="note">Tap a card, then its star, to change alerts.${noM ? '' : ' The percent is the value change since you added it.'}</p></div>${noM && !SlabVisitor.on() ? setupBox() : ''}
     <div class="sec"><h3 style="margin-top:0">Notifications</h3>
-      ${perm === 'granted' ? '<p class="note">On for this device. You get a notification when an alert fires and Slab Index is open or opening.</p>' : perm === 'denied' ? '<p class="note">Blocked in this browser\'s settings. Alerts still show here and on the star in the header.</p>' : perm === 'unsupported' ? '<p class="note">This browser cannot show notifications. On iPhone, add Slab Index to your Home Screen first.</p>' : '<button class="btn ghost block" id="w-notify">Turn on notifications</button><p class="note">Alerts are checked whenever Slab Index opens and new sales load.</p>'}</div>` };
+      ${perm === 'granted' ? '<p class="note">On for this device. You get a notification when an alert fires and Slab Index is open or opening.</p>' : perm === 'denied' ? '<p class="note">Blocked in this browser\'s settings. Alerts still show here and on the star in the header.</p>' : perm === 'unsupported' ? '<p class="note">This browser cannot show notifications. On iPhone, add Slab Index to your Home Screen first.</p>' : '<button class="btn ghost block" id="w-notify">Turn on notifications</button>'}</div>` };
 }
 function bindWatch(M, root) {
   $$('[data-manual]', root).forEach(b => b.onclick = () => openManualAdd({ own: false })); bindSetup0(root);
@@ -2312,19 +2321,19 @@ function viewGrading(M) {
       <div><span>Graded, net</span><span>${money(r.ev)}</span></div><div><span>Raw, net</span><span>${money(r.rawNet)}</span></div>
       <div><span>Break-even ${esc(gd.buckets[0][1])} rate</span><span>${r.be == null ? 'Never' : r.be === 0 ? 'None needed' : (r.be * 100).toFixed(0) + '%'}</span></div><div><span>Your ${esc(gd.buckets[0][1])} odds</span><span>${(r.bk[0].p * 100).toFixed(0)}%</span></div>
       <div><span>If ${esc(r.bk[0].label)}</span><span class="${cls(r.bk[0].net - r.rawNet)}">${signMoney(r.bk[0].net - r.rawNet)}</span></div><div><span>If ${esc(r.bk[3].label.replace(' or lower', ''))} or less</span><span class="${cls(r.bk[3].net - r.rawNet)}">${signMoney(r.bk[3].net - r.rawNet)}</span></div></div>
-      <p class="note">${r.be == null ? `Even a ${esc(gd.buckets[0][0])} nets less than selling raw at these fees.` : r.be === 0 ? 'Even without a top grade, the graded copies net more than raw.' : `Grading pays off if at least ${(r.be * 100).toFixed(0)}% of cards like this come back ${esc(gd.buckets[0][0])}, given your odds for the other grades.`} Outcomes in between are spread by your odds below.</p></div>
+      <p class="note">${r.be == null ? `Even a ${esc(gd.buckets[0][0])} nets less than selling raw at these fees.` : r.be === 0 ? 'Even without a top grade, the graded copies net more than raw.' : `Grading pays off if at least ${(r.be * 100).toFixed(0)}% of cards like this come back ${esc(gd.buckets[0][0])}, given your odds for the other grades.`}</p></div>
     <div class="sec"><h3 style="margin-top:0">Grader</h3>${seg('grader', Object.keys(GRADERS).map(k => [k, k]))}
       <h3>Card condition</h3>${seg('profile', [...Object.entries(PROFILES).map(([k, v]) => [k, v[0]]), ['custom', 'Custom']])}
       <p class="note">${G.profile === 'custom' ? 'Your own odds, typed in below.' : esc(PROFILES[G.profile][1]) + '. These odds are rough guesses; type your own to override.'}</p>
       <table style="margin-top:6px"><thead><tr><th>Grade</th><th class="r">Odds %</th><th class="r">Value</th><th class="r">You net</th></tr></thead><tbody>
       ${r.bk.map((b, i) => `<tr><td><b>${esc(b.label)}</b><br><span class="muted" style="font-size:12px">${b.assumed ? 'multiple assumed' : b.n + ' sold'}</span></td><td class="r"><input data-prob="${i}" inputmode="numeric" value="${probs[i]}" aria-label="Chance of ${esc(b.gk)} in percent" style="width:58px;text-align:right;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--fill);font-size:16px"></td><td class="r">${money(b.v)}</td><td class="r ${cls(b.net - r.rawNet)}">${money(b.net)}</td></tr>`).join('')}
       <tr><td><b>Sell raw</b></td><td class="r muted">–</td><td class="r">${money(r.raw)}</td><td class="r">${money(r.rawNet)}</td></tr></tbody></table>
-      <p class="note">Values are this card's model values in each grade. "You net" is the sale price after selling fees, minus the grading fee and shipping. ${r.bk.some(b => b.assumed) ? 'Grades marked "multiple assumed" have too few sales to measure, so a standard multiple is used.' : ''}</p></div>
+      <p class="note">${r.bk.some(b => b.assumed) ? 'Grades marked "multiple assumed" have too few sales to measure, so a standard multiple is used.' : ''}</p></div>
     <div class="sec"><h3 style="margin-top:0">Costs</h3><div class="form2">
       <label class="f">Grading fee, each<input id="gr-fee" type="number" inputmode="decimal" min="0" value="${(G.fee ?? gd.fee).toFixed(2)}"></label>
       <label class="f">Shipping and insurance<input id="gr-ship" type="number" inputmode="decimal" min="0" value="${G.ship}"></label>
       <label class="f">Selling fees %<input id="gr-sell" type="number" inputmode="decimal" min="0" max="40" value="${G.sellFee}"></label></div>
-      <p class="note">Default fee: ${esc(gd.feeNote)} Fees change often, so check the grader's site and type yours. Turnaround time and the chance a card comes back altered are not priced in.</p></div>
+      <p class="note">Default fee: ${esc(gd.feeNote)} Fees change often, so type yours.</p></div>
   </div>${candHtml}`;
   return { title: 'Grading ROI', body };
 }
@@ -2427,7 +2436,7 @@ const route = () => { const h = location.hash.slice(1); return h === 'markets' ?
 let pushedLayer = false;
 function closeLayer() { if (route() === 'value' && !pushedLayer) location.hash = 'card'; else if (pushedLayer && history.length > 1) history.back(); else location.hash = TABS[state.tab]; }
 function openCard(c, gk, certKey = '') {
-  state.cardCert = certKey; state.cardCertGk = gk; state.lsAll = false;
+  state.allPars = false; state.cardCert = certKey; state.cardCertGk = gk; state.lsAll = false;
   state.card = { player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null };
   state.gk = gk || null; state.valueOpen = {};
   state.recent = [{ ...state.card, gk: gk || null }, ...state.recent.filter(x => cardKey(x) !== cardKey(state.card))].slice(0, 8); localSet('slab-recent', state.recent);
@@ -2503,6 +2512,7 @@ function signedIn() {
   if (route() === 'slab' && state.slabQ) searchCert(state.slabQ, state.slabGrader); // pick up the search that led here
 }
 function openOwnerRoute() { if (location.hash !== '#owner') return false; history.replaceState(null, '', '#home'); if (SlabData.privateOn()) toast('Already signed in'); else openOwnerSheet(); return true; }
+document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('a[href="#slab"], [data-owner]'); if (!t) return; if (t.matches('a')) state.slabFresh = true; else openOwnerSheet(); });
 $('#menu-btn').onclick = openDrawer;
 $$('.top a.ib[href="#search"], #bell').forEach(a => a.addEventListener('click', () => { pushedLayer = true; }));
 document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('[data-about]'); if (!a) return; pushedLayer = true; state.aboutSec = a.dataset.about; setTimeout(() => { scrollToIn($('#lbody'), $('#about-' + state.aboutSec)); }, 320); }, true);
@@ -2560,6 +2570,7 @@ window.addEventListener('hashchange', () => {
   if (openOwnerRoute()) return;
   if (openPIndexRoute()) { pushedLayer = false; renderLayer(); paint('grades'); setTab(4); return; }
   if (openCertRoute()) { renderLayer(); return; }
+  if (route() === 'slab' && state.slabFresh) { state.slabFresh = false; state.slabQ = ''; state.slabRes = null; }
   if (SlabInsights.openRoute()) { renderLayer(); return; } // keeps pushedLayer, so Back returns to the card that linked here
   const r = route();
   if (TABS.includes(r)) { pushedLayer = false; renderLayer(); if (TABS.indexOf(r) !== state.tab) setTab(TABS.indexOf(r)); }
