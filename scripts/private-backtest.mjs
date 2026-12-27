@@ -12,7 +12,9 @@ const pct = (x) => (100 * x).toFixed(1) + '%';
 const med = (a) => { const v = [...a].sort((x, y) => x - y); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : NaN; };
 try {
   let all = [], after = '';
-  for (;;) { const j = await api(`/export?after=${encodeURIComponent(after)}&limit=2000`); all.push(...j.sales); if (!j.next) break; after = j.next; }
+  // Aligned 500-row ranges, read 8 at a time: closed ranges come from the store's cache, shared with every other reader.
+  { const P = 500, first = await api(`/export?afterRow=0&toRow=${P}&limit=${P}`); all.push(...first.sales); const max = first.maxRow || 0;
+    for (let a = P; a < max; a += P * 8) { const got = await Promise.all(Array.from({ length: 8 }, (_, i) => a + i * P).filter(x => x < max).map(x => api(`/export?afterRow=${x}&toRow=${x + P}&limit=${P}`))); for (const j of got) all.push(...j.sales); } }
   const rows = E.rowsFromPulled(all.filter(s => s.priceNote !== 'best-offer-unknown'));
   console.log(`Private sales: ${all.length} stored, ${rows.length} usable.`);
   if (rows.length < 200) { console.log('Too few sales for a meaningful backtest yet.'); process.exit(0); }

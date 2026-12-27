@@ -414,10 +414,19 @@ export async function handle(req, env) {
     if (q('afterRow') != null) { // incremental: rows stored after a given row number (the table's insert order)
       // toRow ends the page at an exact row, so a client can ask for several pages at once without overlap; maxRow says where the table ends.
       const from = +q('afterRow') || 0, to = +q('toRow') || Number.MAX_SAFE_INTEGER;
-      const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND rowid <= ? AND date >= ? ORDER BY rowid LIMIT ?').bind(from, to, since, lim).all();
-      const last = r.results.length ? r.results[r.results.length - 1].seq : from, max = (await env.DB.prepare('SELECT MAX(rowid) AS n FROM sales').first()).n || 0;
+      const max = (await env.DB.prepare('SELECT MAX(rowid) AS n FROM sales').first()).n || 0;
+      // A closed range (toRow at or below the table's end) never changes within one epoch, so its page is cached for a day:
+      // the backtest, the valuation jobs and the app asking for the same 500-row stretch cost the database one read of it.
+      // Aligned ranges (afterRow a multiple of 500, toRow = afterRow + 500) are the ones every reader shares.
+      const closed = q('toRow') != null && to <= max, key = closed ? new Request(`https://export-cache/${encodeURIComponent(epoch)}/${from}-${to}-${encodeURIComponent(since)}-${lim}`) : null;
+      let body = key ? await caches.default.match(key).then(r => r && r.json()).catch(() => null) : null;
+      if (!body) {
+        const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND rowid <= ? AND date >= ? ORDER BY rowid LIMIT ?').bind(from, to, since, lim).all();
+        body = { sales: r.results.filter(good).map(pickRow), lastRow: r.results.length ? r.results[r.results.length - 1].seq : from, more: r.results.length === lim };
+        if (key) await caches.default.put(key, new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=86400' } })).catch(() => {});
+      }
       // filling: the first walk through older months isn't finished, so past days still gain sales.
-      return json({ sales: r.results.filter(good).map(pickRow), lastRow: last, more: r.results.length === lim, maxRow: max, filling: !kv.deep_done_at, epoch, updatedAt }, 200, env, req);
+      return json({ ...body, maxRow: max, filling: !kv.deep_done_at, epoch, updatedAt }, 200, env, req);
     }
     const after = q('after') || '';
     const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
