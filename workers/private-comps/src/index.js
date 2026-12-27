@@ -108,15 +108,17 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     await kvSet(env, key + '_i', i); await kvSet(env, key + '_cursor', c || ''); await kvSet(env, key + '_pages', pg);
     return i >= list.length;
   };
+  // Cards looked up by cert come first (a person is waiting on them), then the list is cleared once all are fetched.
+  { const wanted = JSON.parse(await kvGet(env, 'wanted', '[]'));
+    if (wanted.length && await walk(wanted, 'wanted', () => 3)) { const now = JSON.parse(await kvGet(env, 'wanted', '[]')); await kvSet(env, 'wanted', JSON.stringify(now.slice(wanted.length))); await kvSet(env, 'wanted_i', 0); } }
+  // Index cards come first until each has been fetched once (a new card list starts over), then the daily newest sales.
+  const cardsKey = CARDS.length + '|' + (CARDS[0] && CARDS[0].query);
+  if ((await kvGet(env, 'cards_list')) !== cardsKey) { await kvSet(env, 'cards_list', cardsKey); await kvSet(env, 'cards_i', 0); await kvSet(env, 'cards_cursor', ''); await kvSet(env, 'cards_pages', 0); }
+  if (CARDS.length) await walk(CARDS, 'cards', (w) => w.pages || 5);
   // Each day starts with the newest sales: every tracked player over the last 3 days, before any older history.
   if ((await kvGet(env, 'recent_day')) !== today) { await kvSet(env, 'recent_day', today); await kvSet(env, 'recent_i', 0); await kvSet(env, 'recent_cursor', ''); await kvSet(env, 'recent_pages', 0); }
   const rFrom = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
   await walk(ROSTER.map(p => ({ query: p, player: p, from: rFrom })), 'recent', () => RECENT_PAGES);
-  // Cards looked up by cert come next, then the list is cleared once all are fetched.
-  { const wanted = JSON.parse(await kvGet(env, 'wanted', '[]'));
-    if (wanted.length && await walk(wanted, 'wanted', () => 3)) { const now = JSON.parse(await kvGet(env, 'wanted', '[]')); await kvSet(env, 'wanted', JSON.stringify(now.slice(wanted.length))); await kvSet(env, 'wanted_i', 0); } }
-  // Then each index's own cards (kind 'card'), all months since June, until every one is done once.
-  if (CARDS.length) await walk(CARDS, 'cards', (w) => w.pages || 5);
   while (room()) {
     const idx = cur % MAIN.length, w = MAIN[idx];
     // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
@@ -414,10 +416,19 @@ export async function handle(req, env) {
     if (q('afterRow') != null) { // incremental: rows stored after a given row number (the table's insert order)
       // toRow ends the page at an exact row, so a client can ask for several pages at once without overlap; maxRow says where the table ends.
       const from = +q('afterRow') || 0, to = +q('toRow') || Number.MAX_SAFE_INTEGER;
-      const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND rowid <= ? AND date >= ? ORDER BY rowid LIMIT ?').bind(from, to, since, lim).all();
-      const last = r.results.length ? r.results[r.results.length - 1].seq : from, max = (await env.DB.prepare('SELECT MAX(rowid) AS n FROM sales').first()).n || 0;
+      const max = (await env.DB.prepare('SELECT MAX(rowid) AS n FROM sales').first()).n || 0;
+      // A closed range (toRow at or below the table's end) never changes within one epoch, so its page is cached for a day:
+      // the backtest, the valuation jobs and the app asking for the same 500-row stretch cost the database one read of it.
+      // Aligned ranges (afterRow a multiple of 500, toRow = afterRow + 500) are the ones every reader shares.
+      const closed = q('toRow') != null && to <= max, key = closed ? new Request(`https://export-cache/${encodeURIComponent(epoch)}/${from}-${to}-${encodeURIComponent(since)}-${lim}`) : null;
+      let body = key ? await caches.default.match(key).then(r => r && r.json()).catch(() => null) : null;
+      if (!body) {
+        const r = await env.DB.prepare('SELECT rowid AS seq, * FROM sales WHERE rowid > ? AND rowid <= ? AND date >= ? ORDER BY rowid LIMIT ?').bind(from, to, since, lim).all();
+        body = { sales: r.results.filter(good).map(pickRow), lastRow: r.results.length ? r.results[r.results.length - 1].seq : from, more: r.results.length === lim };
+        if (key) await caches.default.put(key, new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=86400' } })).catch(() => {});
+      }
       // filling: the first walk through older months isn't finished, so past days still gain sales.
-      return json({ sales: r.results.filter(good).map(pickRow), lastRow: last, more: r.results.length === lim, maxRow: max, filling: !kv.deep_done_at, epoch, updatedAt }, 200, env, req);
+      return json({ ...body, maxRow: max, filling: !kv.deep_done_at, epoch, updatedAt }, 200, env, req);
     }
     const after = q('after') || '';
     const r = await env.DB.prepare('SELECT * FROM sales WHERE id > ? AND date >= ? ORDER BY id LIMIT ?').bind(after, since, lim).all();
