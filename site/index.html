@@ -1320,7 +1320,7 @@ function breakdown(M, c, gk, opts = {}) {
 }
 const fxAdj = (v) => { const m = Math.exp(v); return Math.abs(v) < 0.005 ? '–' : '×' + (m >= 10 ? m.toFixed(0) : m.toFixed(2)); };
 // One sale turned into this card: what it sold for, each adjustment, what it points to and how much it counted.
-const ADJ_NAMES = { grade: 'grade', parallel: 'version', set: 'set', time: 'price move since', player: "player's rare cards", card: "this card's own premium", fit: 'evening out' };
+const ADJ_NAMES = { grade: 'grade', parallel: 'version', set: 'set', time: 'price move since', player: "player's rare cards", card: "this card's own premium", learned: 'learned from similar cards', floor: 'minimum price of a graded card', fit: 'evening out' };
 const adjText = (adj) => Object.entries(adj).filter(([, v]) => Math.abs(v) >= 0.005).map(([k, v]) => `<span>${fxAdj(v)} ${esc(ADJ_NAMES[k] || k)}</span>`).join('') || '<span>No adjustment needed</span>';
 const compRow = (x) => `<div class="row"><span><span class="t">${esc(cardName(x.s))} · ${esc(x.s.gk)}</span><span class="s">${esc(fmtDate(x.s.date))} · sold ${money(x.s.price)}${x.s.url ? ` · <a href="${esc(x.s.url)}" target="_blank" rel="noopener">${esc(x.s.source || 'listing')}</a>` : x.s.source ? ' · ' + esc(x.s.source) : ''}</span></span><span class="r">${money(x.implied)}<small>counts ${x.share > 0 && x.share < 0.0005 ? 'under 0.1' : (x.share * 100).toFixed(1)}%</small></span><span class="adj">${adjText(x.adj)}</span></div>`;
 // ---------- HOW WE GOT THE VALUE (layer): the blend, the ratios, every sale used, and how accurate it has been
