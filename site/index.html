@@ -1065,7 +1065,7 @@ const salesComing = () => certNo() && SlabData.privateOn() && Date.now() - (loca
 // "Cert 24311536 · population 20, none higher", when the grader told us.
 function certLine() {
   if (!certNo()) return '';
-  const p = certRecord(state.cardCert) || {}, n = +p.population, up = p.populationHigher;
+  const p = certRecord(state.cardCert) || certLog().find(x => x.key === state.cardCert) || {}, n = +p.population, up = p.populationHigher;
   return `<div class="lbl" id="cert-line" style="font-size:13px;margin-top:2px">Cert ${esc(certNo())}${n ? ` · population ${n.toLocaleString('en-US')}${up === 0 ? ', none higher' : up ? `, ${up.toLocaleString('en-US')} higher` : ''}` : ''}</div>`;
 }
 // The cert this card page was opened with ('' when it was opened another way, or another grade is being viewed).
@@ -1153,6 +1153,7 @@ function openCertCard(q, f) {
   if (!f || !f.player || !f.year || !f.set || !(+f.grade > 0)) return false;
   const rec = certRecord(`${q.grader}:${q.cert}`), sg = rec && rec.subgrades, subs = sg ? ['centering', 'corners', 'edges', 'surface'].map(k => parseFloat(sg[k] ?? sg[k[0].toUpperCase() + k.slice(1)])) : null;
   if (subs && subs.every(v => v > 0)) state.subs[subsKey(f)] = subs;
+  rememberCert(q, f);
   openCard({ player: f.player, year: +f.year, set: f.set, parallel: f.parallel || 'Base', run: f.run || null }, E.gradeKey(q.grader, +f.grade), `${q.grader}:${q.cert}`);
   return true;
 }
@@ -1767,6 +1768,15 @@ async function runCert(q) {
   if (route() === 'slab') renderLayer();
 }
 // Before a search: one tap for each slab you own that has a cert number saved.
+// Certs looked up on this device, so opening one again takes a tap and no lookup.
+function rememberCert(q, f) {
+  const key = `${q.grader}:${q.cert}`, pop = certRecord(key) || f; state.certLog = [{ key, player: f.player, year: f.year, set: f.set, parallel: f.parallel || 'Base', run: f.run || null, grade: f.grade, population: pop.population, populationHigher: pop.populationHigher }, ...certLog().filter(x => x.key !== key)].slice(0, 12); localSet('slab-certlog', state.certLog);
+}
+const certLog = () => state.certLog || (state.certLog = localGet('slab-certlog', []));
+function recentCerts() {
+  const own = new Set(state.collection.filter(it => it.cert).map(it => `${it.gk.split(' ')[0]}:${it.cert}`)), l = certLog().filter(x => !own.has(x.key));
+  return l.length ? `<div class="sec"><div class="sec-h"><h2>Recent searches</h2><button class="more" data-certclear>Clear</button></div>${l.map(x => `<button class="row" data-certlog="${esc(x.key)}"><span><span class="t">${esc(x.player)}</span><span class="s">${esc(cardName(x))} · ${esc(x.key.split(':')[0])} ${esc(x.grade)} · cert ${esc(x.key.split(':')[1])}</span></span><span class="r muted">›</span></button>`).join('')}</div>` : '';
+}
 function ownSlabs() {
   const mine = state.collection.filter(it => it.cert && GRADER_LIST.includes(String(it.gk).split(' ')[0]));
   return mine.length ? `<div class="sec"><div class="sec-h"><h2>Your slabs</h2></div>${mine.map(it => `<a class="row" href="#slab/${encodeURIComponent(it.gk.split(' ')[0] + ':' + it.cert)}"><span><span class="t">${esc(it.player)}</span><span class="s">${esc(cardName(it))} · ${nb(it.gk)} · cert ${esc(it.cert)}</span></span><span class="r muted">›</span></a>`).join('')}</div>` : '';
@@ -1775,8 +1785,8 @@ function viewSlab() {
   const q = parseCertInput(state.slabQ || '', state.slabGrader || 'PSA'), title = 'Certification search', res = q && state.slabRes && state.slabRes.key === q.key ? state.slabRes : null;
   const top = `<div class="sec" style="padding-top:0">${slabBox('slab-q')}
     <div class="chips" role="group" aria-label="Grader" style="margin-top:10px">${GRADER_LIST.map(g => `<button data-sg="${g}" aria-pressed="${(q ? q.grader : state.slabGrader || 'PSA') === g}">${g}</button>`).join('')}</div></div>`;
-  if (!q) return { title, body: top + (state.slabQ ? '<div class="setup"><b>That isn\'t a cert number</b><p class="note">They have 7 to 10 digits.</p></div>' : '') + ownSlabs() };
-  if (!res) return { title, body: top + ownSlabs() };
+  if (!q) return { title, body: top + (state.slabQ ? '<div class="setup"><b>That isn\'t a cert number</b><p class="note">They have 7 to 10 digits.</p></div>' : '') + recentCerts() + ownSlabs() };
+  if (!res) return { title, body: top + recentCerts() + ownSlabs() };
   const { grader, cert } = q, v = VERIFY[grader](cert), f = res.fields;
   if (res.busy) return { title, body: top + `<div class="setup" role="status"><b>Looking up ${esc(grader)} ${esc(cert)}…</b></div>` };
   const verify = `<a class="btn ghost" href="${esc(v.url)}" target="_blank" rel="noopener">${esc(v.label)}</a>`;
@@ -1789,6 +1799,8 @@ function bindSlab(M, root) {
   bindSlabBoxes(root);
   const again = (g) => { state.slabGrader = g; const v = $('#slab-q', root).value.trim(); if (parseCertInput(v, g)) searchCert(v.replace(/[^0-9-]/g, ''), g); else renderLayer(); };
   $$('[data-sg]', root).forEach(b => b.addEventListener('click', () => again(b.dataset.sg)));
+  $$('[data-certlog]', root).forEach(b => b.onclick = () => { const x = certLog().find(o => o.key === b.dataset.certlog), [grader, cert] = x.key.split(':'); openCertCard({ grader, cert, key: x.key }, x); });
+  $$('[data-certclear]', root).forEach(b => b.onclick = () => { state.certLog = []; localSet('slab-certlog', []); renderLayer(); });
   const q = parseCertInput(state.slabQ || '', state.slabGrader || 'PSA'), f = state.slabRes && state.slabRes.fields;
  
   const o = $('[data-certcard]', root); if (o) o.onclick = () => openCertCard(q, f);
@@ -2440,7 +2452,7 @@ function openCard(c, gk, certKey = '') {
   state.allPars = false; state.cardCert = certKey; state.cardCertGk = gk; state.lsAll = false;
   state.card = { player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null };
   state.gk = gk || null; state.valueOpen = {};
-  state.recent = [{ ...state.card, gk: gk || null }, ...state.recent.filter(x => cardKey(x) !== cardKey(state.card))].slice(0, 8); localSet('slab-recent', state.recent);
+  state.recent = [{ ...state.card, gk: gk || null, ...(certKey ? { cert: certKey } : {}) }, ...state.recent.filter(x => cardKey(x) !== cardKey(state.card))].slice(0, 8); localSet('slab-recent', state.recent);
   if (location.hash !== '#card') { pushedLayer = true; location.hash = 'card'; } else { renderLayer(); $('#lbody').scrollTop = 0; }
 }
 const TOOL_INTRO = {
@@ -2545,8 +2557,10 @@ const PANELS = { home: [viewHome, bindHome], scan: [viewScanPage, bindScanPage],
 const EMPTY = { home: viewHomeEmpty, market: () => setupBox() };
 function paint(id) {
   const M = model(), el = $('#p-' + id), top = el.scrollTop;
-  if (!M && state.loading && id !== 'scan') { el.innerHTML = skeleton(); return; }
+  if (!M && state.loading && id !== 'scan') { el.innerHTML = (id === 'home' ? `<div class="sec" style="padding-top:4px;padding-bottom:0">${slabBox('slab-home')}</div>` : '') + skeleton(); if (id === 'home') bindSlabBoxes(el); return; }
+  const typing = document.activeElement && el.contains(document.activeElement) && document.activeElement.id, was = $('#slab-home', el) ? $('#slab-home', el).value : '';
   el.innerHTML = !M && EMPTY[id] ? EMPTY[id]() : PANELS[id][0](M);
+  if (was && $('#slab-home', el)) { $('#slab-home', el).value = was; if (typing === 'slab-home') $('#slab-home', el).focus({ preventScroll: true }); }
   bindCardLinks(el); bindRanges(el); bindCharts(el);
   if (!M && EMPTY[id]) { bindSlabBoxes(el); if (id === 'home') bindSpreads(el); } else PANELS[id][1](M, el);
   bindSetup(el); centreChips(el); el.scrollTop = top;
@@ -2580,6 +2594,11 @@ window.addEventListener('hashchange', () => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if ($('#drawer').classList.contains('open')) closeDrawer(); else if ($('#sheet').classList.contains('open')) closeSheet(); else if (LAYERS.includes(route())) closeLayer(); } });
 
+// Phones close a home-screen app in the background and reopen it where it was: bring back the card that was open.
+if (['card', 'value'].includes(route()) && !state.card) {
+  const c = state.recent[0];
+  if (c) { state.card = { player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null }; state.gk = state.cardCertGk = c.gk; state.cardCert = c.cert || ''; } else history.replaceState(null, '', '#home');
+}
 openPIndexRoute(); openCertRoute(); openOwnerRoute(); SlabInsights.openRoute();
 const r0 = route();
 state.tab = TABS.includes(r0) ? TABS.indexOf(r0) : 0;
