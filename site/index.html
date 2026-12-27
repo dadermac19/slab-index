@@ -320,7 +320,7 @@ const feedsOn = () => (state.feeds || []).filter(f => f.count);
 const feedLine = () => { if (!realCount() && SlabVisitor.on()) return SlabVisitor.stamp(); const on = feedsOn().filter(f => f.updatedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]; return on ? `Last updated ${fmtDate(on.updatedAt)}.` : realCount() ? '' : NO_SALES; };
 // While older months are still being collected, past days keep gaining sales, so totals aren't compared across periods.
 const stillFilling = () => (state.feeds || []).some(f => f.filling && f.count);
-const freshLine = (M) => `Through ${fmtDate(M.daily[M.daily.length - 1].date)}${stillFilling() ? ', still adding older sales' : ''}.${(state.feeds || []).some(f => f.stale) ? " Couldn't check for newer ones." : ''}`;
+const freshLine = (M) => `Through ${fmtDate(M.daily[M.daily.length - 1].date)}${stillFilling() ? ', still adding older sales' : ''}.${(state.feeds || []).some(f => f.stale) ? SlabData.backAt() ? ` Newer ones at ${SlabData.backAt()}.` : " Couldn't check for newer ones." : ''}`;
 // The newest day with sales that is over. Today's total is still growing, so it isn't held up against full days.
 function lastFullDay(M) {
   const at = feedsOn().map(f => String(f.updatedAt).slice(0, 10)).sort().pop() || '9999';
@@ -340,7 +340,7 @@ async function loadAllSales(refresh = false) {
   const r = await load;
   const part = state.progress; state.loadedAt = Date.now(); state.progress = null;
   state.loadPart = r.failed && part ? part : null;
-  if (r.failed && SlabData.privateOn() && !realCount() && retries < 5) { retries++; setTimeout(() => { if (state.loadFailed) { state.loading = true; state.loadFailed = false; render(); loadAllSales(); } }, 30e3 * retries); } else if (!r.failed) retries = 0;
+  if (r.failed && SlabData.privateOn() && !realCount() && !SlabData.backAt() && retries < 5) { retries++; setTimeout(() => { if (state.loadFailed) { state.loading = true; state.loadFailed = false; render(); loadAllSales(); } }, 30e3 * retries); } else if (!r.failed) retries = 0;
   if (!refresh) return useSales(r);
   // A background refresh never replaces good data with a failed load, and only redraws when sales changed.
   const mark = (fs) => fs.map(f => [f.id, f.count].join(':')).join('|'), lost = r.failed || r.feeds.some(f => f.status === 'error' && state.feeds.some(o => o.id === f.id && o.count));
@@ -608,7 +608,7 @@ const gradeOrder = (a, b) => (E.gradePos(b) - E.gradePos(a)) || ((GRADER_RANK[a.
 // Bring the selected chip into view in every scrolling chip row.
 function centreChips(root) { $$('.chips', root).forEach(c => { const on = $('[aria-pressed="true"]', c); if (on && on.offsetLeft + on.offsetWidth > c.clientWidth - 30) c.scrollLeft = on.offsetLeft - c.offsetLeft - (c.clientWidth - on.offsetWidth) / 2; }); }
 // Shown wherever a screen is waiting for sold prices.
-const setupBox = () => state.loadFailed ? `<div class="setup"><b>Couldn't load sales</b>${state.loadPart && state.loadPart.done ? `<p class="note">${Math.floor(100 * state.loadPart.done / state.loadPart.of)}% are saved on this device.</p>` : ''}<button class="link" data-retry>Try again</button></div>`
+const setupBox = () => state.loadFailed ? `<div class="setup"><b>${SlabData.backAt() ? `Sales are back at ${SlabData.backAt()}` : "Couldn't load sales"}</b>${SlabData.backAt() ? `<p class="note">Today's data limit is used up.</p>` : ''}${state.loadPart && state.loadPart.done ? `<p class="note">${Math.floor(100 * state.loadPart.done / state.loadPart.of)}% are saved on this device.</p>` : ''}<button class="link" data-retry>Try again</button></div>`
   : SlabVisitor.on() ? '<div class="setup"><b>This part opens soon</b></div>'
   : `<div class="setup"><b>${NO_SALES}</b>${SlabData.privateOn() ? '' : '<button class="link" data-owner style="padding:12px 0;margin:0">Owner sign-in</button>'}</div>`;
 const bindSetup0 = (root) => { $$('[data-retry]', root).forEach(b => b.onclick = () => { state.loading = true; state.loadFailed = false; render(); loadAllSales(); }); $$('[data-push]', root).forEach(a => a.addEventListener('click', () => { pushedLayer = true; })); };
