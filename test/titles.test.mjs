@@ -55,3 +55,15 @@ test('third round: Sapphire and Chrome read when split from the brand; more inse
   assert.equal(r('2023 Donruss Optic De\'Aaron Fox Sacramento Kings PSA 10').parallel, 'Base');
   assert.equal(r('2023 Mosaic Wembanyama Visionary PSA 10').parallel, 'Visionary');
 });
+
+test('short maker names, Tiffany sets and the all-/999 2009 Topps Chrome base set read as the right card', () => {
+  const card = (t) => { const r = E.parseTitle(t); return [r.set, r.parallel]; };
+  assert.deepEqual(card('1979 OPC Wayne Gretzky Rookie PSA 6'), ['O-Pee-Chee', 'Base']);
+  assert.deepEqual(card('1979-80 O Pee Chee Wayne Gretzky #18 PSA 7'), ['O-Pee-Chee', 'Base']);
+  assert.equal(E.parseTitle('2021 O-Pee-Chee Platinum Connor McDavid PSA 10').set, 'O-Pee-Chee Platinum');
+  assert.deepEqual(card('2025-26 UD Young Guns Matthew Schaefer PSA 10'), ['Upper Deck', 'Young Guns']);
+  assert.deepEqual(card('2004-05 Panini Megacracks Lionel Messi #71 PSA 8'), ['Mega Cracks', 'Base']);
+  assert.equal(E.parseTitle('1989 Bowman Tiffany Ken Griffey Jr PSA 9').set, 'Bowman Tiffany');
+  assert.deepEqual(card('2009 Topps Chrome Stephen Curry RC /999 #101 PSA 10'), ['Topps Chrome', 'Base']);
+  assert.deepEqual(card('2009 Topps Chrome Stephen Curry Refractor /500 PSA 10'), ['Topps Chrome', 'Refractor /500']);
+});
