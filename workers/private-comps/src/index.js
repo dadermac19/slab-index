@@ -113,8 +113,9 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     if (wanted.length && await walk(wanted, 'wanted', () => 3)) { const now = JSON.parse(await kvGet(env, 'wanted', '[]')); await kvSet(env, 'wanted', JSON.stringify(now.slice(wanted.length))); await kvSet(env, 'wanted_i', 0); } }
   // Index cards come first until each has been fetched once (a new card list starts over), then the daily newest sales.
   const cardsKey = CARDS.length + '|' + (CARDS[0] && CARDS[0].query);
-  if ((await kvGet(env, 'cards_list')) !== cardsKey) { await kvSet(env, 'cards_list', cardsKey); await kvSet(env, 'cards_i', 0); await kvSet(env, 'cards_cursor', ''); await kvSet(env, 'cards_pages', 0); }
-  if (CARDS.length) await walk(CARDS, 'cards', (w) => w.pages || 5);
+  if ((await kvGet(env, 'cards_list')) !== cardsKey) { await kvSet(env, 'cards_list', cardsKey); await kvSet(env, 'cards_i', 0); await kvSet(env, 'cards_cursor', ''); await kvSet(env, 'cards_pages', 0); await kvSet(env, 'cards2_i', 0); await kvSet(env, 'cards2_cursor', ''); await kvSet(env, 'cards2_pages', 0); }
+  // First the newest page of every card (breadth brings more players into the indexes), then pages 2-5 of each.
+  if (CARDS.length && await walk(CARDS, 'cards', () => 1)) await walk(CARDS, 'cards2', (w) => w.pages || 5);
   // Each day starts with the newest sales: every tracked player over the last 3 days, before any older history.
   if ((await kvGet(env, 'recent_day')) !== today) { await kvSet(env, 'recent_day', today); await kvSet(env, 'recent_i', 0); await kvSet(env, 'recent_cursor', ''); await kvSet(env, 'recent_pages', 0); }
   const rFrom = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
