@@ -1136,7 +1136,7 @@ async function findCert(grader, cert) {
   if (s) return { sale: true, fields: { ...s, set: s.set === 'Unknown set' ? '' : s.set, grade: s.grade || '' }, from: `Filled in from this slab's sale on ${fmtDate(s.date)}. Check it against the label.` };
   if (err === 'not-found') return { stay: true, why: `${grader} has no record of cert ${cert}. Check the number on the label.` };
   const why = { limit: "Today's PSA lookups are used up.", unreachable: 'The lookup could not be reached just now.', 'wrong token': 'The owner sign-in on this device no longer works, so PSA could not be asked.', off: grader === 'PSA' ? "We can't look up PSA certs on this device yet." : '' }[err] || `${grader} lookups aren't switched on yet.`;
-  return { why: `${why}` };
+  return { why, signIn: grader === 'PSA' && err === 'off' && !SlabData.privateOn() && !SlabVisitor.on() };
 }
 // Opens the card a cert belongs to: its sales graph, price now and our value. False when the cert didn't give a full card.
 function openCertCard(q, f) {
@@ -1774,13 +1774,14 @@ function viewSlab() {
   const name = f ? [f.player, f.year, f.set, f.parallel && f.parallel !== 'Base' ? f.parallel : ''].filter(Boolean).join(' ') : '';
   const full = f && f.player && f.year && f.set && +f.grade > 0;
   return { title, body: top + (f ? `<div class="setup"><b>${esc(name || 'Card found')}</b><p class="note">${esc(grader)} ${esc(f.grade || '')} · cert ${esc(cert)}</p></div><div class="btns" style="padding:0 20px"><button class="btn" ${full ? 'data-certcard' : 'data-certadd'}>${full ? 'Open this card' : 'Finish the details'}</button>${verify}</div>`
-    : `<div class="setup" role="status"><b>${esc(res.why)}</b></div><div class="btns" style="padding:0 20px">${res.stay ? '' : '<button class="btn" data-certadd>Enter the card</button>'}${verify}</div>`) };
+    : `<div class="setup" role="status"><b>${esc(res.why)}</b>${res.signIn ? '<button class="link" data-owner style="padding:12px 0;margin:0">Owner sign-in</button>' : ''}</div><div class="btns" style="padding:0 20px">${res.stay ? '' : '<button class="btn" data-certadd>Enter the card</button>'}${verify}</div>`) };
 }
 function bindSlab(M, root) {
   bindSlabBoxes(root);
   const again = (g) => { state.slabGrader = g; const v = $('#slab-q', root).value.trim(); if (parseCertInput(v, g)) searchCert(v.replace(/[^0-9-]/g, ''), g); else renderLayer(); };
   $$('[data-sg]', root).forEach(b => b.addEventListener('click', () => again(b.dataset.sg)));
   const q = parseCertInput(state.slabQ || '', state.slabGrader || 'PSA'), f = state.slabRes && state.slabRes.fields;
+  $$('[data-owner]', root).forEach(b => b.onclick = openOwnerSheet);
   const o = $('[data-certcard]', root); if (o) o.onclick = () => openCertCard(q, f);
   const a = $('[data-certadd]', root); if (a) a.onclick = () => openManualAdd({ ...(f || {}), grader: q.grader, cert: q.cert, look: true });
   if (!q && !state.slabQ) setTimeout(() => { const i = $('#slab-q', root); if (i && route() === 'slab') i.focus(); }, 300);
@@ -2499,6 +2500,7 @@ function openOwnerSheet() {
 function signedIn() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // asks the browser not to clear the sign-in
   toast('Signed in'); betterOn = null; betterAsked.clear(); state.loading = !realCount(); render(); loadAllSales();
+  if (route() === 'slab' && state.slabQ) searchCert(state.slabQ, state.slabGrader); // pick up the search that led here
 }
 function openOwnerRoute() { if (location.hash !== '#owner') return false; history.replaceState(null, '', '#home'); if (SlabData.privateOn()) toast('Already signed in'); else openOwnerSheet(); return true; }
 $('#menu-btn').onclick = openDrawer;
