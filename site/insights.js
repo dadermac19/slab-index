@@ -162,7 +162,15 @@
       <p class="note">${last === 'better' ? 'Our value has been clearly closer than the last sale.' : last === 'worse' ? 'The last sale has been clearly closer than our value. Check it first when a card has sold before.' : 'For cards sold before, our value and the last sale are about equally close.'}</p>` : ''}</div>
       <div class="sec"><div class="sec-h"><h2>Where values hold up</h2></div><div class="pair"><span class="selbox"><select id="in-cut" aria-label="Compare by">${CUTS.map(([k, n]) => `<option value="${k}"${k === by ? ' selected' : ''}>${n}</option>`).join('')}</select></span></div>
       ${d[by].map(row).join('')}<p class="note">The large number is our typical miss. The small line covers only cards with an earlier sale of the same grade: our miss vs the last sale’s.</p></div>
-      <div class="sec"><p class="note" style="margin:0">On ${plural(d.dates.length, 'past date')} from ${H.fmtDate(d.dates[0])} to ${H.fmtDate(d.dates[d.dates.length - 1])}, we valued each card using only the sales known by then, and scored it against sales made afterward. Tested ${localDay(d.testedAt)}.</p></div>`;
+      ${viewMoves(H, d.moves)}<div class="sec"><p class="note" style="margin:0">On ${plural(d.dates.length, 'past date')} from ${H.fmtDate(d.dates[0])} to ${H.fmtDate(d.dates[d.dates.length - 1])}, we valued each card using only the sales known by then, and scored it against sales made afterward. Tested ${localDay(d.testedAt)}.</p></div>`;
+  }
+  // Can the next price move be forecast from recent moves and sales volume?
+  function viewMoves(H, m) {
+    if (!m || !m.enough || !m.test) return '';
+    const t = m.test, w = m.span / 7;
+    return `<div class="sec"><div class="sec-h"><h2>Can the next move be predicted?</h2></div><p style="margin:0 0 6px">${t.better ? 'A little, so far.' : 'Not so far.'}</p><p class="note" style="margin-top:0">We tried to forecast each card’s move over ${w} weeks from its player’s other cards, its sport, sales volume and its own last move.</p>
+      <div class="kv one"><div><span>Typical miss of the forecast</span><span>${t.miss.toFixed(1)}%</span></div><div><span>Assuming no change</span><span>${t.noChange.toFixed(1)}%</span></div></div>
+      <p class="note">Tested on ${plural(t.sales, 'later move')} across ${plural(m.players, 'player')}, graded cards only. ${t.better ? 'Treat it as a lean, not a promise.' : 'Don’t buy or sell just because a card has been rising or falling.'}</p></div>`;
   }
   const viewScore = (H) => viewReplay(H) + viewLive(H);
   function viewLive(H) {
