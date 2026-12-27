@@ -1026,6 +1026,8 @@ function viewCard(M) {
   const parInfo = M.parallel[setKey] && M.parallel[setKey][c.parallel];
   const ladder = grades.map(g => ({ g, v: valuePath(M, { ...c, gk: g }), n: same.filter(s => s.gk === g).length })).filter(x => x.v).sort((a, b) => b.v.r.value - a.v.r.value);
   const pars = M.cards.filter(x => x.player === c.player && x.setKey === setKey).map(x => ({ x, v: valuePath(M, { ...x, gk }) })).filter(o => o.v).sort((a, b) => a.v.r.value - b.v.r.value);
+  // A modern set can have a hundred of them: the best-selling ones first, all of them on a tap.
+  const busy = pars.length > 14 && !state.allPars ? new Set([...pars].sort((a, b) => b.x.n - a.x.n).slice(0, 11).map(o => o.x)) : null, parShown = busy ? pars.filter(o => busy.has(o.x) || o.x.parallel === c.parallel) : pars;
   const owned = state.collection.filter(it => cardKey(it) === cardKey(c));
   const body = `<div class="${trendOf(l.y, f.y)}">
     <div class="sec" style="padding:2px 20px 0"><div class="chips" role="group" aria-label="Grade">${grades.map(g => `<button data-gk="${esc(g)}" aria-pressed="${g === gk}" class="${here.includes(g) ? '' : 'dim'}">${esc(g)}</button>`).join('')}</div></div>
@@ -1051,7 +1053,7 @@ function viewCard(M) {
     ${asksSec(c, gk)}
     ${subgradeSec(M, c, gk)}
     <div class="sec"><div class="sec-h"><h2>Every grade</h2></div>${ladder.map(o => `<button class="row" data-gk="${esc(o.g)}"><span><span class="t">${esc(o.g)}${o.g === gk ? ' <span class="muted" style="font-weight:500">· viewing</span>' : ''}</span><span class="s">${o.n} sold · ${mult(Math.exp(M.gradeNow(o.g)))} PSA 9</span></span><span class="r">${money(o.v.r.value)}</span></button>`).join('')}</div>
-    <div class="sec"><div class="sec-h"><h2>Every parallel</h2><span class="more">${esc(setKey)}</span></div>${pars.map(o => `<button class="row" data-par="${esc(o.x.parallel)}"><span><span class="t">${esc(o.x.parallel)}${o.x.parallel === c.parallel ? ' <span class="muted" style="font-weight:500">· viewing</span>' : ''}</span><span class="s">${o.x.n} sold</span></span><span class="r">${money(o.v.r.value)}</span></button>`).join('')}</div>
+    <div class="sec" id="all-pars"><div class="sec-h"><h2>Every parallel</h2><span class="more">${esc(setKey)}</span></div>${parShown.map(o => `<button class="row" data-par="${esc(o.x.parallel)}"><span><span class="t">${esc(o.x.parallel)}${o.x.parallel === c.parallel ? ' <span class="muted" style="font-weight:500">· viewing</span>' : ''}</span><span class="s">${o.x.n} sold</span></span><span class="r">${money(o.v.r.value)}</span></button>`).join('')}${parShown.length < pars.length ? `<button class="btn ghost block" data-allpars style="margin-top:12px">Show all ${pars.length}</button>` : ''}</div>
   </div>`;
   const dock = `<div class="dock ${trendOf(l.y, f.y)}"><div class="dinfo"><b>${esc(gk)}</b>${owned.length ? `You own ${owned.length}` : `${moneyShort(r.lo)}–${moneyShort(r.hi)}`}</div>${starBtn(c, gk)}<button class="btn trend" id="add-btn">${owned.length ? 'Add another' : 'Add to collection'}</button></div>`;
   return { title: c.player, body, dock };
@@ -1086,6 +1088,7 @@ function ourValue(M, c, gk, r, good) {
 }
 function bindCard(M, root) {
   $$('[data-gk]', root).forEach(b => b.addEventListener('click', () => { state.gk = b.dataset.gk; renderLayer(); }));
+  $$('[data-allpars]', root).forEach(b => b.onclick = () => { state.allPars = true; renderLayer(); });
   $$('[data-par]', root).forEach(b => b.addEventListener('click', () => { const c = M.cards.find(x => x.player === state.card.player && x.setKey === `${state.card.year} ${state.card.set}` && x.parallel === b.dataset.par); if (c) openCard(c, state.gk); }));
   $$('[data-rm]', root).forEach(b => b.addEventListener('click', async () => {
     if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to remove'; return; }
@@ -1270,7 +1273,8 @@ function compStrip(r) {
   const maxS = Math.max(...r.rows.map(x => x.share), 1e-6);
   let o = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Each comp's implied value, with the final value and range" style="display:block;margin-top:8px">`;
   o += `<rect x="${sx(r.lo).toFixed(1)}" y="14" width="${(sx(r.hi) - sx(r.lo)).toFixed(1)}" height="30" rx="6" fill="var(--trend)" opacity="0.12"/>`;
-  for (const x of [...r.rows].sort((a, b) => a.share - b.share)) o += `<circle cx="${sx(x.implied).toFixed(1)}" cy="29" r="${(2 + Math.sqrt(x.share / maxS) * 6).toFixed(1)}" fill="var(--ink)" opacity="${(0.18 + 0.6 * x.share / maxS).toFixed(2)}"><title>${esc(cardName(x.s) + ' · ' + x.s.gk + ' · implies ' + money(x.implied))}</title></circle>`;
+  for (const x of r.rows.slice(0, 400).reverse()) o += // rows come biggest share first; more dots than this only slow the phone
+    `<circle cx="${sx(x.implied).toFixed(1)}" cy="29" r="${(2 + Math.sqrt(x.share / maxS) * 6).toFixed(1)}" fill="var(--ink)" opacity="${(0.18 + 0.6 * x.share / maxS).toFixed(2)}"><title>${esc(cardName(x.s) + ' · ' + x.s.gk + ' · implies ' + money(x.implied))}</title></circle>`;
   o += `<line x1="${sx(r.value).toFixed(1)}" x2="${sx(r.value).toFixed(1)}" y1="8" y2="50" stroke="var(--trend)" stroke-width="2.5"/>`;
   o += `<text x="${sx(r.lo).toFixed(1)}" y="62" font-size="11" fill="var(--muted)" text-anchor="start">${esc(moneyShort(r.lo))}</text><text x="${sx(r.hi).toFixed(1)}" y="62" font-size="11" fill="var(--muted)" text-anchor="end">${esc(moneyShort(r.hi))}</text>`;
   return o + '</svg>';
@@ -1323,7 +1327,7 @@ function viewValue(M) {
   };
   return { title: 'How we got it', body: `<div class="hero" style="padding-top:8px"><div class="lbl">${esc(c.player)} · ${esc(cardName(c))} · ${esc(gk)}</div><div class="v">${money(r.value)}</div>
       <div class="sub"><span class="muted">8 in 10 sales should land between ${money(r.lo)} and ${money(r.hi)}</span></div></div>
-    <div class="sec"><div class="sec-h"><h2>The blend</h2><span class="more">${r.n} sale${r.n === 1 ? '' : 's'}</span></div>
+    <div class="sec"><div class="sec-h"><h2>The blend</h2><span class="more">${r.n.toLocaleString('en-US')} sale${r.n === 1 ? '' : 's'}</span></div>
       <p class="note" style="margin-top:0">Each sale is converted into this exact card and grade. Closer and newer sales count more.</p>
       ${compStrip(r)}${used.map(group).join('')}${r.more && r.more.n ? `<p class="note">Showing the sales that count most. ${r.more.n.toLocaleString('en-US')} more make up the other ${(r.more.share * 100).toFixed(0)}%.</p>` : ''}</div>
     <div class="sec"><div class="sec-h"><h2>The ratios behind it</h2></div>
@@ -2119,7 +2123,7 @@ const idxNum = (v) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maxi
 // ---------- INVESTOR TOOLS: risk & liquidity, watchlist & alerts, grading ROI, portfolio risk
 // Everything here runs on SOLD prices only (the same sales the valuation uses). eBay asks are never used:
 // the eBay API License (§9.5) forbids using its listings to suggest or model prices.
-const salesOf = (M, c, gk) => { const sk = `${c.year} ${c.set}`; return M.sales.filter(s => s.player === c.player && s.setKey === sk && s.parallel === c.parallel && (!gk || s.gk === gk)); };
+const salesOf = (M, c, gk) => { const sk = `${c.year} ${c.set}`; const l = M.byCard.get(`${c.player}|${sk}|${c.parallel}`) || []; return gk ? l.filter(s => s.gk === gk) : [...l]; };
 const sdev = (a) => { if (a.length < 2) return NaN; const m = a.reduce((x, y) => x + y, 0) / a.length; return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / (a.length - 1)); };
 function betaOf(ys, xs) {
   const n = Math.min(ys.length, xs.length); if (n < 8) return NaN;
@@ -2432,7 +2436,7 @@ const route = () => { const h = location.hash.slice(1); return h === 'markets' ?
 let pushedLayer = false;
 function closeLayer() { if (route() === 'value' && !pushedLayer) location.hash = 'card'; else if (pushedLayer && history.length > 1) history.back(); else location.hash = TABS[state.tab]; }
 function openCard(c, gk, certKey = '') {
-  state.cardCert = certKey; state.cardCertGk = gk; state.lsAll = false;
+  state.allPars = false; state.cardCert = certKey; state.cardCertGk = gk; state.lsAll = false;
   state.card = { player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null };
   state.gk = gk || null; state.valueOpen = {};
   state.recent = [{ ...state.card, gk: gk || null }, ...state.recent.filter(x => cardKey(x) !== cardKey(state.card))].slice(0, 8); localSet('slab-recent', state.recent);
