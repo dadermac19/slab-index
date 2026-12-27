@@ -77,5 +77,9 @@ test('cards that sold far from the regular one are read as their own version', (
   assert.deepEqual(card('2018 Donruss Optic Luka Doncic Shock Prizm PSA 10'), ['Optic', 'Shock']);
   assert.deepEqual(card('2018 Donruss Optic Luka Doncic Rated Rookie #177 PSA 10'), ['Optic', 'Base']);
   assert.deepEqual(card('2003 Upper Deck City Heights LeBron James PSA 9'), ['Upper Deck', 'City Heights']);
+  assert.deepEqual(card('2020 Panini Mosaic Prizm Joe Burrow RC PSA 10'), ['Mosaic', 'Prizm']);
+  assert.deepEqual(card('2018 Panini Prizm Mosaic Luka Doncic PSA 10'), ['Mosaic', 'Base']);
+  assert.deepEqual(card('2020 Panini Mosaic Joe Burrow RC #201 PSA 10'), ['Mosaic', 'Base']);
+  assert.deepEqual(card('2020 Panini Select Joe Burrow Concourse Maroon Die-Cut Prizm PSA 10'), ['Select', 'Concourse Maroon Die Cut']);
   assert.equal(E.parseTitle('2023 Topps Merlin Chrome Lamine Yamal PSA 10').set, 'Topps Merlin');
 });
