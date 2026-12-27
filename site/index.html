@@ -267,6 +267,7 @@ input.rng::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; bac
 <script src="private.js" charset="utf-8"></script>
 <script src="data.js" charset="utf-8"></script>
 <script src="insights.js" charset="utf-8"></script>
+<script src="card-indexes.js" charset="utf-8"></script>
 <script src="offer.js" charset="utf-8"></script>
 <script src="visitor.js" charset="utf-8"></script>
 <script src="accuracy.js" charset="utf-8"></script>
@@ -293,7 +294,7 @@ const cardKey = (c) => [c.player, c.year, c.set, c.parallel].join('|');
 const cardData = (c, gk) => esc(JSON.stringify({ player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null, gk: gk || c.gk || null }));
 
 const TABS = ['home', 'scan', 'collection', 'market', 'grades'];
-const LAYERS = ['card', 'value', 'search', 'import', 'sources', 'about', 'trade', 'profit', 'watch', 'grading', 'slab', 'insights', 'offer', 'selling'];
+const LAYERS = ['card', 'value', 'search', 'import', 'sources', 'about', 'trade', 'profit', 'watch', 'grading', 'slab', 'insights', 'offer', 'selling', 'index'];
 const state = {
   constituents: null, imports: [], feedSales: [], feeds: [], loading: true, loadFailed: false, model: null,
   tab: 0, card: null, gk: null, setSel: null, preview: null, previewForm: null, db: null, dbNote: '',
@@ -311,15 +312,6 @@ const packRow = (r) => ROW_KEYS.map(k => r[k] ?? null);
 const unpackRow = (a) => Object.fromEntries(ROW_KEYS.map((k, i) => [k, a[i]]));
 // Index constituents (indexes.json): the players each sport index is built from, and their sports.
 const constSports = () => { const o = {}; const c = state.constituents; if (c && c.sports) for (const [sp, list] of Object.entries(c.sports)) for (const x of list) o[x.player] = sp; return o; };
-function lineupHtml(M) {
-  const c = state.constituents; if (!c || !c.sports) return '';
-  const n = (p) => M && M.byPlayer.has(p) ? M.byPlayer.get(p).length : 0;
-  return `<div class="lined">${Object.entries(c.sports).map(([sp, list]) => {
-    const live = list.filter(x => n(x.player) >= 10).length;
-    return `<details><summary>${esc(sp)}<span class="n">${live ? `${live} of ${list.length} live` : `${list.length} players`}</span></summary>
-    ${list.map(x => { const k = n(x.player); return `<div class="row" style="padding:9px 0"><span class="t" style="font-weight:500">${esc(x.player)}</span><span class="r ${k >= 10 ? 'up' : 'muted'}" style="font-weight:500;font-size:13px">${k >= 10 ? 'Live · ' : ''}${k ? k.toLocaleString('en-US') + ' sale' + (k === 1 ? '' : 's') : 'No sales yet'}</span></div>`; }).join('')}</details>`;
-  }).join('')}</div>`;
-}
 // One line on where sold prices stand, for every screen that needs to say it.
 const NO_SALES = "Sold prices aren't live yet.";
 const sharedCount = () => ((state.feeds || []).find(f => f.id === 'community') || {}).count || 0;
@@ -637,7 +629,7 @@ const visitorHero = (t) => `<div class="hero"><div class="lbl">Your collection �
 const unpricedRow = (it, i, l, screen = 'collection') => { const v = SlabVisitor.on() ? SlabVisitor.price(it, it.gk, screen) : null; return v ? cardRow(it, it.gk, `<span class="r">${money(v)}<small class="${it.cost ? cls(v - it.cost) : ''}">${it.cost ? `${signMoney(v - it.cost)} · ${pct(v / it.cost - 1, 0)}` : 'our value'}</small></span>`) : cardRow(it, it.gk, `<span class="r">${it.cost ? money(it.cost) : '–'}<small>${it.cost ? 'paid' : 'no cost'}</small></span>`); };
 function visitorMarket() {
   const all = SlabVisitor.market(), end = all[all.length - 1].x, cut = all.filter(p => p.x >= end - RANGE_W[state.homeRange]), pts = cut.length > 1 ? cut : all, f = pts[0], l = pts[pts.length - 1];
-  return `<div class="${trendOf(l.y, f.y)}"><div class="hero"><div class="lbl">Slab Index Market ${infoBtn('market')}</div><div class="v" id="hc-v">${idxNum(l.y)}</div><div class="sub" id="hc-s"><span class="${cls(l.y - f.y)}">${pct(l.y / f.y - 1)}</span> <span class="muted">since ${esc(fmtDate(f.date))}</span></div></div>
+  return `<div class="${trendOf(l.y, f.y)}"><div class="hero"><div class="lbl">Slab Index Market ${infoBtn('pindex')}</div><div class="v" id="hc-v">${idxNum(l.y)}</div><div class="sub" id="hc-s"><span class="${cls(l.y - f.y)}">${pct(l.y / f.y - 1)}</span> <span class="muted">since ${esc(fmtDate(f.date))}</span></div></div>
     ${lineChart('hc', pts, { fmt: idxNum, sub: (p, f0) => `<span class="${cls(p.y - f0.y)}">${pct(p.y / f0.y - 1)}</span> <span class="muted">${esc(p.label)}</span>`, label: 'Slab Index Market over time' })}${ranges('homeRange', ['3M', '6M', '1Y', 'All'])}</div>`;
 }
 const HOME_SPREADS = [['PSA 10', 'PSA 9'], ['PSA 9', 'PSA 8'], ['PSA 10', 'Raw'], ['PSA 9', 'Raw'], ['PSA 9', 'BGS 9'], ['PSA 10', 'SGC 10']];
@@ -659,12 +651,14 @@ function viewHomeEmpty() {
 const skeleton = () => `<div role="status" aria-label="Loading sales" style="padding-top:20px"><p class="note" data-progress style="padding:0 20px;margin:0 0 14px">${progressLine()}</p>${[40, 62, 30, 88, 88, 88, 70].map((w, i) => `<div class="skel" style="width:${w}%;${i === 1 ? 'height:38px' : ''}"></div>`).join('')}</div>`;
 function marketRow(M) {
   const idx = M.market.map(v => 1000 * Math.exp(v - M.market[0])), l = idx[M.T], f = idx[Math.max(0, M.T - 13)];
-  return `<div class="sec ${trendOf(l, f)}" id="home-market"><button class="row sp" data-goto="4" style="padding:4px 0"><span><span class="t">Slab Index Market</span><span class="s">Past 3 months</span></span>${spark(idx.slice(-13))}<span class="r">${idxNum(l)}<small class="${cls(l - f)}">${pct(l / f - 1, 1)}</small></span></button></div>`;
+  return `<div class="sec ${trendOf(l, f)}" id="home-market"><button class="row sp" data-goto="4" style="padding:4px 0"><span><span class="t">All cards, average trend</span><span class="s">Past 3 months</span></span>${spark(idx.slice(-13))}<span class="r">${idxNum(l)}<small class="${cls(l - f)}">${pct(l / f - 1, 1)}</small></span></button></div>`;
 }
 function viewHome(M) {
   const cs = collectionSeries(M);
-  let hero, trend;
-  if (cs) {
+  let hero, trend = '';
+  const lead = cs ? '' : SlabCardIndexes.homeHero(cixHelp);
+  if (lead) hero = lead + `<div class="btns" style="padding:14px 20px 0"><button class="btn" data-manual>Add a card</button><button class="btn ghost" data-goto="1">Scan a slab</button></div>`;
+  else if (cs) {
     const pts = weeklyPts(M, cs, state.homeRange), f = pts[0], l = pts[pts.length - 1];
     trend = trendOf(l.y, f.y);
     hero = `<div class="hero"><div class="lbl">Your collection</div><div class="v" id="hc-v">${money(l.y)}</div><div class="sub" id="hc-s">${changeLine(l.y, f.y, rangeTxt(M, state.homeRange))}</div></div>
@@ -674,13 +668,12 @@ function viewHome(M) {
     const pts = weeklyPts(M, idx, state.homeRange), f = pts[0], l = pts[pts.length - 1];
     trend = trendOf(l.y, f.y);
     const fmtI = idxNum;
-    hero = `<div class="hero"><div class="lbl">Slab Index Market ${infoBtn('market')}</div><div class="v" id="hc-v">${fmtI(l.y)}</div><div class="sub" id="hc-s"><span class="${cls(l.y - f.y)}">${(l.y >= f.y ? '+' : '−') + Math.abs(l.y - f.y).toFixed(2)} (${pct(l.y / f.y - 1)})</span> <span class="muted">${rangeTxt(M, state.homeRange)}</span></div></div>
+    hero = `<div class="hero"><div class="lbl">All cards, average trend</div><div class="v" id="hc-v">${fmtI(l.y)}</div><div class="sub" id="hc-s"><span class="${cls(l.y - f.y)}">${(l.y >= f.y ? '+' : '−') + Math.abs(l.y - f.y).toFixed(2)} (${pct(l.y / f.y - 1)})</span> <span class="muted">${rangeTxt(M, state.homeRange)}</span></div></div>
       ${lineChart('hc', pts, { fmt: fmtI, sub: (p, f0) => `<span class="${cls(p.y - f0.y)}">${pct(p.y / f0.y - 1)}</span> <span class="muted">${esc(p.label)}</span>`, label: 'Slab Index Market over time' })}${ranges('homeRange', ['3M', '6M', '1Y', 'All'])}
       <div class="btns" style="padding:14px 20px 0"><button class="btn" data-manual>Add a card</button><button class="btn ghost" data-goto="1">Scan a slab</button></div>`;
   }
   // The market's own index leads the page; under a collection it is a line of its own.
-  const named = globalThis.SlabCardIndexes && SlabCardIndexes.homeCard ? SlabCardIndexes.homeCard({ M, money, moneyShort, pct, cls, esc, spark, idxNum }) : '';
-  const market = named || (cs ? marketRow(M) : '');
+  const market = cs ? SlabCardIndexes.homeCard(cixHelp) || marketRow(M) : '';
   const rows = collectionRows(M).filter(x => x.p).sort((a, b) => b.v - a.v);
   const ownedKeys = new Set(state.collection.map(cardKey));
   const recent = state.recent.filter(c => M.byPlayer.has(c.player) && !ownedKeys.has(cardKey(c)));
@@ -706,7 +699,7 @@ const bindSpreads = (root) => $$('[data-cmp]', root).forEach(b => b.addEventList
 function bindHome(M, root) {
   bindSlabBoxes(root);
   $$('[data-push]', root).forEach(a => a.addEventListener('click', () => { pushedLayer = true; }));
-  bindSpreads(root);
+  bindSpreads(root); SlabCardIndexes.bindLinks(cixHelp, root);
 }
 
 // ---------- COLLECTION
@@ -813,14 +806,16 @@ function viewIndexes(M) {
   if (!M) {
     const t = state.ixTab, V = SlabVisitor.model(t, state.parSet);
     if (V) return ixSeg() + (t === 'grades' ? viewGrades(V) : viewParallels(V));
-    return ixSeg() + (SlabVisitor.viewIndex(t) || viewIndexesEmpty());
+    if (t === 'sport' || t === 'player') return ixSeg() + (SlabVisitor.viewIndex(t) || SlabCardIndexes.view(cixHelp, t) + (SlabData.privateOn() ? '' : setupBox()));
+    return ixSeg() + viewIndexesEmpty();
   }
   if (state.ixTab === 'grades') return ixSeg() + viewGrades(M);
   if (state.ixTab === 'parallels') return ixSeg() + viewParallels(M);
-  state.ix.kind = state.ixTab; return ixSeg() + viewPIndex(M);
+  return ixSeg() + SlabCardIndexes.view(cixHelp, state.ixTab);
 }
 function bindIndexes(M, root) {
   $$('[data-ixtab]', root).forEach(b => b.onclick = () => openIndexTab(b.dataset.ixtab));
+  if (state.ixTab === 'sport' || state.ixTab === 'player') { SlabCardIndexes.bind(cixHelp, root); if (M) return; }
   if (!M && $('#cmp-a, #pc-a', root)) return state.ixTab === 'grades' ? bindGrades(M, root) : bindParallels(M, root);
   if (!M) {
     SlabVisitor.bindIndex(root);
@@ -831,14 +826,14 @@ function bindIndexes(M, root) {
     }
   }
   if (!M) { bindSetup(root); $$('[data-cmp]', root).forEach(b => b.onclick = () => { state.cmp = b.dataset.cmp; paint('grades'); }); $$('[data-pcmp]', root).forEach(b => b.onclick = () => { state.pcmp = b.dataset.pcmp; paint('grades'); }); return; }
-  ({ grades: bindGrades, parallels: bindParallels }[state.ixTab] || bindPIndex)(M, root);
+  ({ grades: bindGrades, parallels: bindParallels }[state.ixTab] || (() => {}))(M, root);
 }
 function openIndexTab(k) { state.ixTab = k; localSet('slab-ixtab', k); paint('grades'); $('#p-grades').scrollTop = 0; }
-// The same four screens before there are sales: what each index measures and what it still needs.
+// Grades and Parallels before there are sales: what each index measures and what it still needs.
 function viewIndexesEmpty() {
   const t = state.ixTab, box = setupBox();
   const chips = (attr, cur, list) => `<div class="chips" style="margin-top:12px">${list.map(([a, b]) => `<button data-${attr}="${esc(a + '|' + b)}" aria-pressed="${cur === a + '|' + b}">${esc(a)} / ${esc(b)}</button>`).join('')}</div>`;
-  if (t === 'grades' || t === 'parallels') {
+  {
     const g = t === 'grades', [a, b] = (g ? state.cmp : state.pcmp).split('|');
     const list = g ? ['PSA 10', 'PSA 9', 'PSA 8', 'PSA 7', 'BGS 10', 'BGS 9.5', 'BGS 9', 'SGC 10', 'SGC 9.5', 'SGC 9', 'CGC 10', 'CGC 9.5', 'CGC 9', 'Raw'] : [...new Set(PAR_PRESETS.flat())];
     const pick = (id, sel, label) => `<span class="selbox"><select id="${id}" aria-label="${label}">${[...new Set([sel, ...list])].sort((x, y) => list.indexOf(x) - list.indexOf(y)).map(x => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></span>`;
@@ -846,8 +841,6 @@ function viewIndexesEmpty() {
       <div class="ghostchart">The chart starts with ${g ? '25 sales of each grade' : 'cards that sold in both versions'}</div>
       <div class="sec" style="padding-top:4px">${g ? chips('cmp', state.cmp, CMP_PRESETS) : chips('pcmp', state.pcmp, PAR_PRESETS)}</div>${box}`;
   }
-  return `<div class="hero"><div class="lbl">${t === 'sport' ? 'Sport indexes' : 'Player indexes'} ${infoBtn('pindex')}</div><div class="v muted">1,000</div><div class="sub muted">${t === 'sport' ? 'Every sport starts here and moves with its players' : 'Every player starts here and goes live at 10 sales'}</div></div>
-    ${box}<div class="sec" style="padding-bottom:0"><div class="sec-h"><h2>Lineup</h2></div><p class="note" style="margin-top:0">The players each sport index is built from.</p></div>${lineupHtml(null)}`;
 }
 // ---------- PARALLEL INDEX: /49 vs /149, Silver vs Base
 const ver = (k) => k === '/1' ? '1/1' : k;
@@ -944,14 +937,10 @@ function viewAbout() {
     ${kv([['Reference grade', 'PSA 9 = 1.00×'], ['Window', 'Rolling 8 weeks, updated weekly'], ['Weighting', 'Every qualifying sale counts once'], ['Minimum', '25 sales in a grade to chart it'], ['± figure', 'Statistical uncertainty of the multiple']])}
     ${p(`Grades without enough sales use a starting assumption and are labelled "assumed" until real sales replace it.${g ? ` The measured grades here rest on ${g.toLocaleString('en-US')} sales.` : ''}`)}`)}
   ${sec('cross', 'Cross-grader comparisons', p('BGS, SGC and CGC slabs are treated as grades of their own and measured the same way, so "PSA 10 vs SGC 10" is the price gap for the same card in the same week. Above 1× means buyers pay more for the PSA slab.'))}
-  ${sec('market', 'Slab Index Market', `${p('Each player gets a price trend, estimated weekly from all of their sales after taking out grade, parallel and set, so a week full of expensive PSA 10s doesn\'t look like a price jump. The market index is the average of those trends with every player weighted equally, set to 1,000 at the start of the data.')}
-    ${kv([['Smoothing', 'Exponential, 3-week half-life'], ['Weighting', 'Equal per player'], ['Start value', '1,000']])}`)}
-  ${sec('pindex', 'Player and sport indexes', `${p('A player index tracks one player\'s whole card market; a sport index (Soccer, Basketball, Football, Baseball, Hockey) chains its players together. Both start at 1,000 and are re-fitted every time sales change.')}
-    ${p('Two ways to compare a sale. <b>All versions</b> strips out grade, parallel and set with the multiples above, so a 1/1, a /99 and a base PSA 9 of the same player all count toward one number. <b>Same card, past sales</b> only uses pairs of sales of the identical card and grade, so every data point is that exact slab then vs now (a repeat-sales index, the method behind Case-Shiller home prices).')}
-    ${p('Three ways to weight. <b>Price</b>: each sale counts in proportion to its price, so the expensive end moves the index most, like a market-cap index. <b>Volume</b>: each sale counts once, so whatever trades most pushes it. <b>Equal</b>: each card counts once however often it sells, and each active player counts once in a sport index.')}
-    ${p('The weekly line is fitted with a smoothness penalty, so one odd sale does not spike it and quiet weeks carry the last level forward. In a sport index each week\'s move is the weighted average of its players\' moves, with weights from the last 13 weeks (dollar volume, sale count or one each).')}
-    ${p('How this compares with others. Card Ladder\'s player index averages each card\'s last sale price, every card counting equally, and adjusts a divisor when a new card enters so the index does not jump. That goes stale when a card has not sold in months, and it ignores how much more a 1/1 trades for. Alt prices cards from comps adjusted by grade ratios and by how the player index moved since each comp. Slab Index combines the two: every sale is translated by measured grade and parallel multiples, eligibility follows Card Ladder\'s rule, and the sport indexes chain-link like a stock index so a new player entering never makes it jump.')}
-    ${kv([['Start value', '1,000'], ['Smoothing', 'Random-walk penalty (λ = 40 per average sale)'], ['Card eligibility', '2+ sales in 12 months, 1+ in the last 6'], ['Player in a sport index', '5+ sales in the trailing 13 weeks'], ['Sport weights', 'Trailing 13 weeks'], ['Lineup', 'Hand-picked per sport, reviewed quarterly'], ['Tiers', 'Base · /25 and up · /11–/24 · /10 and under incl. 1/1']])}`)}
+  ${sec('pindex', 'Market, sport and player indexes', `${p('Every index is built from named cards, such as the 2018 Prizm Luka Doncic in PSA 10. Open "What this index is made of" to see all of them, with their prices.')}
+    ${p('A player\'s index follows what their listed cards have in common. A sport index moves with its players, and the market index moves with the sports. Bigger markets count for more, up to a limit.')}
+    ${kv([['Start value', '1,000, June 2026'], ['Weights', 'Dollars traded in the last 13 weeks'], ['Most one player can count', '20% of a sport with ten or more players'], ['Card joins at', '5 sales, one in the last 13 weeks'], ['± figure', 'Likely error of the change, 4 times in 5'], ['Basketball', 'NBA only'], ['Card lists', 'Reviewed every quarter']])}
+    ${p('A card joining or leaving never moves an index. This is a price index, not a market cap: a market cap needs the number of copies of each card.')}`)}
   ${sec('parallel', 'Parallel multiples', `${p('A parallel index answers how much more a /49 sells for than a /149, or a Silver than a Base. Each sale has its grade and its player\'s price trend taken out, then the two versions are compared inside the same player and set. The chart uses a rolling 13 weeks.')}${p('For card values, each set gets its own multiples: we compare the same player\'s parallels sold in the same month, so a Gold /10 is priced against that player\'s Base. Sets with few sales lean on a curve fitted across all sets: rarer print runs sell for more, by a measured amount per halving of the run.')}
     ${kv([['Blend', 'Set\'s own sales ÷ (sales + 25), rest from the curve'], ['Reference', 'Base = 1.00×']])}`)}
   ${sec('value', 'Card values', p('A card\'s value is the base card in PSA 9, times its parallel multiple, times its grade multiple. Every comparable sale is converted into the exact card and grade first, then blended, giving the most weight to the closest and most consistent comps. Scan a card, or open any card, to see the full breakdown.'))}
@@ -2109,7 +2098,7 @@ function bindProfit(M, root) {
   $$('[data-preset]', root).forEach(b => b.onclick = () => { Object.assign(P, PRESETS[b.dataset.preset]); done(); });
 }
 
-// ---------- PLAYER & SPORT INDEXES (layer)
+// ---------- PLAYER & SPORT TRENDS on this device, for the risk and profit tools. The indexes people see are built from named cards (card-indexes.js).
 state.ix = Object.assign({ kind: 'sport', sport: null, player: null, method: 'adjusted', weight: 'price' }, localGet('slab-ix', {}));
 state.ixRange = state.ixRange || '1Y';
 state.sportOverrides = localGet('slab-sports', {});
@@ -2120,68 +2109,7 @@ function indexesFor(M, method, weight) {
   if (!c.has(k)) c.set(k, E.buildIndexes(M, { method, weight, overrides: ov }));
   return c.get(k);
 }
-const lvl = (L, w) => 1000 * Math.exp(L[w]);
 const idxNum = (v) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-function viewPIndex(M) {
-  const S = state.ix, X = indexesFor(M, S.method, S.weight);
-  if (!X.players.length) return `<div class="empty"><h2 style="margin:0">Collecting sales</h2><span>Each player goes live at 10 sales.</span></div>${lineupHtml(M)}`;
-  if (!S.sport || S.sport !== '__all' && !X.sports.find(s => s.name === S.sport)) S.sport = (X.sports.find(s => s.name === 'Soccer') || X.sports[0]).name;
-  if (!S.player || !X.players.find(p => p.name === S.player)) S.player = [...X.players].sort((a, b) => b.sales.length - a.sales.length)[0].name;
-  const from = Math.max(0, M.T - RANGE_W[state.ixRange]);
-  const isP = S.kind === 'player', P = X.players.find(p => p.name === S.player), SP = X.sports.find(s => s.name === (isP ? P.sport : S.sport)) || X.all;
-  const L = isP ? P.idx.level : SP.level, refL = isP ? SP.level : X.all.level;
-  const start = isP ? Math.max(from, P.idx.first) : from;
-  const pts = [], ref = [];
-  for (let w = start; w <= M.T; w++) { pts.push({ x: w, y: lvl(L, w), label: 'Week of ' + fmtDate(M.weekDate(w)) }); ref.push(lvl(L, start) * Math.exp(refL[w] - refL[start])); }
-  const f = pts[0], l = pts[pts.length - 1], refCh = ref[ref.length - 1] / ref[0] - 1;
-  const refName = isP ? `${SP.name} index` : 'All cards';
-  const sel = isP ? `<select id="ix-sel" aria-label="Player">${X.sports.map(s => `<optgroup label="${esc(s.name)}">${[...s.players].sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option ${p.name === S.player ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}</select>`
-    : `<select id="ix-sel" aria-label="Sport">${X.sports.map(s => `<option ${s.name === S.sport ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="__all" ${S.sport === '__all' ? 'selected' : ''}>All cards</option></select>`;
-  const seg = (key, opts) => `<div class="seg" role="group">${opts.map(([v, t]) => `<button data-ix="${key}|${v}" aria-pressed="${S[key] === v}">${t}</button>`).join('')}</div>`;
-  const W_TXT = { price: 'Price-weighted: each sale counts in proportion to its price, so a $20,000 1/1 moves the index far more than a $40 base.', volume: 'Volume-weighted: every sale counts once, so the cards and players that trade most push the index.', equal: 'Equal-weighted: every card (and, in a sport index, every active player) counts the same, however often or pricey it trades.' };
-  const M_TXT = { adjusted: 'All versions: every sale is translated to a common footing with the grade and parallel multiples, so a 1/1, a /99 and a base PSA 9 of the player all feed one index.', repeat: 'Same card, past sales: only pairs of sales of the identical card and grade, so each point is "this exact slab, then vs now" (a repeat-sales index, like Case-Shiller for houses).' };
-  const trend = trendOf(l.y, f.y);
-  let body = `<div class="${trend}"><div class="hero"><div class="pair"><span class="selbox">${sel}</span>${infoBtn('pindex')}</div>
-    <div class="v" id="ix-v" style="margin-top:12px">${idxNum(l.y)}</div>
-    <div class="sub" id="ix-s"><span class="${cls(l.y - f.y)}">${pct(l.y / f.y - 1, 1)}</span> <span class="muted">${esc(rangeTxt(M, state.ixRange))} · ${esc(refName)} ${pct(refCh, 1)}</span></div></div>
-    ${lineChart('ix', pts, { fmt: idxNum, ref, sub: (p, f0) => `<span class="${cls(p.y - f0.y)}">${pct(p.y / f0.y - 1, 1)}</span> <span class="muted">${esc(p.label)}</span>`, label: 'Index over time' })}
-    ${ranges('ixRange', ['3M', '6M', '1Y', 'All'])}
-    <p class="note" style="padding:0 20px;margin:2px 0 0"><span style="display:inline-block;width:14px;border-top:2px dashed var(--faint);vertical-align:3px;margin-right:6px"></span>${isP ? `${esc(refName)}, drawn from the same starting point.` : 'All cards, drawn from the same starting point.'} Every index began at 1,000.</p></div>
-  <div class="sec" style="padding-top:18px"><h3 style="margin-top:0">Weighting</h3>${seg('weight', [['price', 'Price'], ['volume', 'Volume'], ['equal', 'Equal']])}<p class="note">${W_TXT[S.weight]}</p>
-    <h3>Compare each sale with</h3>${seg('method', [['adjusted', 'All versions'], ['repeat', 'Same card, past']])}<p class="note">${M_TXT[S.method]}</p></div>`;
-  if (isP) {
-    const B = E.playerBreakdown(M, P, start, { method: S.method, weight: S.weight });
-    const st = playerStats(M, P.name, X);
-    body += `<div class="sec"><div class="kv"><div><span>Sales</span><span>${B.n.toLocaleString('en-US')}</span></div><div><span>Dollar volume</span><span>${moneyShort(B.dollars)}</span></div>
-      <div><span>Yearly swing</span><span>${st ? pct(st.sigma, 0).replace('+', '±') : '–'}</span></div><div><span>Beta to ${esc(P.sport)}</span><span>${st ? beta(st.beta) : '–'}</span></div></div></div>
-    <div class="sec"><div class="sec-h"><h2>High end vs base</h2><span class="more">${esc(rangeTxt(M, state.ixRange))}</span></div>
-      ${B.byTier.map(t => `<div class="row"><span><span class="t">${esc(t.label)}</span><span class="s">${t.n} sale${t.n === 1 ? '' : 's'}${t.dollars ? ' · ' + moneyShort(t.dollars) : ''}</span></span><span class="r ${t.ch == null ? 'muted' : cls(t.ch)}">${t.ch == null ? 'Too few sales' : pct(t.ch, 1)}</span></div>`).join('')}
-      <p class="note">Each tier is its own index built the same way, so you can see whether the 1/1s and low numbers moved with the base cards or ahead of them.</p></div>
-    <div class="sec"><div class="sec-h"><h2>Cards moving this index</h2><span class="more">share of weight</span></div>
-      ${B.cards.slice(0, 8).map(c => `<button class="row" data-card="${cardData(c.s, c.s.gk)}"><span><span class="t">${esc(cardName(c.s))}</span><span class="s">${esc(c.s.gk)} · ${c.n} sale${c.n === 1 ? '' : 's'} · ${moneyShort(c.dollars)}</span></span><span class="r">${(c.w * 100).toFixed(1)}%</span></button>`).join('') || '<p class="note">No sales in this range.</p>'}</div>
-    <div class="sec"><label class="f"><span>Sport for ${esc(P.name)}${state.sportOverrides[P.name] ? ' (set by you)' : ' (guessed)'}</span><span class="selbox"><select id="ix-sport">${E.SPORTS.map(s => `<option ${s === P.sport ? 'selected' : ''}>${s}</option>`).join('')}</select></span></label></div>`;
-  } else {
-    const ws = (SP.weights[M.T] || []), tw = ws.reduce((a, x) => a + x[1], 0) || 1, wm = new Map(ws.map(([n, w]) => [n, w / tw]));
-    const cons = SP.players.map(p => ({ p, w: wm.get(p.name) || 0, ch: Math.exp(p.idx.level[M.T] - p.idx.level[Math.max(from, p.idx.first)]) - 1, tail: p.idx.level.slice(Math.max(from, p.idx.first)).filter((_, i, a) => i % Math.max(1, Math.floor(a.length / 26)) === 0 || i === a.length - 1).map(Math.exp) })).sort((a, b) => b.w - a.w);
-    const allS = X.sports.map(s => ({ s, ch: Math.exp(s.level[M.T] - s.level[from]) - 1 }));
-    body += `<div class="sec"><div class="sec-h"><h2>Every sport</h2><span class="more">${esc(rangeTxt(M, state.ixRange))}</span></div><div class="grid3">${allS.map(x => `<button class="tile" data-sport="${esc(x.s.name)}" aria-pressed="${x.s.name === S.sport}"><span class="k">${esc(x.s.name)}</span><span class="v">${Math.round(lvl(x.s.level, M.T)).toLocaleString('en-US')}</span><span class="c ${cls(x.ch)}">${pct(x.ch, 1)}</span></button>`).join('')}</div></div>
-    <div class="sec"><div class="sec-h"><h2>Players in this index</h2><span class="more">${esc(rangeTxt(M, state.ixRange))}</span></div>
-      ${cons.map(x => `<button class="row sp" data-ixp="${esc(x.p.name)}"><span><span class="t">${esc(x.p.name)}</span><span class="s">${(x.w * 100).toFixed(1)}% weight · ${x.p.sales.filter(s => s.week > M.T - 13).length} sales</span></span>${spark(x.tail)}${pill(pct(x.ch, 1), x.ch)}</button>`).join('')}
-      <p class="note">Each week the sport index moves by the weighted average of its players' index moves. Weights come from the last 13 weeks: dollar volume for Price, sale count for Volume, one each for Equal.</p></div>`;
-  }
-  body += `<div class="sec" style="padding-bottom:0"><div class="sec-h"><h2>Lineup</h2></div><p class="note" style="margin-top:0">Hand-picked players per sport, reviewed quarterly. Others still get a player index from their sales.</p></div>${lineupHtml(M)}
-  <div class="sec"><p class="note" style="margin:0">Built from ${realCount().toLocaleString('en-US')} real sales. ${esc(feedLine())} <a href="#about" data-about="pindex">How these indexes work</a></p></div>`;
-  return body;
-}
-function bindPIndex(M, root) {
-  const S = state.ix, done = () => { localSet('slab-ix', { kind: S.kind, sport: S.sport, player: S.player, method: S.method, weight: S.weight }); paint('grades'); };
-  $$('[data-ix]', root).forEach(b => b.onclick = () => { const [k, v] = b.dataset.ix.split('|'); S[k] = v; done(); });
-  const sel = $('#ix-sel', root); if (sel) sel.onchange = () => { if (S.kind === 'player') S.player = sel.value; else S.sport = sel.value; done(); };
-  $$('[data-sport]', root).forEach(b => b.onclick = () => { S.sport = b.dataset.sport; done(); });
-  $$('[data-ixp]', root).forEach(b => b.onclick = () => { S.player = b.dataset.ixp; openIndexTab('player'); });
-  const sp = $('#ix-sport', root); if (sp) sp.onchange = () => { state.sportOverrides = { ...state.sportOverrides, [S.player]: sp.value }; localSet('slab-sports', state.sportOverrides); done(); };
-}
-
 // ---------- INVESTOR TOOLS: risk & liquidity, watchlist & alerts, grading ROI, portfolio risk
 // Everything here runs on SOLD prices only (the same sales the valuation uses). eBay asks are never used:
 // the eBay API License (§9.5) forbids using its listings to suggest or model prices.
@@ -2512,16 +2440,19 @@ const TOOL_INTRO = {
 };
 // Owner-only curves, mispriced list and scorecard live in insights.js; these are the helpers it draws with.
 const offerHelp = { esc, money, cardName, cardData, pickCard, localGet, localSet, refresh: () => { if (route() === 'offer') renderLayer(); } };
-const visitorHelp = { esc, money, fmtDate, pct, cls, cardName, idxNum, trendOf, infoBtn, lineChart, ranges, gradeOrder, confidence, lineup: () => `<div class="sec" style="padding-bottom:0"><div class="sec-h"><h2>Lineup</h2></div><p class="note" style="margin-top:0">The players each sport index is built from.</p></div>${lineupHtml(null)}`,
+const visitorHelp = { esc, money, fmtDate, pct, cls, cardName, idxNum, trendOf, infoBtn, lineChart, ranges, gradeOrder, confidence, lineup: () => '<div class="sec"><a class="link" href="#index" data-push>What the indexes are made of ›</a></div>',
   rangeWeeks: () => RANGE_W[state.ixRange], rangeTxt: () => RANGE_TXT[state.ixRange], cardWeeks: () => RANGE_W[state.cardRange],
   redraw: (screen) => { if (model()) return; if (screen === 'search') { if (route() === 'search' && state.searchShow && $('#res')) state.searchShow(); } else if (screen === 'layer') { if (LAYERS.includes(route()) && !$('#sheet').classList.contains('open')) renderLayer(); } else paint(screen); } };
+const cixHelp = { esc, money, moneyShort, pct, cls, fmtDate, idxNum, spark, pill, trendOf, lineChart, ranges, infoBtn, cardData, state, route, lineup: () => state.constituents, rangeTxt: (k) => RANGE_TXT[k],
+  refresh: () => { paint('home'); paint('grades'); if (route() === 'index') renderLayer(); }, paint: () => { paint('grades'); $('#p-grades').scrollTop = 0; },
+  open: (kind) => { openIndexTab(kind); goTab(4); }, remake: () => { renderLayer(); $('#lbody').scrollTop = 0; } };
 const insightsHelp = { esc, money, fmtDate, nb, cardName, cardData, openCard, openSheet, closeSheet, refresh: (top) => { if (!['insights', 'selling'].includes(route())) return; renderLayer(); if (top) $('#lbody').scrollTop = 0; } };
 function renderLayer() {
   const r = route(), layer = $('#layer');
   if (!LAYERS.includes(r)) { layer.classList.remove('open'); layer.setAttribute('aria-hidden', 'true'); trapFocus(); return; }
-  const M = ['import', 'sources', 'about', 'slab', 'insights', 'selling'].includes(r) ? null : model();
+  const M = ['import', 'sources', 'about', 'slab', 'insights', 'selling', 'index'].includes(r) ? null : model();
   const NODATA = [() => ({ title: { trade: 'Trade analyzer', profit: 'Profit scenarios', grading: 'Grading ROI', offer: 'Offer check' }[r], body: `<div class="hero" style="padding-top:12px"><div class="v" style="font-size:30px">${TOOL_INTRO[r][0]}</div><p class="note" style="font-size:15px">${TOOL_INTRO[r][1]}</p></div>${setupBox()}` }), (_, root) => bindSetup(root)];
-  const V = !M && !['import', 'sources', 'about', 'slab', 'watch', 'search', 'card', 'value', 'insights', 'selling'].includes(r) ? NODATA : { selling: [() => SlabInsights.viewSelling(insightsHelp), (_, root) => { bindSetup(root); SlabInsights.bind(insightsHelp, root); }], offer: [(m) => SlabOffer.view(offerHelp, m), (m, root) => SlabOffer.bind(offerHelp, m, root)], value: [viewValue, bindValue], insights: [() => SlabInsights.view(insightsHelp), (_, root) => { bindSetup(root); SlabInsights.bind(insightsHelp, root); }], slab: [viewSlab, bindSlab], card: [viewCard, bindCard], search: [viewSearch, bindSearch], import: [viewImport, bindImport], sources: [viewSources, bindSources], about: [viewAbout, () => {}], trade: [viewTrade, bindTrade], profit: [viewProfit, bindProfit], watch: [viewWatch, bindWatch], grading: [viewGrading, bindGrading] }[r];
+  const V = !M && !['import', 'sources', 'about', 'slab', 'watch', 'search', 'card', 'value', 'insights', 'selling', 'index'].includes(r) ? NODATA : { index: [() => SlabCardIndexes.viewMake(cixHelp), (_, root) => { bindSetup(root); SlabCardIndexes.bindLinks(cixHelp, root); }], selling: [() => SlabInsights.viewSelling(insightsHelp), (_, root) => { bindSetup(root); SlabInsights.bind(insightsHelp, root); }], offer: [(m) => SlabOffer.view(offerHelp, m), (m, root) => SlabOffer.bind(offerHelp, m, root)], value: [viewValue, bindValue], insights: [() => SlabInsights.view(insightsHelp), (_, root) => { bindSetup(root); SlabInsights.bind(insightsHelp, root); }], slab: [viewSlab, bindSlab], card: [viewCard, bindCard], search: [viewSearch, bindSearch], import: [viewImport, bindImport], sources: [viewSources, bindSources], about: [viewAbout, () => {}], trade: [viewTrade, bindTrade], profit: [viewProfit, bindProfit], watch: [viewWatch, bindWatch], grading: [viewGrading, bindGrading] }[r];
   if (!V) return;
   const keep = $('#lbody').scrollTop, same = layer.dataset.r === r && layer.dataset.k === (['card', 'value'].includes(r) ? cardKey(state.card || {}) : r);
   const o = V[0](M);
