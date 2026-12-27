@@ -108,15 +108,17 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     await kvSet(env, key + '_i', i); await kvSet(env, key + '_cursor', c || ''); await kvSet(env, key + '_pages', pg);
     return i >= list.length;
   };
+  // Cards looked up by cert come first (a person is waiting on them), then the list is cleared once all are fetched.
+  { const wanted = JSON.parse(await kvGet(env, 'wanted', '[]'));
+    if (wanted.length && await walk(wanted, 'wanted', () => 3)) { const now = JSON.parse(await kvGet(env, 'wanted', '[]')); await kvSet(env, 'wanted', JSON.stringify(now.slice(wanted.length))); await kvSet(env, 'wanted_i', 0); } }
+  // Index cards come first until each has been fetched once (a new card list starts over), then the daily newest sales.
+  const cardsKey = CARDS.length + '|' + (CARDS[0] && CARDS[0].query);
+  if ((await kvGet(env, 'cards_list')) !== cardsKey) { await kvSet(env, 'cards_list', cardsKey); await kvSet(env, 'cards_i', 0); await kvSet(env, 'cards_cursor', ''); await kvSet(env, 'cards_pages', 0); }
+  if (CARDS.length) await walk(CARDS, 'cards', (w) => w.pages || 5);
   // Each day starts with the newest sales: every tracked player over the last 3 days, before any older history.
   if ((await kvGet(env, 'recent_day')) !== today) { await kvSet(env, 'recent_day', today); await kvSet(env, 'recent_i', 0); await kvSet(env, 'recent_cursor', ''); await kvSet(env, 'recent_pages', 0); }
   const rFrom = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
   await walk(ROSTER.map(p => ({ query: p, player: p, from: rFrom })), 'recent', () => RECENT_PAGES);
-  // Cards looked up by cert come next, then the list is cleared once all are fetched.
-  { const wanted = JSON.parse(await kvGet(env, 'wanted', '[]'));
-    if (wanted.length && await walk(wanted, 'wanted', () => 3)) { const now = JSON.parse(await kvGet(env, 'wanted', '[]')); await kvSet(env, 'wanted', JSON.stringify(now.slice(wanted.length))); await kvSet(env, 'wanted_i', 0); } }
-  // Then each index's own cards (kind 'card'), all months since June, until every one is done once.
-  if (CARDS.length) await walk(CARDS, 'cards', (w) => w.pages || 5);
   while (room()) {
     const idx = cur % MAIN.length, w = MAIN[idx];
     // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
