@@ -20,12 +20,12 @@
   const err = (v) => (v * 100).toFixed(1) + '%';
   const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
   const localDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  const box = (t, p, extra = '') => `<div class="sec"><div class="setup"><b>${t}</b><p class="note">${p}</p>${extra}</div></div>`;
+  const box = (t, p, extra = '') => `<div class="sec"><div class="setup"><b>${t}</b>${p ? `<p class="note">${p}</p>` : ''}${extra}</div></div>`;
 
   // What to show instead of a screen: signed out, unreachable, still loading, or not enough sales. '' = the result is usable.
   function gate(r, st) {
-    if (r && r.error === 'off') return box('Only you can see this', 'These screens use your private sales. Sign in to your private store on this device to open them.', '<a class="link" href="#sources" data-push>Data sources ›</a>');
-    if (r && r.error) return box('Couldn’t load this', r.error === 'wrong token' ? 'Your private store did not accept the saved token. Sign in again.' : 'Your private store did not answer.', r.error === 'wrong token' ? '<a class="link" href="#sources" data-push>Data sources ›</a>' : '<button class="link" data-in-retry>Try again</button>');
+    if (r && r.error === 'off') return box('Sold prices aren’t live yet.', '', '<button class="link" data-owner style="padding:12px 0;margin:0">Owner sign-in</button>');
+    if (r && r.error) return box('Couldn’t load this', r.error === 'wrong token' ? 'Your private store did not accept the saved token. Sign in again.' : 'Your private store did not answer.', r.error === 'wrong token' ? '<button class="link" data-owner style="padding:12px 0;margin:0">Owner sign-in</button>' : '<button class="link" data-in-retry>Try again</button>');
     if (!r || !st) return '<div class="empty" role="status">Loading…</div>';
     if (st.error) return gate(st, st);
     if (r.data) return '';
