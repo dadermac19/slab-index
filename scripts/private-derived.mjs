@@ -12,7 +12,9 @@ const round = (x, d = 4) => (typeof x === 'number' && isFinite(x) ? +x.toFixed(d
 const slim = (v) => v && { value: round(v.value, 2), lo: round(v.lo, 2), hi: round(v.hi, 2), seFair: round(v.seFair), n: v.n,
   groups: (v.groups || []).map(g => ({ label: g.label, n: g.n, est: round(g.est, 2), share: round(g.share) })) };
 try {
-  const pulled = await page('/export');
+  // Aligned 500-row ranges, 8 at a time: closed ranges come from the store's cache, shared with the backtest and other readers.
+  const pulled = []; { const P = 500, first = await api(`/export?afterRow=0&toRow=${P}&limit=${P}`); pulled.push(...first.sales); const max = first.maxRow || 0;
+    for (let a = P; a < max; a += P * 8) { const got = await Promise.all(Array.from({ length: 8 }, (_, i) => a + i * P).filter(x => x < max).map(x => api(`/export?afterRow=${x}&toRow=${x + P}&limit=${P}`))); for (const j of got) pulled.push(...j.sales); } }
   let archived = []; try { archived = await page('/archive/export'); } catch { /* archive not set up yet */ }
   const rows = E.rowsFromPulled([...pulled, ...archived].filter(s => s.priceNote !== 'best-offer-unknown'));
   console.log(`Sales: ${pulled.length} Card API + ${archived.length} archived → ${rows.length} usable.`);

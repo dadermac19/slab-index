@@ -16,7 +16,10 @@ on:
         options: [deploy, status, pull-on, pull-off, pull-now, check-api-fields, count-sales, restart-pass, check-app-load, purge-all-card-api-data]
 permissions:
   contents: read
-concurrency: { group: private-comps, cancel-in-progress: false }
+# Only one run can wait per group, and a newer one cancels it. The app-load check only reads, so it queues on its own and can't cancel a waiting deploy.
+concurrency:
+  group: ${{ inputs.action == 'check-app-load' && 'private-comps-check' || 'private-comps' }}
+  cancel-in-progress: false
 env:
   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

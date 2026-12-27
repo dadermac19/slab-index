@@ -20,12 +20,12 @@
   const err = (v) => (v * 100).toFixed(1) + '%';
   const plural = (n, w) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`;
   const localDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  const box = (t, p, extra = '') => `<div class="sec"><div class="setup"><b>${t}</b><p class="note">${p}</p>${extra}</div></div>`;
+  const box = (t, p, extra = '') => `<div class="sec"><div class="setup"><b>${t}</b>${p ? `<p class="note">${p}</p>` : ''}${extra}</div></div>`;
 
   // What to show instead of a screen: signed out, unreachable, still loading, or not enough sales. '' = the result is usable.
   function gate(r, st) {
-    if (r && r.error === 'off') return box('Only you can see this', 'These screens use your private sales. Sign in to your private store on this device to open them.', '<a class="link" href="#sources" data-push>Data sources ›</a>');
-    if (r && r.error) return box('Couldn’t load this', r.error === 'wrong token' ? 'Your private store did not accept the saved token. Sign in again.' : 'Your private store did not answer.', r.error === 'wrong token' ? '<a class="link" href="#sources" data-push>Data sources ›</a>' : '<button class="link" data-in-retry>Try again</button>');
+    if (r && r.error === 'off') return box('Sold prices aren’t live yet.', '', '<button class="link" data-owner style="padding:12px 0;margin:0">Owner sign-in</button>');
+    if (r && r.error) return box('Couldn’t load this', r.error === 'wrong token' ? 'Your private store did not accept the saved token. Sign in again.' : 'Your private store did not answer.', r.error === 'wrong token' ? '<button class="link" data-owner style="padding:12px 0;margin:0">Owner sign-in</button>' : '<button class="link" data-in-retry>Try again</button>');
     if (!r || !st) return '<div class="empty" role="status">Loading…</div>';
     if (st.error) return gate(st, st);
     if (r.data) return '';
@@ -167,7 +167,7 @@
   // Can the next price move be forecast from recent moves and sales volume?
   function viewMoves(H, m) {
     if (!m || !m.enough || !m.test) return '';
-    const t = m.test, w = m.span / 7, clear = m.drivers.slice(1).filter(x => x.clear);
+    const t = m.test, w = m.span / 7;
     return `<div class="sec"><div class="sec-h"><h2>Can the next move be predicted?</h2></div><p style="margin:0 0 6px">${t.better ? 'A little, so far.' : 'Not so far.'}</p><p class="note" style="margin-top:0">We tried to forecast each card’s move over ${w} weeks from its player’s other cards, its sport, sales volume and its own last move.</p>
       <div class="kv one"><div><span>Typical miss of the forecast</span><span>${t.miss.toFixed(1)}%</span></div><div><span>Assuming no change</span><span>${t.noChange.toFixed(1)}%</span></div></div>
       <p class="note">Tested on ${plural(t.sales, 'later move')} across ${plural(m.players, 'player')}, graded cards only. ${t.better ? 'Treat it as a lean, not a promise.' : 'Don’t buy or sell just because a card has been rising or falling.'}</p></div>`;
