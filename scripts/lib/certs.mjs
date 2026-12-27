@@ -18,7 +18,7 @@ export function fromPsa(cert, b) {
   let population = null, populationHigher = null;
   if (pop && grade > 0) { population = at(grade); populationHigher = 0; for (let g = 1; g <= 10; g += 0.5) if (g > grade) populationHigher += at(g); }
   return { via: 'PSA', grader: 'PSA', cert, specId: spec.id ?? null, description: spec.description || '', year: cat.yearIssued || cat.startYear || null, brand: cat.setName || null, category: cat.sport || null,
-    cardNumber: spec.itemNumber || null, subject: (spec.subjectDetails || []).map(x => x.name).filter(Boolean).join(' / ') || null, variety: null,
+    cardNumber: spec.itemNumber || null, subject: (spec.subjectDetails || []).map(x => x.name).filter(Boolean).join(' / ') || null, variety: spec.variety || null,
     grade, gradeDescription: b.gradeLongDescription || null, population, populationHigher, autographAuthenticated: dna };
 }
 // The docs only describe a 200. Anything that isn't clearly "no such cert" must not be saved as one, or certs tried before

@@ -8,14 +8,29 @@ on:
   issues:
     types: [opened, labeled]
   workflow_dispatch:
+    inputs:
+      check:
+        description: "Only check that the PSA API answers (2 calls)"
+        type: boolean
+        default: false
 permissions:
   contents: write
   issues: write
 concurrency: { group: data-commit, cancel-in-progress: false }
 jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' && inputs.check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/psa-check.mjs
+        env:
+          PSA_API_KEY: ${{ secrets.PSA_API_KEY }}
   lookup:
     # Issues only when they carry the cert-lookup label (the app's "Look it up" link adds it).
-    if: github.event_name != 'issues' || contains(github.event.issue.labels.*.name, 'cert-lookup')
+    if: (github.event_name != 'issues' || contains(github.event.issue.labels.*.name, 'cert-lookup')) && !(github.event_name == 'workflow_dispatch' && inputs.check)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

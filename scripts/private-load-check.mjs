@@ -19,3 +19,5 @@ t = Date.now(); E.buildIndexes(M, { method: 'adjusted', weight: 'price' }); cons
 const last = M.daily.filter(d => d.count).slice(-10); console.log('sales per day, newest 10 days with sales:', JSON.stringify(last.map(d => [d.date, d.count])));
 const by = {}; for (const d of M.daily) by[d.date.slice(0, 7)] = (by[d.date.slice(0, 7)] || 0) + d.count; console.log('sales per month:', JSON.stringify(by));
 console.log('grades with a price history:', Object.keys(M.series).length, 'cards:', M.cards.length, 'players:', M.players.length);
+// Public PSA facts about one well-known cert, to show the deployed store can reach PSA (saved after the first call).
+const c = await P.certLookup('PSA', '24311536'); console.log('cert lookup:', JSON.stringify(c && c.cert ? { found: !c.cert.notFound, description: c.cert.description, grade: c.cert.grade, population: c.cert.population } : { error: (c && c.error) || 'no answer' }));
