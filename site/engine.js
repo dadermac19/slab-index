@@ -425,6 +425,11 @@
     const specific = sm.filter(x => !BRANDS.includes(x.s));
     const pick = specific.length ? specific : sm;
     if (pick.length) out.set = pick.sort((a, b) => b.s.length - a.s.length)[0].s;
+    // Short forms sellers use for the maker's name.
+    if (/\bmega\s?cracks\b/i.test(t)) out.set = 'Mega Cracks';
+    if (/\b(?:opc|o[- ]pee[- ]chee)\b/i.test(t) && !specific.length) out.set = 'O-Pee-Chee';
+    if (out.set === 'O-Pee-Chee' && /\bplatinum\b/i.test(t)) out.set = 'O-Pee-Chee Platinum';
+    if (!out.set && /\bUD\b/.test(t)) out.set = 'Upper Deck';
     if (/\bchrome\b/i.test(t) && (out.set === 'Topps' || out.set === 'Bowman')) out.set += ' Chrome';
     if (out.set === 'Chrome' && /\b(topps|bowman)\b/i.test(t)) out.set = (/\bbowman\b/i.test(t) ? 'Bowman' : 'Topps') + ' Chrome';
     if (/\bsapphire\b/i.test(t) && out.set && !/sapphire/i.test(out.set)) { if (/^Topps( Chrome)?$/.test(out.set)) out.set = 'Topps Chrome Sapphire'; else if (/^Bowman( Chrome)?$/.test(out.set)) out.set = 'Bowman Chrome Sapphire'; }
@@ -432,6 +437,8 @@
     if (out.set === 'Cosmic Chrome') out.set = 'Topps Cosmic Chrome';
     if (out.set === 'Topps Chrome Black' && out.year && out.year < 2021) out.set = 'Topps Chrome'; // the Black product started in 2021; earlier "Chrome Black" is a parallel
     if (out.set === 'Donruss Optic') out.set = 'Optic';
+    // Tiffany sets (1984-1991) are glossy limited versions worth several times the regular card.
+    if (/\btiffany\b/i.test(t) && /^(Topps|Bowman)( Traded)?$/.test(out.set || '')) out.set += ' Tiffany';
     // World Cup editions and 1st Edition runs are their own products, priced apart from the league or flagship release.
     if (out.set && /\bworld cup\b/i.test(t)) out.set += ' World Cup';
     if (out.set && /\b1st edition\b/i.test(t)) out.set += ' 1st Edition';
@@ -441,6 +448,7 @@
       .replace(/\b(?:19|20)\d{2}\s?\/\s?(?:\d{4}|\d{2})\b/g, ' ').replace(/^(\s*)(\d{2})\/(\d{2})(?=\s)/, (m, sp, a, b) => (+a + 1) % 100 === +b ? sp : m);
     const rm = nums.match(/(?:^|[\s#(])(?:\d{1,4})?\s?\/\s?(\d{1,4})(?=[\s),.]|$)/);
     if (rm && +rm[1] > 0 && +rm[1] < 10000 && !(ym && rm[0].includes(ym[1]))) out.run = +rm[1];
+    if (out.run === 999 && out.year === 2009 && out.set === 'Topps Chrome') delete out.run; // every base card in that set is /999, and few titles say so
     if (/\b1\s?\/\s?1\b/.test(t) || /superfractor/i.test(t)) out.run = 1;
     const colors = [];
     let rest = t;
