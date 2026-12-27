@@ -399,7 +399,7 @@
     'Mojo', 'Silver', 'Gold', 'Black', 'Red', 'Blue', 'Green', 'Orange', 'Purple', 'Pink', 'White', 'Wave', 'Holo',
     'Disco', 'Tiger', 'Camo', 'Neon', 'Choice', 'Scope', 'Lazer', 'Ice', 'Velocity', 'Sepia', 'Bronze', 'Teal', 'Aqua', 'Tie-Dye', 'Red White Blue', 'Courtside',
     'X-Fractor', 'Xfractor', 'Prism', 'Speckle', 'Lava', 'Atomic', 'Raywave', 'Mini-Diamond', 'Geometric', 'Pulsar', 'Nebula', 'Galactic',
-    'Magenta', 'Yellow', 'Shock', 'Fuchsia', 'Rose Gold', 'Padparadscha'];
+    'Magenta', 'Yellow', 'Shock', 'Maroon', 'Die-Cut', 'Die Cut', 'Fuchsia', 'Rose Gold', 'Padparadscha'];
   const COLORS_LONGEST_FIRST = [...COLORS].sort((a, b) => b.length - a.length);
   const INSERTS = ['Downtown', 'Uptowns', 'Kaboom', 'Color Blast', 'Stained Glass', 'Case Hit', 'Emergent', 'Instant Impact', 'Fireworks', 'Luck of the Lottery', 'Sensational Swatches', 'Manga', 'Night Moves', 'Thunderbirds', 'Prizmatic', 'Widescreen', 'Groovy', 'Micro Mosaic', 'My House', 'Rookie Signatures', 'Dominance',
     'Freshman Phenoms', 'Get Hyped', 'Go Hard or Go Home', "That's Savage", 'Sensational Signatures', 'Rookie Penmanship', 'Penmanship', 'Global Reach', 'Deep Space', 'Far Out', 'Color Wheel', 'Numbers Game',
@@ -408,7 +408,7 @@
     'Concourse', 'Premier Level', 'Club Level', 'Field Level', 'Mezzanine', // Select's levels: different cards at different prices
     // Measured on real sales as costly when filed as base (Dec 2026): case hits and short prints sell 3-10x base, the rest at 0.4-0.7x.
     'Young Guns', 'Zebra', 'Genesis', 'Renaissance', 'Landmarks', 'Planetary Pursuit', 'Sparkle', 'Canvas', 'Fluorescent', 'Notoriety', 'Chronicles', 'Image Variation', 'Variation', 'SSP', 'Debut',
-    "Season's Best", 'Rare', 'Family Affair', 'Terrors', 'Dual', 'Cactus Jack', 'Icons', 'Electric', 'Retro', 'Future Watch', 'Copper', 'Retail', 'DNA', 'Pristine', 'City Heights', 'Elite Series', 'Sunday', 'Visionary', 'Shadow', 'Etch', 'Negative'];
+    "Season's Best", 'Rare', 'Family Affair', 'Terrors', 'Dual', 'Cactus Jack', 'Icons', 'Electric', 'Retro', 'Future Watch', 'Copper', 'Retail', 'DNA', 'Pristine', 'City Heights', 'Elite Series', 'Mystic Nights', 'Sunday', 'Visionary', 'Shadow', 'Etch', 'Negative'];
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // One compiled whole-word pattern per name, tried only on titles that contain the name at all: titles are parsed by the 100,000.
   const words = (names) => names.map(s => ({ s, low: s.toLowerCase(), re: new RegExp('\\b' + reEsc(s) + '\\b', 'i') }));
@@ -475,9 +475,10 @@
       const plain = ordered.filter(c => c !== 'Silver' && c !== 'Holo');
       if (!plain.length && (ordered.length || (!inserts.length && /\bprizms?\b/i.test(t)))) ordered.splice(0, ordered.length, 'Holo');
     }
+    if (/^(Select|Mosaic)$/.test(out.set || '') && !ordered.length && /\bprizms?\b(?! mosaic)/i.test(t)) ordered.push('Prizm'); // their shiny version, not the regular card ("Prizm Mosaic" was the product's first name)
     if (out.set === 'Topps' && out.year === 1996 && /\bnba (?:at )?50\b|\b50th\b/i.test(t)) inserts.push('NBA at 50'); // a foil parallel
     if (out.grader === 'PSA' && /\b(?:OC|MC|MK|PD)\b/.test(t)) inserts.push('Qualifier'); // off-center, miscut, marked or print defect: sells far below the clean grade
-    let par = inserts.concat(ordered).join(' ');
+    let par = inserts.concat(ordered).join(' ').replace('Die-Cut', 'Die Cut');
     if (out.run) par = (par ? par + ' ' : '') + '/' + out.run;
     if (auto) par = (par ? par + ' ' : '') + 'Auto';
     out.parallel = par || 'Base';
