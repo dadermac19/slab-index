@@ -5,7 +5,10 @@
 import '../../../site/engine.js';
 import * as TCA from '../../../scripts/sources/thecardapi.mjs';
 import SEARCHES from './searches.json';
-const ROSTER = [...new Set(SEARCHES.map(w => w.player).filter(p => p && p.includes(' ')))];
+const ROSTER = [...new Set(SEARCHES.map(w => w.player).filter(Boolean))];
+const ROSTER_SET = new Set(ROSTER);
+// Index cards are walked first, on their own position; the main pass covers everything else.
+const CARDS = SEARCHES.filter(w => w.kind === 'card'), MAIN = SEARCHES.filter(w => w.kind !== 'card');
 import { handleInsights, purgeInsights } from './insights.js';
 import { parseCert, psaLookup } from '../../../scripts/lib/certs.mjs';
 import { QUALITY_V, keepRow, namesPlayer } from '../../../scripts/lib/quality.mjs';
@@ -73,7 +76,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   const writesToday = (await kvGet(env, 'store_day')) === today ? +(await kvGet(env, 'writes_today', 0)) : 0;
   if (writesToday >= PULL_WRITE_BUDGET) return { skipped: 'daily write budget reached' };
   insertRows.written = 0;
-  let cur = +(await kvGet(env, 'cursor', 0)) % SEARCHES.length, stored = 0, done = 0, fetches = 0, errors = [];
+  let cur = +(await kvGet(env, 'cursor', 0)) % MAIN.length, stored = 0, done = 0, fetches = 0, errors = [];
   let cursor = (await kvGet(env, 'page_cursor', '')) || null, pages = +(await kvGet(env, 'page_n', 0));
   // After a full pass over every search, wait 6 hours before the next pass (new sales trickle in; rows count against the daily limit).
   const lastCycle = Date.parse(await kvGet(env, 'cycle_done_at', '') || 0);
@@ -86,31 +89,38 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
   let stop = false, runOldest = '', runNewest = '', skipped = 0, dropped = 0;
   const room = () => !stop && fetches < FETCHES_PER_RUN && used < DAILY_ROW_CAP && storedToday + stored < DAILY_STORE_CAP && writesToday + (insertRows.written || 0) < PULL_WRITE_BUDGET;
   try {
+  // One fixed list of searches walked page by page, resuming across runs from its own saved position.
+  const walk = async (list, key, maxPagesOf) => {
+    let i = +(await kvGet(env, key + '_i', 0)), c = (await kvGet(env, key + '_cursor', '')) || null, pg = +(await kvGet(env, key + '_pages', 0));
+    while (i < list.length && room()) {
+      const w = list[i];
+      const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: w.from, to: w.to, cursor: c, limit: PAGE_SIZE, platform: w.platform }); fetches++;
+      if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } c = null; }
+      else {
+        used += r.list.length;
+        const rows = TCA.rows(r.list, w).filter(x => keepRow(x, { ...w, roster: ROSTER })).map(x => toRow(x, pulledAt)); dropped += r.list.length - rows.length;
+        stored += await insertRows(env, rows);
+        for (const x of rows) if (x.date && !x.lot) { if (x.date > runNewest) runNewest = x.date; if (!runOldest || x.date < runOldest) runOldest = x.date; }
+        c = r.next || null; pg++;
+      }
+      if (!c || pg >= maxPagesOf(w)) { c = null; pg = 0; i++; }
+    }
+    await kvSet(env, key + '_i', i); await kvSet(env, key + '_cursor', c || ''); await kvSet(env, key + '_pages', pg);
+    return i >= list.length;
+  };
   // Each day starts with the newest sales: every tracked player over the last 3 days, before any older history.
   if ((await kvGet(env, 'recent_day')) !== today) { await kvSet(env, 'recent_day', today); await kvSet(env, 'recent_i', 0); await kvSet(env, 'recent_cursor', ''); await kvSet(env, 'recent_pages', 0); }
-  let ri = +(await kvGet(env, 'recent_i', 0)), rc = (await kvGet(env, 'recent_cursor', '')) || null, rp = +(await kvGet(env, 'recent_pages', 0));
   const rFrom = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
-  while (ri < ROSTER.length && room()) {
-    const w = { query: ROSTER[ri], player: ROSTER[ri] };
-    const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: rFrom, cursor: rc, limit: PAGE_SIZE }); fetches++;
-    if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } rc = null; }
-    else {
-      used += r.list.length;
-      const rows = TCA.rows(r.list, w).filter(x => keepRow(x, { ...w, roster: ROSTER })).map(x => toRow(x, pulledAt)); dropped += r.list.length - rows.length;
-      stored += await insertRows(env, rows);
-      for (const x of rows) if (x.date && !x.lot) { if (x.date > runNewest) runNewest = x.date; if (!runOldest || x.date < runOldest) runOldest = x.date; }
-      rc = r.next || null; rp++;
-    }
-    if (!rc || rp >= RECENT_PAGES) { rc = null; rp = 0; ri++; }
-  }
-  await kvSet(env, 'recent_i', ri); await kvSet(env, 'recent_cursor', rc || ''); await kvSet(env, 'recent_pages', rp);
+  await walk(ROSTER.map(p => ({ query: p, player: p, from: rFrom })), 'recent', () => RECENT_PAGES);
+  // Then each index's own cards (kind 'card'), all months since June, until every one is done once.
+  if (CARDS.length) await walk(CARDS, 'cards', (w) => w.pages || 5);
   while (room()) {
-    const idx = cur % SEARCHES.length, w = SEARCHES[idx];
+    const idx = cur % MAIN.length, w = MAIN[idx];
     // The watchlist (most-traded cards, first in searches.json) pages through its whole history: every grade and
     // numbered parallel of the same card is what the grade and serial indexes learn from.
     const maxPages = w.pages || (idx < TOP_SEARCHES ? TOP_PAGES : PAGES_PER_SEARCH);
     // After the first full pass, closed date windows are done: only windows reaching into the last 14 days are refetched.
-    if (!deep && w.to && w.to < from) { cursor = null; pages = 0; done++; cur = (cur + 1) % SEARCHES.length; if (cur === 0) { await kvSet(env, 'cycle_done_at', new Date().toISOString()); break; } if (++skipped > SEARCHES.length) break; continue; }
+    if (!deep && w.to && w.to < from) { cursor = null; pages = 0; done++; cur = (cur + 1) % MAIN.length; if (cur === 0) { await kvSet(env, 'cycle_done_at', new Date().toISOString()); break; } if (++skipped > MAIN.length) break; continue; }
     const r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: w.from || from, to: w.to, cursor, limit: PAGE_SIZE, platform: w.platform, category: w.category }); fetches++;
     if (r.error) { errors.push(`${r.error}`); if ([401, 403, 429].includes(r.error)) { stop = true; break; } cursor = null; }
     else {
@@ -122,7 +132,7 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
       cursor = r.next || null; pages++;
     }
     if (!cursor || pages >= maxPages) {
-      cursor = null; pages = 0; done++; cur = (cur + 1) % SEARCHES.length;
+      cursor = null; pages = 0; done++; cur = (cur + 1) % MAIN.length;
       if (cur === 0) { await kvSet(env, 'cycle_done_at', new Date().toISOString()); if (deep) await kvSet(env, 'deep_done_at', new Date().toISOString()); if (!force) break; }
     }
   }
@@ -134,12 +144,12 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     await kvSet(env, 'store_day', today); await kvSet(env, 'stored_today', storedToday + stored); await kvSet(env, 'writes_today', writesToday + (insertRows.written || 0) + 12);
   } catch {}
   await kvSet(env, 'rows_day', today); await kvSet(env, 'rows_used', used);
-  await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, fetches, stored, dropped, nextSearch: cur, of: SEARCHES.length, deep, errors: errors.slice(0, 5) }));
+  await kvSet(env, 'last_pull', JSON.stringify({ at: pulledAt, searches: done, fetches, stored, dropped, nextSearch: cur, of: MAIN.length, cardsDone: +(await kvGet(env, "cards_i", 0)), cards: CARDS.length, deep, errors: errors.slice(0, 5) }));
   return { searches: done, fetches, stored, dropped, rowsUsedToday: used, nextSearch: cur, deep, errors };
 }
 
 // Rows stored before the quality filter existed are kept, but left out when read.
-const good = (r) => r.provider !== 'thecardapi' || keepRow({ price: r.price, title: r.title }, { player: r.player, roster: ROSTER });
+const good = (r) => r.provider !== 'thecardapi' || (ROSTER_SET.has(r.player) && keepRow({ price: r.price, title: r.title }, { player: r.player, roster: ROSTER })); // players taken off the index list (e.g. WNBA) are hidden
 const pickRow = (r) => ({ id: r.id, source: 'The Card API', market: r.market, date: r.date, price: r.price, priceNote: r.price_note, saleType: r.sale_type, title: r.title, url: r.url,
   player: r.player, year: r.year, set: r.set_name, parallel: r.parallel, run: r.run, grader: r.grader, grade: r.grade, cert: r.cert, ucid: r.ucid || null, cfid: r.cfid || null, usid: r.usid || null, urid: r.urid || null, matchConfidence: r.match_conf ?? null, cardNumber: r.card_number || null, private: true });
 

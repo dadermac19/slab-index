@@ -33,11 +33,13 @@ const out = [], seen = new Set();
 const add = (s) => { const k = s.query.toLowerCase() + '|' + (s.from || '') + '|' + (s.platform || ''); if (!seen.has(k)) { seen.add(k); out.push(s); } };
 // 0. each index's own cards (site/indexes.json players[].cards, chosen by the index thread): every month since June,
 //    paged deep, so the same cards' regular sales are what the indexes are built from. Comes before breadth.
-const cards = [];
+const cards = [], BIG = ['Basketball', 'Football', 'Baseball', 'Soccer'];
 for (const [sport, list] of Object.entries(ix.sports || {})) for (const c of list) for (const k of c.cards || []) cards.push({ player: c.player, sport, card: k });
+cards.sort((a, b) => (BIG.indexOf(a.sport) + 1 || 9) - (BIG.indexOf(b.sport) + 1 || 9));
+// One query per card catches every grade of it (PSA 10, 9, raw…), newest month first.
 for (const win of [...MONTHLY].reverse()) for (const { player, sport, card } of cards) {
-  const q = card.query || [card.year, card.set, player, card.number ? '#' + card.number : '', card.grade].filter(Boolean).join(' ');
-  add({ player, sport, query: q, mustContain: last(player), pages: 5, kind: 'card', from: win.from, to: win.to });
+  const q = card.query || [player, card.year, card.set, card.parallel && card.parallel !== 'Base' ? card.parallel : '', card.number ? '#' + card.number : ''].filter(Boolean).join(' ');
+  add({ player, sport, query: q, mustContain: last(player), pages: 3, kind: 'card', from: win.from, to: win.to, grades: card.grades });
 }
 // Other marketplaces The Card API carries (Goldin, Fanatics Collect): every player, all months at once.
 for (const platform of ['goldin', 'fanatics_collect']) for (const p of players) add({ player: p.player, sport: p.sport, query: p.player, mustContain: last(p.player), pages: 5, kind: 'platform', platform, from: MONTHS[0] + '-01' });
@@ -51,5 +53,5 @@ for (const win of [...BIMONTHLY].reverse()) for (const r of RUNS) for (const p o
 for (const win of MONTHLY) for (const w of watch) add({ player: w.player, sport: w.sport || '', query: w.query, mustContain: w.mustContain || '', pages: 10, kind: 'deep', from: win.from, to: win.to });
 // 4. remaining constituent queries
 for (const [sport, list] of Object.entries(ix.sports || {})) for (const c of list) for (const q of c.queries || [c.player]) add({ player: c.player, sport, query: q, mustContain: last(c.player), pages: 5, kind: 'player' });
-await writeFile('workers/private-comps/src/searches.json', JSON.stringify(out, null, 1));
+await writeFile('workers/private-comps/src/searches.json', JSON.stringify(out));
 console.log(`${out.length} searches: ${['card', 'platform', 'product', 'run', 'deep', 'player'].map(k => out.filter(s => s.kind === k).length + ' ' + k).join(', ')}`);
