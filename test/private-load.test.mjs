@@ -12,13 +12,14 @@ const store = { n: 0, epoch: 'a', failAt: null, fails: 0, asked: 0, busy: 0, mos
 globalThis.fetch = async (url) => {
   const q = new URL(url).searchParams, from = +q.get('afterRow'), to = store.old ? Infinity : +q.get('toRow') || Infinity;
   store.asked++; store.busy++; store.most = Math.max(store.most, store.busy); await new Promise(r => setTimeout(r, 1)); store.busy--;
+  if (store.limit) return { ok: false, status: 503, json: async () => ({ error: 'daily-limit', retryAt: store.limit }) };
   if (store.failAt != null && from >= store.failAt && store.fails > 0) { store.fails--; return { ok: false, status: 503 }; }
   const rows = []; for (let i = from + 1; i <= Math.min(store.n, to) && rows.length < 500; i++) rows.push(i);
   const body = { sales: rows.filter(i => i % 10).map(i => ({ id: 's' + i, price: i, title: 't' + i })), lastRow: rows.at(-1) ?? from, more: rows.length === 500, epoch: store.epoch, updatedAt: 'now' };
   if (!store.old) Object.assign(body, { maxRow: store.n, filling: true });
   return { ok: true, status: 200, json: async () => body };
 };
-const reset = (o) => { Object.assign(store, { n: 0, epoch: 'a', failAt: null, fails: 0, asked: 0, most: 0, old: false }, o); P.setConfig('https://store.test', 'x'.repeat(16)); };
+const reset = (o) => { Object.assign(store, { n: 0, epoch: 'a', failAt: null, fails: 0, asked: 0, most: 0, old: false, limit: '' }, o); P.setConfig('https://store.test', 'x'.repeat(16)); };
 const whole = (r, n) => { const ids = r.sales.map(s => +s.id.slice(1)); assert.equal(ids.length, n - Math.floor(n / 10)); assert.equal(new Set(ids).size, ids.length); };
 
 test('loads every sale once, several pages at a time', async () => {
@@ -49,4 +50,9 @@ test('still works with a store that does not say where the end is', async () => 
 });
 test('signing out during a load returns nothing', async () => {
   reset({ n: 9000 }); const p = P.allSales(); await new Promise(r => setTimeout(r, 3)); P.setConfig(null); assert.equal((await p).sales.length, 0);
+});
+test('a used-up daily limit is asked about once, keeps saved sales and says when it ends', async () => {
+  reset({ n: 1200 }); await P.allSales(); const at = new Date(Date.now() + 36e5).toISOString(); store.limit = at; store.asked = 0;
+  const r = await P.allSales(); assert.equal(r.error, 'daily-limit'); assert.equal(store.asked, 1); whole(r, 1200); assert.equal(P.limitedUntil(), at);
+  store.limit = new Date(Date.now() - 1000).toISOString(); await P.allSales(); assert.equal(P.limitedUntil(), '');
 });
