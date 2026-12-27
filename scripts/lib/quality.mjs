@@ -4,7 +4,8 @@ const fold = (t) => { let x = String(t || ''); if (/[^\x00-\x7f]/.test(x)) x = x
 const names = new Map();
 function nameOf(player) {
   let n = names.get(player); if (n) return n;
-  const parts = fold(player).split(/\s+/).filter(Boolean), last = parts[parts.length - 1] || '';
+  const parts = fold(player).split(/\s+/).filter(Boolean); if (parts.length > 2 && /^(jr|sr|ii|iii|iv)$/.test(parts[parts.length - 1])) parts.pop(); // "Bobby Witt Jr": titles often drop the Jr
+  const last = parts[parts.length - 1] || '';
   n = { last, word: ' ' + last + ' ', first: parts.length > 1 ? ' ' + parts[0] + ' ' : null, initial: parts.length > 1 ? new RegExp(' ' + parts[0][0] + '\\.? ' + last) : null };
   if (names.size > 5000) names.clear(); names.set(player, n); return n;
 }
@@ -24,7 +25,7 @@ export const namesOther = (title, player, roster) => other(' ' + fold(title) + '
 // Cards with two or more players on them are other cards (dual/trio cards, "Bedard / Michkov" style titles).
 const MULTI = /\bdual\b(?! (patch|jersey|relic|swatch|swatches|materials?|memorabilia|game used))|\b(duo|trio)\b|\btriple\b(?! threads)/; // slash titles are mostly colors (Red/White/Blue) or PSA/DNA, so they are not used
 // Raise this whenever keepRow's answers change: apps that saved a copy of the sales then load a fresh one.
-export const QUALITY_V = 1;
+export const QUALITY_V = 2; // 2: a Jr/Sr suffix in a player's name is optional in the title
 export function keepRow(x, w) {
   if (!(x.price >= 1 && x.price <= 5_000_000)) return false;
   const t = fold(x.title), whole = ' ' + t + ' ';
