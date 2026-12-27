@@ -30,7 +30,7 @@ The Scan tab reads a slab's QR code or barcode from a photo on the device (`vend
 - GitHub Pages serves it (`.github/workflows/pages.yml`).
 - A nightly Action (`.github/workflows/nightly.yml`) pulls eBay sold listings for the searches in `config/watchlist.json` and saves them to `site/data/pulled-sales.json`. It does nothing until the repo has `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` secrets and eBay has approved the app for the Marketplace Insights API.
 - You can also paste sold listings on the site's Import page (Data sources → Add sales yourself). Visitors never need to. On Pages those are kept in your browser.
-- The site runs on real sales only (no simulated players). `site/indexes.json` lists each sport index's players; the nightly pull searches all of them.
+- The site runs on real sales only (no simulated players). `site/indexes.json` lists the players and named cards of each sport index; the sales pull fetches those cards first.
 
 ## Comps and cert lookup
 - **How we got it** (from *Our value* on the card page): the blend by group, every sale used with its adjustments and weight, the ratios behind it, and an accuracy report. The report (`site/accuracy.js`) runs in the browser on the real sales that are loaded: it values the last two weeks of sales using only earlier ones, and shows no number below 30 test sales.
