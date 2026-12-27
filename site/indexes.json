@@ -19,7 +19,7 @@
    { "player": "LeBron James", "queries": ["LeBron James"], "cards": [
       {"year": 2003, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
       {"year": 2003, "set": "Topps", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
-      {"year": 2003, "set": "Upper Deck", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2003, "set": "Bowman", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
       {"year": 2003, "set": "Bowman Chrome", "parallel": "Base", "grades": ["PSA 9", "PSA 10", "PSA 8"]},
       {"year": 2012, "set": "Prizm", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
    ] },
@@ -309,7 +309,7 @@
    { "player": "Jude Bellingham", "queries": ["Jude Bellingham"], "cards": [
       {"year": 2020, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
       {"year": 2020, "set": "Topps Chrome", "parallel": "Refractor", "grades": ["PSA 10", "PSA 9"]},
-      {"year": 2022, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+      {"year": 2020, "set": "Topps Merlin", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
    ] },
    { "player": "Vinicius Jr", "queries": ["Vinicius Jr"], "cards": [
       {"year": 2018, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
@@ -319,7 +319,7 @@
    { "player": "Jamal Musiala", "queries": ["Jamal Musiala"], "cards": [
       {"year": 2020, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
       {"year": 2020, "set": "Topps Chrome", "parallel": "Refractor", "grades": ["PSA 10", "PSA 9"]},
-      {"year": 2022, "set": "Prizm World Cup", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
+      {"year": 2020, "set": "Topps Merlin", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
    ] },
    { "player": "Cole Palmer", "queries": ["Cole Palmer"], "cards": [
       {"year": 2021, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
@@ -328,7 +328,7 @@
    ] },
    { "player": "Lamine Yamal", "queries": ["Lamine Yamal"], "cards": [
       {"year": 2023, "set": "Topps Chrome", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
-      {"year": 2023, "set": "Topps", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
+      {"year": 2023, "set": "Topps Merlin", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]},
       {"year": 2023, "set": "Topps Chrome", "parallel": "Refractor", "grades": ["PSA 10", "PSA 9"]},
       {"year": 2023, "set": "Select", "parallel": "Base", "grades": ["PSA 10", "PSA 9"]}
    ] },

@@ -113,8 +113,9 @@ export async function pullSlice(env, { force = false, fetchImpl } = {}) {
     if (wanted.length && await walk(wanted, 'wanted', () => 3)) { const now = JSON.parse(await kvGet(env, 'wanted', '[]')); await kvSet(env, 'wanted', JSON.stringify(now.slice(wanted.length))); await kvSet(env, 'wanted_i', 0); } }
   // Index cards come first until each has been fetched once (a new card list starts over), then the daily newest sales.
   const cardsKey = CARDS.length + '|' + (CARDS[0] && CARDS[0].query);
-  if ((await kvGet(env, 'cards_list')) !== cardsKey) { await kvSet(env, 'cards_list', cardsKey); await kvSet(env, 'cards_i', 0); await kvSet(env, 'cards_cursor', ''); await kvSet(env, 'cards_pages', 0); }
-  if (CARDS.length) await walk(CARDS, 'cards', (w) => w.pages || 5);
+  if ((await kvGet(env, 'cards_list')) !== cardsKey) { await kvSet(env, 'cards_list', cardsKey); await kvSet(env, 'cards_i', 0); await kvSet(env, 'cards_cursor', ''); await kvSet(env, 'cards_pages', 0); await kvSet(env, 'cards2_i', 0); await kvSet(env, 'cards2_cursor', ''); await kvSet(env, 'cards2_pages', 0); }
+  // First the newest page of every card (breadth brings more players into the indexes), then pages 2-5 of each.
+  if (CARDS.length && await walk(CARDS, 'cards', () => 1)) await walk(CARDS, 'cards2', (w) => w.pages || 5);
   // Each day starts with the newest sales: every tracked player over the last 3 days, before any older history.
   if ((await kvGet(env, 'recent_day')) !== today) { await kvSet(env, 'recent_day', today); await kvSet(env, 'recent_i', 0); await kvSet(env, 'recent_cursor', ''); await kvSet(env, 'recent_pages', 0); }
   const rFrom = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
@@ -392,6 +393,20 @@ export async function handle(req, env) {
   if (req.method === 'GET' && path === '/debug/count') { // how many sales the API has for a query and date window (counts only)
     const r = await TCA.sales(env.THECARDAPI_KEY, q('q') === '*' ? '' : (q('q') || 'Topps Chrome'), { from: q('from') || undefined, to: q('to') || undefined, limit: q('limit') || undefined, platform: q('platform') || undefined, category: q('category') || undefined });
     return json(r.error ? { error: r.error } : { q: q('q'), platform: q('platform'), from: q('from'), to: q('to'), pagination: r.pagination, items: r.list.length, oldest: r.list.reduce((a, x) => !a || (x.sale_date || '') < a ? x.sale_date : a, ''), newest: r.list.reduce((a, x) => (x.sale_date || '') > a ? x.sale_date : a, '') }, 200, env, req);
+  }
+  if (req.method === 'GET' && path === '/debug/quality') { // data-quality counts only (one scan of the table each), safe for public logs
+    const one = async (sql) => (await env.DB.prepare(sql).first()) || {};
+    return json({
+      sales: (await one('SELECT COUNT(*) n FROM sales')).n,
+      sameUrl: await one('SELECT COUNT(*) groups, COALESCE(SUM(c) - COUNT(*), 0) extra FROM (SELECT COUNT(*) c FROM sales WHERE url IS NOT NULL AND url != \'\' GROUP BY url HAVING c > 1)'),
+      sameTitlePriceDay: await one('SELECT COUNT(*) groups, COALESCE(SUM(c) - COUNT(*), 0) extra FROM (SELECT COUNT(*) c FROM sales GROUP BY title, price, date HAVING c > 1)'),
+      noGrade: (await one("SELECT COUNT(*) n FROM sales WHERE gk IS NULL OR gk = ''")).n,
+      raw: (await one("SELECT COUNT(*) n FROM sales WHERE grader = 'Raw'")).n,
+      noSet: (await one('SELECT COUNT(*) n FROM sales WHERE set_name IS NULL')).n,
+      noYear: (await one('SELECT COUNT(*) n FROM sales WHERE year IS NULL')).n,
+      byMarket: (await env.DB.prepare('SELECT market, COUNT(*) n FROM sales GROUP BY market ORDER BY n DESC LIMIT 10').all()).results,
+      topGrades: (await env.DB.prepare('SELECT gk, COUNT(*) n FROM sales GROUP BY gk ORDER BY n DESC LIMIT 12').all()).results,
+    }, 200, env, req);
   }
   if (req.method === 'GET' && path === '/debug/shape') { // field NAMES and types only, never values: safe for public logs
     const w = SEARCHES[0], r = await TCA.sales(env.THECARDAPI_KEY, w.query, { from: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10) });

@@ -67,3 +67,15 @@ test('short maker names, Tiffany sets and the all-/999 2009 Topps Chrome base se
   assert.deepEqual(card('2009 Topps Chrome Stephen Curry RC /999 #101 PSA 10'), ['Topps Chrome', 'Base']);
   assert.deepEqual(card('2009 Topps Chrome Stephen Curry Refractor /500 PSA 10'), ['Topps Chrome', 'Refractor /500']);
 });
+
+test('cards that sold far from the regular one are read as their own version', () => {
+  const card = (t) => { const r = E.parseTitle(t); return [r.set, r.parallel]; };
+  assert.deepEqual(card('1987 Fleer Michael Jordan #59 PSA 8 (OC)'), ['Fleer', 'Qualifier']);
+  assert.deepEqual(card('1996 Topps NBA at 50 Kobe Bryant #138 PSA 9'), ['Topps', 'NBA at 50']);
+  assert.deepEqual(card('2018 Donruss Optic Luka Doncic Silver Prizm PSA 10'), ['Optic', 'Holo']);
+  assert.deepEqual(card('2017 Panini Donruss Optic Patrick Mahomes Prizm #177 PSA 10'), ['Optic', 'Holo']);
+  assert.deepEqual(card('2018 Donruss Optic Luka Doncic Shock Prizm PSA 10'), ['Optic', 'Shock']);
+  assert.deepEqual(card('2018 Donruss Optic Luka Doncic Rated Rookie #177 PSA 10'), ['Optic', 'Base']);
+  assert.deepEqual(card('2003 Upper Deck City Heights LeBron James PSA 9'), ['Upper Deck', 'City Heights']);
+  assert.equal(E.parseTitle('2023 Topps Merlin Chrome Lamine Yamal PSA 10').set, 'Topps Merlin');
+});
