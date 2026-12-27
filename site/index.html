@@ -1000,6 +1000,7 @@ function countPts(M, sales, rangeKey) {
   return [...out.values()];
 }
 function viewCard(M) {
+  if (state.card && state.cardCert && M && !M.byCard.has(`${state.card.player}|${state.card.year} ${state.card.set}|${state.card.parallel}`)) state.card = asSold(M, state.card); // the sales arrived after the search
   const c = state.card; if (!c) return { body: '<div class="empty">Pick a card from search.</div>' };
   if (!valuePath(M, { ...c, gk: state.gk || defaultGk(M, c) })) return viewCardUnpriced(M, c);
   const setKey = `${c.year} ${c.set}`;
@@ -1148,13 +1149,22 @@ async function findCert(grader, cert) {
   const why = { limit: "Today's PSA lookups are used up.", unreachable: 'The lookup could not be reached just now.', 'wrong token': 'The owner sign-in on this device no longer works, so PSA could not be asked.', off: grader === 'PSA' ? "We can't look up PSA certs on this device yet." : '' }[err] || `${grader} lookups aren't switched on yet.`;
   return { why, signIn: grader === 'PSA' && err === 'off' && !SlabData.privateOn() && !SlabVisitor.on() };
 }
+// PSA doesn't say a card's print run, but sales do ("Gold" on the label record, "Gold /10" in the sales). Picks the version of
+// the card that is actually selling, preferring the numbered one unless it is rare
+// next to the plain name or several print runs share it.
+function asSold(M, c) {
+  if (!M || c.run || /\/\d/.test(c.parallel)) return c;
+  const l = M.cards.filter(x => x.player === c.player && x.setKey === `${c.year} ${c.set}` && x.parallel !== c.parallel && x.parallel.replace(/\s*\/\d+/, '') === c.parallel).sort((a, b) => b.n - a.n), all = l.reduce((a, x) => a + x.n, 0), top = l[0];
+  const plain = (M.byCard.get(`${c.player}|${c.year} ${c.set}|${c.parallel}`) || []).length;
+  return top && top.n >= plain / 4 && top.n >= all * 0.6 ? { player: top.player, year: top.year, set: top.set, parallel: top.parallel, run: top.run ?? null } : c;
+}
 // Opens the card a cert belongs to: its sales graph, price now and our value. False when the cert didn't give a full card.
 function openCertCard(q, f) {
   if (!f || !f.player || !f.year || !f.set || !(+f.grade > 0)) return false;
   const rec = certRecord(`${q.grader}:${q.cert}`), sg = rec && rec.subgrades, subs = sg ? ['centering', 'corners', 'edges', 'surface'].map(k => parseFloat(sg[k] ?? sg[k[0].toUpperCase() + k.slice(1)])) : null;
   if (subs && subs.every(v => v > 0)) state.subs[subsKey(f)] = subs;
   rememberCert(q, f);
-  openCard({ player: f.player, year: +f.year, set: f.set, parallel: f.parallel || 'Base', run: f.run || null }, E.gradeKey(q.grader, +f.grade), `${q.grader}:${q.cert}`);
+  openCard(asSold(model(), { player: f.player, year: +f.year, set: f.set, parallel: f.parallel || 'Base', run: f.run || null }), E.gradeKey(q.grader, +f.grade), `${q.grader}:${q.cert}`);
   return true;
 }
 // Add any card, by its details or its cert number, to your collection or watchlist. Works with no sales loaded.
