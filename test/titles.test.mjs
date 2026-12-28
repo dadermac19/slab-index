@@ -83,3 +83,19 @@ test('cards that sold far from the regular one are read as their own version', (
   assert.deepEqual(card('2020 Panini Select Joe Burrow Concourse Maroon Die-Cut Prizm PSA 10'), ['Select', 'Concourse Maroon Die Cut']);
   assert.equal(E.parseTitle('2023 Topps Merlin Chrome Lamine Yamal PSA 10').set, 'Topps Merlin');
 });
+
+test('inserts found by their card numbers are read as their own cards, and regular cards stay regular', () => {
+  const card = (t) => { const r = E.parseTitle(t); return [r.set, r.parallel]; };
+  assert.deepEqual(card('2024 Topps Chrome Football Caleb Williams Fortune 15 #F-3'), ['Topps Chrome Football', 'Fortune 15']);
+  assert.deepEqual(card('2025-26 Topps Chrome Basketball Victor Wembanyama Power Players #PP-4 Refractor'), ['Topps Chrome', 'Power Players Refractor']);
+  assert.deepEqual(card('2025 Topps Chrome Update Shohei Ohtani All-Star Game #ASGC-1'), ['Topps Chrome Update', 'All-Star Game']);
+  assert.deepEqual(card('2023 Panini Prizm World Cup Lionel Messi Scorers Club #2'), ['Prizm World Cup', 'Scorers Club']);
+  assert.deepEqual(card('2024 Donruss Optic Jayden Daniels Alter Ego PSA 10'), ['Optic', 'Alter Ego']);
+  assert.deepEqual(card('2020 Panini Mosaic Joe Burrow Stained Glass PSA 10'), ['Mosaic', 'Stained Glass']); // not "Glass" as well
+  assert.deepEqual(card('2021 Mosaic Tom Brady Super Bowl MVPs #283'), ['Mosaic', 'Super Bowl MVPs']);
+  assert.deepEqual(card('2003 Upper Deck LeBron James Box Set #12 PSA 9'), ['Upper Deck', 'Box Set']);
+  assert.deepEqual(card('2024 Topps Chrome Shohei Ohtani #USC50 PSA 10'), ['Topps Chrome Update', 'Base']);
+  assert.equal(E.parseTitle('2020 Panini Prestige Joe Burrow Rookie PSA 10').set, 'Prestige');
+  assert.deepEqual(card('2025 Topps Chrome Cooper Flagg #201 PSA 10'), ['Topps Chrome', 'Base']);
+  assert.deepEqual(card('2023 Prizm Victor Wembanyama #136 PSA 10'), ['Prizm', 'Base']);
+});
