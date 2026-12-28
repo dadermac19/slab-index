@@ -13,7 +13,7 @@ on:
         description: "deploy + backtest, or control the store"
         type: choice
         default: deploy
-        options: [deploy, status, pull-on, pull-off, pull-now, check-api-fields, count-sales, restart-pass, check-app-load, purge-all-card-api-data]
+        options: [deploy, status, quality, pull-on, pull-off, pull-now, check-api-fields, count-sales, restart-pass, check-app-load, purge-all-card-api-data]
 permissions:
   contents: read
 # Only one run can wait per group, and a newer one cancels it. The app-load check only reads, so it queues on its own and can't cancel a waiting deploy.
@@ -83,7 +83,8 @@ jobs:
           echo "Deployed. Pulling stays OFF until the owner switches it on (POST /settings)."
   backtest:
     needs: [deploy]
-    if: always() && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') && (github.event_name != 'workflow_dispatch' || inputs.action == 'deploy')
+    # Not on every push: each run reads the whole table, and pushes come many times a day (free plan: 5M rows read a day).
+    if: always() && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped') && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.action == 'deploy'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -146,6 +147,7 @@ jobs:
                   sleep 1
                 done
               done ;;
+            quality) curl -sf -H "$A" "$U/debug/quality"; echo ;;
             purge-all-card-api-data) curl -sf -X POST -H "$A" -d '{"confirm":"DELETE-CARD-API"}' "$U/purge" ;;
           esac
           echo; curl -sf -H "$A" "$U/status?ids=1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({salesStored:j.sales.n,oldestSale:j.sales.oldest,newestSale:j.sales.newest,indexValues:j.indexValues,pullEnabled:j.pullEnabled,subscribed:j.subscribed,trialEnd:j.trialEnd,purgeAfter:j.purgeAfter,lastPull:j.lastPull&&{at:j.lastPull.at,stored:j.lastPull.stored,dropped:j.lastPull.dropped,errors:j.lastPull.errors},today:j.today,ids:j.ids}))})'

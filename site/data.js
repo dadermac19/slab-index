@@ -120,13 +120,19 @@
   /** Which players make up each sport index. */
   const loadLineup = () => quiet('indexes.json', null);
 
+  /** "5 PM tomorrow" while the store's daily limit is used up, else ''. In the reader's own time zone. */
+  function backAt() {
+    const iso = root.SlabPrivate && root.SlabPrivate.limitedUntil ? root.SlabPrivate.limitedUntil() : ''; if (!iso) return '';
+    const d = new Date(iso), time = d.toLocaleTimeString('en-US', { hour: 'numeric', ...(d.getMinutes() ? { minute: '2-digit' } : {}) });
+    return time + (d.toDateString() === new Date().toDateString() ? ' today' : ' tomorrow');
+  }
   /** Owner sign-in to the private store. Returns '' when it worked, else what went wrong. Pass nothing to sign out. */
   async function privateSignIn(url, token) {
     const P = root.SlabPrivate; if (!P) return 'The private store is not set up yet.';
     if (!url) { P.setConfig(null); return ''; }
     P.setConfig(url, token);
     const st = await P.status();
-    if (st && st.error) { P.setConfig(null); return st.error === 'wrong token' ? 'That token was not accepted.' : 'Couldn’t connect. Try again in a minute.'; }
+    if (st && st.error) { P.setConfig(null); return st.error === 'wrong token' ? 'That token was not accepted.' : backAt() ? `Sign-in is paused until ${backAt()}: today's data limit is used up.` : 'Couldn’t connect. Try again in a minute.'; }
     return '';
   }
   /** Copy imported sales to the owner's permanent archive. null when signed out, else { added, duplicates, refused, newIds, error? }. */
@@ -162,5 +168,5 @@
   }
   const privateOn = () => !!(root.SlabPrivate && root.SlabPrivate.configured());
 
-  root.SlabData = { insights, publicData, privateSignIn, privateOn, archiveImports, archiveInfo, unarchive, PRIVATE_STORE, loadSales, savedSales, withImports, loadListings, loadCerts, lookupCert, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
+  root.SlabData = { backAt, insights, publicData, privateSignIn, privateOn, archiveImports, archiveInfo, unarchive, PRIVATE_STORE, loadSales, savedSales, withImports, loadListings, loadCerts, lookupCert, loadGuide, loadLineup, LISTINGS_MAX_AGE, SALES_FEEDS };
 })(typeof window !== 'undefined' ? window : globalThis);

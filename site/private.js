@@ -5,11 +5,13 @@
   const KEY = 'slab-private';
   const cfg = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } };
   const configured = () => { const c = cfg(); return !!(c && c.url && c.token); };
+  let limitEnds = ''; // when the store's free daily limit resets, once it has said that the limit is used up
   async function call(path) {
     const c = cfg(); if (!c || !c.url || !c.token) return { error: 'not signed in' };
     try {
       const r = await fetch(c.url.replace(/\/+$/, '') + path, { headers: { Authorization: 'Bearer ' + c.token }, cache: 'no-store' });
       if (r.status === 401) return { error: 'wrong token' };
+      if (r.status === 503) { let j = null; try { j = await r.json(); } catch { /* no reason given */ } if (j && j.error === 'daily-limit') { limitEnds = j.retryAt || ''; return { error: 'daily-limit' }; } }
       if (!r.ok) return { error: 'HTTP ' + r.status };
       return await r.json();
     } catch (e) { return { error: 'unreachable' }; }
@@ -35,7 +37,7 @@
   const wait = (ms) => new Promise(ok => setTimeout(ok, ms));
   // The free store sometimes turns a request away when it is busy; a short pause is usually enough.
   async function callPatiently(path) {
-    for (let k = 0; ; k++) { const r = await call(path); if (!r.error || k === 3 || r.error === 'wrong token' || r.error === 'not signed in') return r; await wait(400 * 3 ** k); }
+    for (let k = 0; ; k++) { const r = await call(path); if (!r.error || k === 3 || ['wrong token', 'not signed in', 'daily-limit'].includes(r.error)) return r; await wait(400 * 3 ** k); }
   }
   const PAGE = 500, AT_ONCE = 6, PART = 6000; // rows per request (the store's own limit), requests in flight, rows per saved part
   // Only what the app uses is kept, which about halves the copy on a phone.
@@ -103,6 +105,8 @@
     /** Save the private store address and owner token (or clear with null). */
     setConfig(url, token) { cache.clear(); mem = null; idbClear().catch(() => {}); if (!url) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify({ url: String(url).trim(), token: String(token).trim() })); },
     status: () => call('/status'),
+    /** ISO time the store takes requests again after its daily limit, or '' when it isn't limited. */
+    limitedUntil: () => Date.parse(limitEnds) > Date.now() ? limitEnds : '',
     /** Recent private sales of one exact card and grade: card = {player, year, set, parallel}, gk like "PSA 10". */
     async salesFor(card, gk, limit = 50) {
       if (!configured() || !card || !card.player) return [];

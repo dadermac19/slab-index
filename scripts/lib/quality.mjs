@@ -2,17 +2,18 @@
 const fold = (t) => { let x = String(t || ''); if (/[^\x00-\x7f]/.test(x)) x = x.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return x.toLowerCase().replace(/[^a-z0-9/]+/g, ' '); };
 // The store reads thousands of rows inside a 10 ms processing limit, so each title is cleaned once and each name is prepared once.
 const names = new Map();
+const ALIAS = { vinicius: [' vini jr ', ' vini junior '] }; // one-name players' common short forms
 function nameOf(player) {
   let n = names.get(player); if (n) return n;
-  const parts = fold(player).split(/\s+/).filter(Boolean); if (parts.length > 2 && /^(jr|sr|ii|iii|iv)$/.test(parts[parts.length - 1])) parts.pop(); // "Bobby Witt Jr": titles often drop the Jr
+  const parts = fold(player).split(/\s+/).filter(Boolean); if (parts.length > 1 && /^(jr|junior|sr|ii|iii|iv)$/.test(parts[parts.length - 1])) parts.pop(); // "Bobby Witt Jr": titles often drop the Jr
   const last = parts[parts.length - 1] || '';
   // First-name spellings: "CJ" also as "C.J."/"C J", "Ja'Marr" also as "JaMarr" (the apostrophe folds to a space).
   const f = parts.length > 1 ? parts[0] : null, raw = parts.length > 1 ? String(player).split(/\s+/)[0].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') : '';
   const firsts = f ? [...new Set([f, raw.replace(/[^a-z0-9]/g, ''), raw.replace(/[^a-z0-9]+/g, ' ').trim(), f.length <= 3 ? f.split('').join(' ') : f])].filter(Boolean).map(x => ' ' + x + ' ') : null;
-  n = { last, word: ' ' + last + ' ', firsts, initial: f ? new RegExp(' ' + f[0] + '\\.? ' + last) : null };
+  n = { last, word: ' ' + last + ' ', alias: ALIAS[last] || null, firsts, initial: f ? new RegExp(' ' + f[0] + '\\.? ' + last) : null };
   if (names.size > 5000) names.clear(); names.set(player, n); return n;
 }
-const named = (t, n) => !n.last || (t.includes(n.word) && (!n.firsts || n.firsts.some(x => t.includes(x)) || n.initial.test(t))); // t: cleaned title with a space at both ends
+const named = (t, n) => !n.last || ((t.includes(n.word) || (n.alias && n.alias.some(a => t.includes(a)))) && (!n.firsts || n.firsts.some(x => t.includes(x)) || n.initial.test(t))); // t: cleaned title with a space at both ends
 // Title must name the player: last name always, and the first name (or its initial) when the search is a full name.
 // "Josh Allen Bills" must not keep a Grayson Allen; "Luka Dončić" matches "Luka Doncic".
 export const namesPlayer = (title, player) => named(' ' + fold(title) + ' ', nameOf(player)); // whole last name: Williams is not Williamson
@@ -28,7 +29,7 @@ export const namesOther = (title, player, roster) => other(' ' + fold(title) + '
 // Cards with two or more players on them are other cards (dual/trio cards, "Bedard / Michkov" style titles).
 const MULTI = /\bdual\b(?! (patch|jersey|relic|swatch|swatches|materials?|memorabilia|game used))|\b(duo|trio)\b|\btriple\b(?! threads)/; // slash titles are mostly colors (Red/White/Blue) or PSA/DNA, so they are not used
 // Raise this whenever keepRow's answers change: apps that saved a copy of the sales then load a fresh one.
-export const QUALITY_V = 3; // 2: a Jr/Sr suffix in a player's name is optional in the title; 3: C.J./Ja'Marr spellings, players off the index list hidden
+export const QUALITY_V = 4; // 4: Jr/Junior dropped from two-word names too ("Vinicius Jr"), "Vini Jr" read as Vinicius; // 2: a Jr/Sr suffix in a player's name is optional in the title; 3: C.J./Ja'Marr spellings, players off the index list hidden
 export function keepRow(x, w) {
   if (!(x.price >= 1 && x.price <= 5_000_000)) return false;
   const t = fold(x.title), whole = ' ' + t + ' ';
