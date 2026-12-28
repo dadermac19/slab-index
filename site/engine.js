@@ -408,7 +408,24 @@
     'Concourse', 'Premier Level', 'Club Level', 'Field Level', 'Mezzanine', // Select's levels: different cards at different prices
     // Measured on real sales as costly when filed as base (Dec 2026): case hits and short prints sell 3-10x base, the rest at 0.4-0.7x.
     'Young Guns', 'Zebra', 'Genesis', 'Renaissance', 'Landmarks', 'Planetary Pursuit', 'Sparkle', 'Canvas', 'Fluorescent', 'Notoriety', 'Chronicles', 'Image Variation', 'Variation', 'SSP', 'Debut',
-    "Season's Best", 'Rare', 'Family Affair', 'Terrors', 'Dual', 'Cactus Jack', 'Icons', 'Electric', 'Retro', 'Future Watch', 'Copper', 'Retail', 'DNA', 'Pristine', 'City Heights', 'Elite Series', 'Mystic Nights', 'Sunday', 'Visionary', 'Shadow', 'Etch', 'Negative'];
+    "Season's Best", 'Rare', 'Family Affair', 'Terrors', 'Dual', 'Cactus Jack', 'Icons', 'Electric', 'Retro', 'Future Watch', 'Copper', 'Retail', 'DNA', 'Pristine', 'City Heights', 'Elite Series', 'Mystic Nights', 'Sunday', 'Visionary', 'Shadow', 'Etch', 'Negative',
+    // Found on real sales by their card numbers (Dec 2026): these name another number than the regular card's.
+    'Power Players', 'Wonderkids', 'Touchdown Theory', 'Joga Bonito', 'Tall Tales', 'Clutch Gene', 'Epic Performers', 'Elevate', 'National Pride', 'Got Game', 'Straight Fire', 'Alter Ego', 'Radiating Rookies', 'Turbocharged',
+    'Artistic Impressions', 'Light It Up', 'Passing Grade', 'Play Action', 'Phazes', 'Scorers Club', 'Net Finders', 'Screamers', 'Ageless Alchemy', 'National Heroes', 'Space Walk', 'Collaborations', 'Hit the Lights',
+    'Nothing But Net', 'Equalizers', 'Fearless Leaders', 'Kaleidoscopic', 'Meteoric'];
+  // Words that name an insert in one product only, or that sellers write in several ways.
+  const EXTRA = [[/^/, [[/\bextraterrestrial\b/i, 'Extraterrestrial Talent'], [/\blight\s?speed\b/i, 'Lightspeed'], [/\bchamp is here\b/i, 'The Champ Is Here'], [/\bgive (?:&|n|'n'?) go\b/i, 'Give and Go'], [/\broy favou?rites?\b/i, 'ROY Favorites'], [/\bnice list\b/i, 'Nice List']]],
+    [/^Topps Chrome( Football| Update)?$/, [[/\bserenity\b/i, 'Serenity'], [/\bfortune\b/i, 'Fortune 15'], [/\binstinct\b/i, 'Instinct'], [/\bgame time\b/i, 'Game Time'], [/\bdestiny\b/i, 'Destiny'], [/\bfinesse\b/i, 'Finesse'], [/\bticket\b/i, 'Ticket'], [/\bvoices\b/i, 'Voices'], [/\ball[- ]chrome team\b/i, 'All-Chrome Team'],
+      [/\bstratospheric\b/i, 'Stratospheric'], [/\bactivators?\b/i, 'Activators'], [/\brivals\b/i, 'Rivals'], [/\bcrushed\b/i, 'Crushed'], [/\bsizzle\b/i, 'Sizzle'], [/\bmoment\b/i, 'Moment']]],
+    [/^Topps Chrome Update$/, [[/\ball[- ]star game\b/i, 'All-Star Game'], [/\bhome run derby\b/i, 'Home Run Derby'], [/\bstars in action\b/i, 'Stars in Action'], [/\bimpact\b/i, 'Impact']]],
+    [/^Topps Chrome Sapphire$/, [[/\bbundesliga\b/i, 'Bundesliga'], [/\bleaders\b/i, 'Leaders']]], [/^Topps Chrome Platinum$/, [[/\bheaders\b/i, 'Headers']]],
+    [/^Mosaic$/, [[/\bsuper bowl mvp'?s?\b/i, 'Super Bowl MVPs'], [/\bmvp'?s\b/i, 'MVPs'], [/\broad to\b/i, 'Road To'], [/\bintroductions\b/i, 'Introductions'], [/\bglass\b/i, 'Glass'], [/\blane\b/i, 'Lane']]],
+    [/^Select$/, [[/\blane\b/i, 'Lane'], [/\bclutch\b/i, 'Clutch']]], [/^Optic$/, [[/\brecruits\b/i, 'Recruits'], [/\btribute\b/i, 'Tribute'], [/\billusions?\b/i, 'Illusions']]],
+    [/^Bowman Chrome$/, [[/\bscouts'? top\b/i, "Scouts' Top 100"], [/\brockstar\b/i, 'Rockstar'], [/\bimpact\b/i, 'Impact']]], [/^Bowman Draft$/, [[/\bdraft night\b|\bbdn-/i, 'Draft Night'], [/\bsapphire\b/i, 'Sapphire']]],
+    [/^Fleer$/, [[/\ball[- ]stars?\b/i, 'All-Star']]], [/^Upper Deck$/, [[/\bbox set\b/i, 'Box Set'], [/\bvictory\b/i, 'Victory']]], [/^SP Authentic$/, [[/\bholofoils?\b/i, 'Holofoil']]],
+    [/^Prizm$/, [[/\billumination\b/i, 'Illumination'], [/\brookie introductions?\b/i, 'Rookie Introduction'], [/\bflashback\b/i, 'Flashback'], [/\bbrilliance\b/i, 'Brilliance'], [/\bfearless\b/i, 'Fearless'], [/\bfinalists?\b/i, 'Finalists']]], [/^Prizm World Cup$/, [[/\bnew era\b/i, 'New Era'], [/\bcaptains?\b/i, 'Captains'], [/\bmatchups?\b/i, 'Matchups']]],
+    [/^Topps$/, [[/\btopps now\b/i, 'NOW'], [/\bholiday\b/i, 'Holiday'], [/\bopening day\b/i, 'Opening Day'], [/\bballers\b/i, 'Ballers']]], [/^Topps Merlin$/, [[/\bchosen\b/i, 'Chosen One'], [/\bheritage\b/i, 'Heritage']]],
+    [/^Panini$/, [[/\bstudio\b/i, 'Studio'], [/\bstickers?\b/i, 'Sticker']]], [/^Stadium Club$/, [[/\bfeeling\b/i, 'Feeling'], [/\bfocus\b/i, 'Focus'], [/\bsquad\b/i, 'Squad']]]];
   const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // One compiled whole-word pattern per name, tried only on titles that contain the name at all: titles are parsed by the 100,000.
   const words = (names) => names.map(s => ({ s, low: s.toLowerCase(), re: new RegExp('\\b' + reEsc(s) + '\\b', 'i') }));
@@ -467,6 +484,7 @@
     if (/\bselections\b/i.test(t) && !inserts.includes('Artistic Selections')) inserts.push('Selections');
     if (/\baffair\b/i.test(t) && !inserts.includes('Family Affair')) inserts.push('Family Affair');
     if (/\bfuture stars?\b/i.test(t) && !inserts.includes('Future Stars')) inserts.push('Future Stars');
+    for (const [set, list] of EXTRA) if (set.test(out.set || '')) for (const [re, name] of list) if (re.test(t) && !inserts.some(x => x.includes(name))) inserts.push(name); // "Stained Glass" is not also "Glass"
     if (inserts.includes('Image Variation')) inserts.splice(inserts.indexOf('Variation'), inserts.includes('Variation') ? 1 : 0);
     if (inserts.includes('SSP') || /\bssp\b/i.test(t)) { /* SSP already listed */ } else if (/\bsp\b/i.test(t) && !/\bsp (authentic|game used|signature|legendary)\b/i.test(t) && !/\bupper deck sp\b/i.test(t)) inserts.push('SP');
     if (/\buv-?\d{1,3}\b/i.test(t)) inserts.push('UV');
