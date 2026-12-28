@@ -457,9 +457,8 @@
     if (out.set === 'Cosmic Chrome') out.set = 'Topps Cosmic Chrome';
     if (out.set === 'Topps Chrome Black' && out.year && out.year < 2021) out.set = 'Topps Chrome'; // the Black product started in 2021; earlier "Chrome Black" is a parallel
     if (out.set === 'Donruss Optic') out.set = 'Optic';
-    // The card number tells the product when the seller leaves half of its name out: US-, USC- and ASGC- are Update cards, BDC- are Draft's Chrome cards.
+    // The card number tells the product when the seller leaves half of its name out: US-, USC- and ASGC- are Update cards.
     if (out.set === 'Topps Chrome' && /\b(?:usc?|asgc)-?\d{1,3}\b/i.test(t)) out.set = 'Topps Chrome Update';
-    if (out.set === 'Bowman Draft' && /\bchrome\b|\bbdc-?\d{1,3}\b/i.test(t)) out.set = 'Bowman Chrome Draft';
     // Tiffany sets (1984-1991) are glossy limited versions worth several times the regular card.
     if (/\btiffany\b/i.test(t) && /^(Topps|Bowman)( Traded)?$/.test(out.set || '')) out.set += ' Tiffany';
     // World Cup editions and 1st Edition runs are their own products, priced apart from the league or flagship release.

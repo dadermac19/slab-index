@@ -95,7 +95,6 @@ test('inserts found by their card numbers are read as their own cards, and regul
   assert.deepEqual(card('2021 Mosaic Tom Brady Super Bowl MVPs #283'), ['Mosaic', 'Super Bowl MVPs']);
   assert.deepEqual(card('2003 Upper Deck LeBron James Box Set #12 PSA 9'), ['Upper Deck', 'Box Set']);
   assert.deepEqual(card('2024 Topps Chrome Shohei Ohtani #USC50 PSA 10'), ['Topps Chrome Update', 'Base']);
-  assert.deepEqual(card('2023 Bowman Draft Chrome Paul Skenes #BDC-1 PSA 10'), ['Bowman Chrome Draft', 'Base']);
   assert.equal(E.parseTitle('2020 Panini Prestige Joe Burrow Rookie PSA 10').set, 'Prestige');
   assert.deepEqual(card('2025 Topps Chrome Cooper Flagg #201 PSA 10'), ['Topps Chrome', 'Base']);
   assert.deepEqual(card('2023 Prizm Victor Wembanyama #136 PSA 10'), ['Prizm', 'Base']);
