@@ -166,7 +166,7 @@
      *  → { cert: {…same shape as a site/data/certs.json entry} } or { error: 'not-found'|'limit'|'pending'|'unsupported'|'unreachable'|'not signed in'|'wrong token' } */
     async certLookup(grader, cert) {
       if (!configured()) return { error: 'not signed in' };
-      const r = await cached(`/cert-lookup/${encodeURIComponent(String(grader || 'PSA').toUpperCase())}/${encodeURIComponent(String(cert).replace(/[^0-9-]/g, ''))}`);
+      const r = await call(`/cert-lookup/${encodeURIComponent(String(grader || 'PSA').toUpperCase())}/${encodeURIComponent(String(cert).replace(/[^0-9-]/g, ''))}`);
       if (r.error && !['not-found', 'limit', 'pending', 'unsupported', 'unreachable', 'not signed in', 'wrong token'].includes(r.error)) return { error: 'unreachable' };
       return r;
     },

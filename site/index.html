@@ -330,6 +330,7 @@ function lastFullDay(M) {
 // Every read goes through SlabData (data.js). Nothing else in this file fetches data.
 let retries = 0;
 async function loadAllSales(refresh = false) {
+  dropOldCerts();
   const load = SlabData.loadSales(undefined, { onProgress: showProgress }).catch(() => ({ sales: [], exclude: [], feeds: [], failed: true }));
   // Open on the sales saved on this device, unless the check for newer ones is quick enough to wait for.
   if (!refresh && !realCount() && SlabData.privateOn()) {
@@ -1747,7 +1748,19 @@ function parseCertInput(v, fallback) {
   if (grader !== 'SGC' && cert.includes('-')) return null;
   return { grader, cert, key: `${grader}:${cert}`, typed: !!m[1] };
 }
-const certRecord = (key) => (state.certs || {})[key] || (key.startsWith('PSA:') ? (state.certs || {})[key.slice(4)] : null);
+// PSA lets us cache a lookup for up to 60 days, counted from when PSA answered (the store's copy may already be weeks old).
+// Older ones are ignored and removed from this device. Ones saved before dates were kept can't predate the first lookup.
+const CERT_DAYS = 59, FIRST_LOOKUP = '2026-12-26';
+const certFresh = (at) => Date.now() - Date.parse(at || FIRST_LOOKUP) < CERT_DAYS * DAY;
+function dropOldCerts() {
+  const log = localGet('slab-certlog', []), keep = log.filter(x => certFresh(x.at)).map(x => x.at ? x : { ...x, at: FIRST_LOOKUP });
+  if (keep.length !== log.length || log.some(x => !x.at)) localSet('slab-certlog', keep);
+  state.certLog = keep;
+  const rec = state.recent.filter(x => !x.cert || certFresh(x.certAt));
+  if (rec.length !== state.recent.length) { state.recent = rec; localSet('slab-recent', rec); }
+  for (const [k, c] of Object.entries(state.certs || {})) if (!certFresh(c.checkedAt)) delete state.certs[k];
+}
+const certRecord = (key) => { const c = (state.certs || {})[key] || (key.startsWith('PSA:') ? (state.certs || {})[key.slice(4)] : null); return c && certFresh(c.checkedAt) ? c : null; };
 function certTitle(c) { return c.description || [c.year, c.brand, c.subject, c.variety, c.cardNumber ? '#' + c.cardNumber : ''].filter(Boolean).join(' '); }
 function certCard(c) {
   const p = E.parseTitle(`${certTitle(c)} ${c.grader} ${c.grade || ''}`);
@@ -1780,9 +1793,9 @@ async function runCert(q) {
 // Before a search: one tap for each slab you own that has a cert number saved.
 // Certs looked up on this device, so opening one again takes a tap and no lookup.
 function rememberCert(q, f) {
-  const key = `${q.grader}:${q.cert}`, pop = certRecord(key) || f; state.certLog = [{ key, player: f.player, year: f.year, set: f.set, parallel: f.parallel || 'Base', run: f.run || null, grade: f.grade, population: pop.population, populationHigher: pop.populationHigher }, ...certLog().filter(x => x.key !== key)].slice(0, 12); localSet('slab-certlog', state.certLog);
+  const key = `${q.grader}:${q.cert}`, rec = certRecord(key), pop = rec || f, at = rec ? rec.checkedAt || FIRST_LOOKUP : f.at || new Date().toISOString(); state.certLog = [{ key, at, player: f.player, year: f.year, set: f.set, parallel: f.parallel || 'Base', run: f.run || null, grade: f.grade, population: pop.population, populationHigher: pop.populationHigher }, ...certLog().filter(x => x.key !== key)].slice(0, 12); localSet('slab-certlog', state.certLog);
 }
-const certLog = () => state.certLog || (state.certLog = localGet('slab-certlog', []));
+const certLog = () => (state.certLog || (state.certLog = localGet('slab-certlog', []))).filter(x => certFresh(x.at));
 function recentCerts() {
   const own = new Set(state.collection.filter(it => it.cert).map(it => `${it.gk.split(' ')[0]}:${it.cert}`)), l = certLog().filter(x => !own.has(x.key));
   return l.length ? `<div class="sec"><div class="sec-h"><h2>Recent searches</h2><button class="more" data-certclear>Clear</button></div>${l.map(x => `<button class="row" data-certlog="${esc(x.key)}"><span><span class="t">${esc(x.player)}</span><span class="s">${esc(cardName(x))} · ${esc(x.key.split(':')[0])} ${esc(x.grade)} · cert ${esc(x.key.split(':')[1])}</span></span><span class="r muted">›</span></button>`).join('')}</div>` : '';
@@ -2462,7 +2475,7 @@ function openCard(c, gk, certKey = '') {
   state.allPars = false; state.cardCert = certKey; state.cardCertGk = gk; state.lsAll = false;
   state.card = { player: c.player, year: c.year, set: c.set, parallel: c.parallel, run: c.run ?? null };
   state.gk = gk || null; state.valueOpen = {};
-  state.recent = [{ ...state.card, gk: gk || null, ...(certKey ? { cert: certKey } : {}) }, ...state.recent.filter(x => cardKey(x) !== cardKey(state.card))].slice(0, 8); localSet('slab-recent', state.recent);
+  state.recent = [{ ...state.card, gk: gk || null, ...(certKey ? { cert: certKey, certAt: (certLog().find(x => x.key === certKey) || {}).at || new Date().toISOString() } : {}) }, ...state.recent.filter(x => cardKey(x) !== cardKey(state.card))].slice(0, 8); localSet('slab-recent', state.recent);
   if (location.hash !== '#card') { pushedLayer = true; location.hash = 'card'; } else { renderLayer(); $('#lbody').scrollTop = 0; }
 }
 const TOOL_INTRO = {
@@ -2604,6 +2617,7 @@ window.addEventListener('hashchange', () => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if ($('#drawer').classList.contains('open')) closeDrawer(); else if ($('#sheet').classList.contains('open')) closeSheet(); else if (LAYERS.includes(route())) closeLayer(); } });
 
+dropOldCerts();
 // Phones close a home-screen app in the background and reopen it where it was: bring back the card that was open.
 if (['card', 'value'].includes(route()) && !state.card) {
   const c = state.recent[0];
