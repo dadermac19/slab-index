@@ -46,11 +46,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   try { store = JSON.parse(await readFile(OUT, 'utf8')); } catch {}
   // Older files keyed PSA certs by number alone.
   for (const [k, v] of Object.entries(store.certs)) if (/^\d+$/.test(k)) { delete store.certs[k]; store.certs['PSA:' + k] = { ...v, grader: 'PSA', cert: k, via: v.via || 'PSA' }; }
+  // PSA allows caching lookups for up to 60 days, never keeping them, and this file is committed to a public repo (git keeps
+  // history forever). So PSA certs are looked up only through the private store (/cert-lookup), and none are written here.
+  for (const k of Object.keys(store.certs)) if (k.startsWith('PSA:')) delete store.certs[k];
   const cfg = JSON.parse(await readFile('config/certs.json', 'utf8'));
   const all = [...process.argv.slice(2), ...(cfg.certs || [])].map(x => typeof x === 'object' ? parseCert(`${x.grader}:${x.cert}`) : parseCert(x)).filter(Boolean);
   const seen = new Set(), week = Date.now() - 7 * 864e5;
   // New certs, plus not-found ones again after a week (a freshly graded card can take days to show up).
-  const todo = all.filter(c => !seen.has(c.key) && seen.add(c.key) && (!store.certs[c.key] || (store.certs[c.key].notFound && Date.parse(store.certs[c.key].checkedAt || 0) < week))).slice(0, MAX);
+  const todo = all.filter(c => c.grader !== 'PSA').filter(c => !seen.has(c.key) && seen.add(c.key) && (!store.certs[c.key] || (store.certs[c.key].notFound && Date.parse(store.certs[c.key].checkedAt || 0) < week))).slice(0, MAX);
   if (!PSA && !GEM) { console.log('No PSA_API_KEY or GEMRATE_API_KEY secret; skipping.'); process.exit(0); }
   if (!todo.length) { console.log('No new certs to look up.'); process.exit(0); }
   const ok = await lookup(todo, store);
