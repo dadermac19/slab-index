@@ -211,7 +211,9 @@ export async function reparse(env, n = 300) {
 }
 
 // Runs on every cron tick: deletes everything once PURGE_AFTER passes unless a paid plan was marked.
+const CERT_KEEP_DAYS = 59; // PSA: cache up to 60 days
 export async function tick(env) {
+  try { await env.DB.prepare('DELETE FROM certs WHERE checked_at < ?').bind(new Date(Date.now() - CERT_KEEP_DAYS * 864e5).toISOString()).run(); } catch {}
   if (env.PURGE_AFTER && Date.now() >= Date.parse(env.PURGE_AFTER) && (await kvGet(env, 'subscribed')) !== '1') {
     const c = await env.DB.prepare('SELECT 1 n FROM sales WHERE provider = ? LIMIT 1').bind(PROVIDER).first() || { n: 0 };
     const iv = (await kvGet(env, 'keep_derived')) === '1' ? { n: 0 } : await env.DB.prepare('SELECT 1 n FROM index_values WHERE provider = ? LIMIT 1').bind(PROVIDER).first() || { n: 0 };
@@ -260,8 +262,10 @@ const PSA_DAILY = 25; // PSA's free tier
 export async function certLookup(env, grader, cert, { fetchImpl } = {}) {
   const c = parseCert(`${grader}:${cert}`); if (!c) return { error: 'not-found', message: 'not a valid cert number' };
   const row = await env.DB.prepare('SELECT data, not_found, checked_at FROM certs WHERE key = ?').bind(c.key).first();
-  // Found certs never change; "not found" is retried after a day (new slabs take a few days to show up).
-  if (row && (!row.not_found || Date.now() - Date.parse(row.checked_at) < 864e5)) return row.not_found ? { error: 'not-found', cached: true } : { cert: JSON.parse(row.data), cached: true };
+  // PSA allows caching lookup results for up to 60 days, not keeping them: found certs are re-fetched after 60 days
+  // (and deleted by the 15-minute tick). "Not found" is retried after a day (new slabs take a few days to show up).
+  const age = row ? Date.now() - Date.parse(row.checked_at) : Infinity;
+  if (row && (row.not_found ? age < 864e5 : age < CERT_KEEP_DAYS * 864e5)) return row.not_found ? { error: 'not-found', cached: true } : { cert: JSON.parse(row.data), cached: true };
   if (c.grader !== 'PSA') return { error: 'unsupported' };
   if (!env.PSA_API_KEY) return { error: 'pending' };
   const today = new Date().toISOString().slice(0, 10);
